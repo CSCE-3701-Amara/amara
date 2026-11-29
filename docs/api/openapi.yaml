@@ -744,6 +744,147 @@ paths:
 
 
   # Job postings and admission
+  /v1/job-posting-taxonomies/{kind}:
+    parameters:
+      - $ref: '#/components/parameters/JobPostingTaxonomyKind'
+    get:
+      summary: List active job posting taxonomy values
+      operationId: listActiveJobPostingTaxonomyValues
+      tags: [Jobs]
+      description: Provides active job grade and job type choices for posting authoring and discovery.
+      security: []
+      responses:
+        '200':
+          description: List active job posting taxonomy values.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobPostingTaxonomyValueList'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/admin/taxonomies/{kind}:
+    parameters:
+      - $ref: '#/components/parameters/JobPostingTaxonomyKind'
+    get:
+      summary: List active and retired taxonomy values
+      operationId: listManagedJobPostingTaxonomyValues
+      tags: [Administration]
+      description: System administrator only.
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: List active and retired taxonomy values.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobPostingTaxonomyValueList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    post:
+      summary: Add a taxonomy value
+      operationId: createJobPostingTaxonomyValue
+      tags: [Administration]
+      description: System administrator only. Codes are trimmed and lowercased. Codes stay unique within each taxonomy, including after retirement.
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateJobPostingTaxonomyValue'
+      responses:
+        '201':
+          description: Add a taxonomy value.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobPostingTaxonomyValue'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/admin/taxonomies/{kind}/{valueId}:
+    parameters:
+      - $ref: '#/components/parameters/JobPostingTaxonomyKind'
+      - name: valueId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    patch:
+      summary: Rename a taxonomy value label
+      operationId: renameJobPostingTaxonomyValue
+      tags: [Administration]
+      description: System administrator only. The code remains a permanent posting reference.
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RenameJobPostingTaxonomyValue'
+      responses:
+        '200':
+          description: Rename a taxonomy value label.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobPostingTaxonomyValue'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    delete:
+      summary: Retire a taxonomy value
+      operationId: retireJobPostingTaxonomyValue
+      tags: [Administration]
+      description: System administrator only. Removes the option from active use without changing stored postings. Retrying retirement succeeds.
+      security:
+        - SessionCookie: []
+      responses:
+        '204':
+          description: Retire a taxonomy value.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /v1/jobs:
     get:
       summary: List postings owned by the authenticated company
@@ -880,12 +1021,12 @@ paths:
             type: string
         - name: seniority_level
           in: query
-          description: Exact match on posting seniority level.
+          description: Case-insensitive match on a job grade code, including retired codes.
           schema:
             type: string
         - name: employment_type
           in: query
-          description: Exact match on posting employment type.
+          description: Case-insensitive match on a job type code, including retired codes.
           schema:
             type: string
         - name: location
@@ -6231,6 +6372,14 @@ components:
 
 
   parameters:
+    JobPostingTaxonomyKind:
+      name: kind
+      in: path
+      required: true
+      schema:
+        type: string
+        enum: [job-grades, job-types]
+
     JobPostingId:
       name: id
       in: path
@@ -7443,6 +7592,41 @@ components:
               description:
                 type: [string, 'null']
 
+    JobPostingTaxonomyValue:
+      type: object
+      additionalProperties: false
+      required: [id, code, label]
+      properties:
+        id: {type: string, format: uuid}
+        code: {type: string}
+        label: {type: string}
+        retiredAt: {type: string, format: date-time}
+
+    JobPostingTaxonomyValueList:
+      type: object
+      additionalProperties: false
+      required: [values]
+      properties:
+        values:
+          type: array
+          items:
+            $ref: '#/components/schemas/JobPostingTaxonomyValue'
+
+    CreateJobPostingTaxonomyValue:
+      type: object
+      additionalProperties: false
+      required: [code, label]
+      properties:
+        code: {type: string, minLength: 1, maxLength: 128}
+        label: {type: string, minLength: 1, maxLength: 128}
+
+    RenameJobPostingTaxonomyValue:
+      type: object
+      additionalProperties: false
+      required: [label]
+      properties:
+        label: {type: string, minLength: 1, maxLength: 128}
+
     JobPostingRequest:
       type: object
       additionalProperties: false
@@ -7460,13 +7644,11 @@ components:
         seniority_level:
           type: string
           minLength: 1
+          description: Active grade code from GET /v1/job-posting-taxonomies/job-grades. Updates may retain the previously stored value.
         employment_type:
           type: string
-          enum:
-            - "on-site full-time"
-            - "on-site part-time"
-            - "remote full-time"
-            - "remote part-time"
+          minLength: 1
+          description: Active type code from GET /v1/job-posting-taxonomies/job-types. Updates may retain the previously stored value.
         location:
           type: [string, 'null']
         salary_min:
@@ -7553,11 +7735,6 @@ components:
           type: string
         employment_type:
           type: string
-          enum:
-            - "on-site full-time"
-            - "on-site part-time"
-            - "remote full-time"
-            - "remote part-time"
         location:
           type: [string, 'null']
         salary_min:
