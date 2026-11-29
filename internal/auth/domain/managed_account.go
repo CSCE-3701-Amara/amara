@@ -38,12 +38,12 @@ var (
 type ManagedAccountAction string
 
 const (
-	ManagedAccountBan              ManagedAccountAction = "ban"
-	ManagedAccountUnban            ManagedAccountAction = "unban"
-	ManagedAccountDeactivate       ManagedAccountAction = "deactivate"
-	ManagedAccountReactivate       ManagedAccountAction = "reactivate"
-	ManagedAccountDelete           ManagedAccountAction = "delete"
-	ManagedAccountResetLogin       ManagedAccountAction = "reset_credentials"
+	ManagedAccountBan        ManagedAccountAction = "ban"
+	ManagedAccountUnban      ManagedAccountAction = "unban"
+	ManagedAccountDeactivate ManagedAccountAction = "deactivate"
+	ManagedAccountReactivate ManagedAccountAction = "reactivate"
+	ManagedAccountDelete     ManagedAccountAction = "delete"
+	ManagedAccountResetLogin ManagedAccountAction = "reset_credentials"
 )
 
 func (action ManagedAccountAction) Valid() bool {
