@@ -18,3 +18,10 @@ type MFAEnrollment struct {
 func MFARequired(accountType AccountType) bool {
 	return accountType == AccountTypeInterviewer || accountType == AccountTypeCompany || accountType == AccountTypeSystemAdmin
 }
+
+var ErrInvalidMFAEnrollmentProof = errors.New("invalid or expired MFA enrollment proof")
+
+type InterviewerMFAEnrollment struct {
+	ProvisioningURI string `json:"provisioningUri"`
+	EnrollmentToken string `json:"enrollmentToken"`
+}

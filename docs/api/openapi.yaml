@@ -166,6 +166,7 @@ paths:
       operationId: createSession
       description: System administrators are provisioned by an operator. Administrator sign-in requires an emailed
         MFA code. Submit the same credentials with the code following the email_mfa_required response.
+        Interviewers receiving mfa_required complete interviewer MFA enrollment before signing in.
       tags:
         - Auth
       requestBody:
@@ -194,6 +195,103 @@ paths:
           $ref: '#/components/responses/UnprocessableContent'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/auth/interviewer-mfa/enrollments:
+    post:
+      summary: Begin interviewer authenticator enrollment
+      operationId: beginInterviewerMfaEnrollment
+      tags:
+        - Auth
+      description: Verify the interviewer password and approved company association. The first request sends a
+        short-lived email verification code. Submit the same credentials with that code to receive the authenticator
+        provisioning URI and a one-time enrollment token valid for ten minutes. This never authenticates a session.
+      x-implementation-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                  format: password
+                  writeOnly: true
+                emailCode:
+                  type: string
+                  pattern: '^[0-9]{6}$'
+                  writeOnly: true
+      responses:
+        '200':
+          description: Email verified. Add the provisioning URI to an authenticator, then confirm enrollment.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [provisioningUri, enrollmentToken]
+                properties:
+                  provisioningUri:
+                    type: string
+                    format: uri
+                  enrollmentToken:
+                    type: string
+                    pattern: '^[0-9a-f]{64}$'
+        '202':
+          description: The email code challenge was issued or already awaits verification.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/auth/interviewer-mfa/enrollments/confirm:
+    post:
+      summary: Confirm interviewer authenticator enrollment
+      operationId: confirmInterviewerMfaEnrollment
+      tags:
+        - Auth
+      description: Verify the short-lived enrollment token and a code from the newly configured authenticator.
+        An enabled interviewer signs in separately with password and authenticator code.
+      x-implementation-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [enrollmentToken, code]
+              properties:
+                enrollmentToken:
+                  type: string
+                  pattern: '^[0-9A-Fa-f]{64}$'
+                  writeOnly: true
+                code:
+                  type: string
+                  pattern: '^[0-9]{6}$'
+                  writeOnly: true
+      responses:
+        '204':
+          description: The interviewer authenticator is enabled.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/InternalServerError'
 

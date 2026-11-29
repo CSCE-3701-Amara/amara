@@ -39,8 +39,15 @@ var emailLoginCode = regexp.MustCompile(`^[0-9]{6}$`)
 
 func (s *MFAService) verifyLogin(ctx context.Context, accountID string, accountType domain.AccountType, email, code string) error {
 	err := s.VerifyLoginCode(ctx, accountID, accountType, code)
-	if (accountType != domain.AccountTypeCompany && accountType != domain.AccountTypeSystemAdmin) || !errors.Is(err, domain.ErrMFARequired) || s.emailLogin == nil {
+	if (accountType != domain.AccountTypeCompany && accountType != domain.AccountTypeSystemAdmin) || !errors.Is(err, domain.ErrMFARequired) {
 		return err
+	}
+	return s.verifyEmailChallenge(ctx, accountID, accountType, email, code)
+}
+
+func (s *MFAService) verifyEmailChallenge(ctx context.Context, accountID string, accountType domain.AccountType, email, code string) error {
+	if s.emailLogin == nil {
+		return domain.ErrMFARequired
 	}
 	code = strings.TrimSpace(code)
 	if code != "" {

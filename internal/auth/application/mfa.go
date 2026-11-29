@@ -25,10 +25,11 @@ const (
 )
 
 type MFAService struct {
-	emailLogin *emailLoginMFA
-	repository ports.MFARepository
-	key        [32]byte
-	now        func() time.Time
+	emailLogin            *emailLoginMFA
+	interviewerEnrollment ports.InterviewerMFAEnrollmentRepository
+	repository            ports.MFARepository
+	key                   [32]byte
+	now                   func() time.Time
 }
 
 func NewMFAService(repository ports.MFARepository, encryptionKey [32]byte) (*MFAService, error) {
@@ -50,24 +51,32 @@ func (s *MFAService) BeginEnrollment(ctx context.Context, accountID string, acco
 		return domain.MFAEnrollment{}, fmt.Errorf("load MFA enrollment: %w", err)
 	}
 
-	secret := make([]byte, 20)
-	if _, err := rand.Read(secret); err != nil {
-		return domain.MFAEnrollment{}, fmt.Errorf("generate MFA secret: %w", err)
-	}
-	encrypted, err := s.encrypt(secret)
+	record, enrollment, err := s.newEnrollment(accountID, accountType, email)
 	if err != nil {
 		return domain.MFAEnrollment{}, err
 	}
-	if err := s.repository.SaveMFASecret(ctx, ports.MFARecord{
-		AccountID: accountID, AccountType: accountType, Secret: encrypted, CreatedAt: s.now().UTC(),
-	}); err != nil {
+	if err := s.repository.SaveMFASecret(ctx, record); err != nil {
 		return domain.MFAEnrollment{}, fmt.Errorf("save MFA enrollment: %w", err)
 	}
+	return enrollment, nil
+}
+
+func (s *MFAService) newEnrollment(accountID string, accountType domain.AccountType, email string) (ports.MFARecord, domain.MFAEnrollment, error) {
+	secret := make([]byte, 20)
+	if _, err := rand.Read(secret); err != nil {
+		return ports.MFARecord{}, domain.MFAEnrollment{}, fmt.Errorf("generate MFA secret: %w", err)
+	}
+	encrypted, err := s.encrypt(secret)
+	if err != nil {
+		return ports.MFARecord{}, domain.MFAEnrollment{}, err
+	}
 	encoded := base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(secret)
-	return domain.MFAEnrollment{
-		AccountID: accountID, AccountType: accountType, Email: email,
-		ProvisioningURI: provisioningURI(email, accountType, encoded),
-	}, nil
+	return ports.MFARecord{
+			AccountID: accountID, AccountType: accountType, Secret: encrypted, CreatedAt: s.now().UTC(),
+		}, domain.MFAEnrollment{
+			AccountID: accountID, AccountType: accountType, Email: email,
+			ProvisioningURI: provisioningURI(email, accountType, encoded),
+		}, nil
 }
 
 func (s *MFAService) ConfirmEnrollment(ctx context.Context, accountID string, accountType domain.AccountType, code string) error {

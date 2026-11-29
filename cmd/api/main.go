@@ -123,6 +123,7 @@ func run() error {
 		return fmt.Errorf("create MFA service: %w", err)
 	}
 	mfaService.ConfigureEmailLogin(authRepo, verificationSender)
+	mfaService.ConfigureInterviewerEnrollment(authRepo)
 	loginService, err := authapplication.NewLoginService(authRepo, authRepo, mfaService)
 	if err != nil {
 		return fmt.Errorf("create login service: %w", err)
@@ -218,6 +219,9 @@ func run() error {
 		verificationHandler.RegisterRoutes,
 		companyRegistrationHandler.RegisterRoutes,
 		loginHandler.RegisterRoutes,
+		func(group *gin.RouterGroup) {
+			authhttp.RegisterInterviewerMFAEnrollmentRoutes(group, loginService, mfaService)
+		},
 		func(group *gin.RouterGroup) { authhttp.RegisterCurrentSessionRoutes(group, authRepo) },
 		logoutHandler.RegisterRoutes,
 		accountActionHandler.RegisterRoutes,

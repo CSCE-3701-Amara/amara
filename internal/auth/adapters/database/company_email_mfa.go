@@ -13,6 +13,8 @@ func emailLoginStorage(accountType domain.AccountType) (table, column string, er
 	switch accountType {
 	case domain.AccountTypeCompany:
 		return "auth_company_email_mfa", "company_id", nil
+	case domain.AccountTypeInterviewer:
+		return "auth_interviewer_mfa_email_challenges", "interviewer_id", nil
 	case domain.AccountTypeSystemAdmin:
 		return "auth_system_admin_email_mfa", "admin_id", nil
 	default:
