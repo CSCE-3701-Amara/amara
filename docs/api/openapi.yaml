@@ -226,7 +226,7 @@ paths:
                         type: string
                       role:
                         type: string
-                        enum: [candidate, company_representative, interviewer]
+                        enum: [candidate, company_representative, interviewer, system_admin]
                   session:
                     $ref: '#/components/schemas/Session'
         '401':
@@ -5658,7 +5658,7 @@ paths:
       tags:
         - Administration
       description: System administrator only. Account type selects the underlying account table.
-      x-implementation-status: planned
+      x-implementation-status: implemented
       x-erd-entities:
         - CANDIDATES
         - COMPANIES
@@ -5668,6 +5668,11 @@ paths:
       parameters:
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Offset'
+        - name: search
+          in: query
+          description: Filter by a case-insensitive substring of the account name or email.
+          schema:
+            type: string
         - name: accountType
           in: query
           required: true
@@ -5704,7 +5709,7 @@ paths:
       tags:
         - Administration
       description: System administrator only.
-      x-implementation-status: planned
+      x-implementation-status: implemented
       x-erd-entities:
         - CANDIDATES
         - COMPANIES
@@ -5740,8 +5745,9 @@ paths:
         - Administration
       description: System administrator only. Audit the action through AUTH. Company bans archive its published
         postings; resolving a ban resumes only postings archived because of that ban. Deletion/deactivation revoke
-        sessions and respect retention policy. This is not an arbitrary table update.
-      x-implementation-status: planned
+        sessions and respect retention policy. Company bans and reinstatements return 503 while posting lifecycle
+        integration is unavailable.
+      x-implementation-status: implemented
       x-erd-entities:
         - CANDIDATES
         - COMPANIES
@@ -5779,6 +5785,8 @@ paths:
           $ref: '#/components/responses/UnprocessableContent'
         '500':
           $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
 
   /v1/pipeline-versions/{versionId}/graph:
     parameters:

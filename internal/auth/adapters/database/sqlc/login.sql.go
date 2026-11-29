@@ -46,7 +46,7 @@ FROM (
     UNION ALL
     SELECT i.id, i.email, 'interviewer'::text AS account_type, i.password_hash, i.salt,
            i.account_status, (i.deactivated_at IS NOT NULL OR i.deleted_at IS NOT NULL) AS deactivated,
-           FALSE AS banned, i.company_id,
+           i.banned, i.company_id,
            COALESCE(co.approved AND co.deactivated_at IS NULL AND co.deleted_at IS NULL AND COALESCE(co.banned, FALSE) = FALSE, FALSE) AS company_approved
     FROM interviewers i
     LEFT JOIN companies co ON co.id = i.company_id
@@ -159,6 +159,7 @@ FROM interviewers i
 JOIN companies co ON co.id = i.company_id
 WHERE i.id = $1::uuid
   AND i.account_status = 'active'
+  AND i.banned = FALSE
   AND i.deleted_at IS NULL
   AND i.deactivated_at IS NULL
   AND co.approved = TRUE
@@ -173,6 +174,21 @@ func (q *Queries) LockInterviewerForSession(ctx context.Context, dollar_1 pgtype
 	var i_id string
 	err := row.Scan(&i_id)
 	return i_id, err
+}
+
+const lockSystemAdminForSession = `-- name: LockSystemAdminForSession :one
+SELECT id::text
+FROM auth_system_administrators
+WHERE id = $1::uuid
+  AND disabled_at IS NULL
+FOR UPDATE
+`
+
+func (q *Queries) LockSystemAdminForSession(ctx context.Context, dollar_1 pgtype.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, lockSystemAdminForSession, dollar_1)
+	var id string
+	err := row.Scan(&id)
+	return id, err
 }
 
 const terminateSession = `-- name: TerminateSession :exec
@@ -201,6 +217,8 @@ LEFT JOIN candidates c
 LEFT JOIN companies co
   ON (s.account_type = 'company' AND co.id = s.account_id)
   OR (s.account_type = 'interviewer' AND co.id = i.company_id)
+LEFT JOIN auth_system_administrators a
+  ON s.account_type = 'system_admin' AND a.id = s.account_id
 WHERE s.token = $1
   AND s.expires_at > now()
   AND (
@@ -212,6 +230,7 @@ WHERE s.token = $1
     OR
     (s.account_type = 'interviewer'
      AND i.account_status = 'active'
+     AND i.banned = FALSE
      AND i.deleted_at IS NULL
      AND i.deactivated_at IS NULL
      AND co.approved = TRUE
@@ -224,6 +243,10 @@ WHERE s.token = $1
      AND co.deleted_at IS NULL
      AND co.deactivated_at IS NULL
      AND COALESCE(co.banned, FALSE) = FALSE)
+    OR
+    (s.account_type = 'system_admin'
+     AND a.id IS NOT NULL
+     AND a.disabled_at IS NULL)
   )
 `
 

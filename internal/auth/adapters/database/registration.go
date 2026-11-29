@@ -20,8 +20,9 @@ import (
 )
 
 type RegistrationRepository struct {
-	queries *sqlc.Queries
-	pool    *pgxpool.Pool
+	queries                  *sqlc.Queries
+	pool                     *pgxpool.Pool
+	companyBanPostingEffects func(context.Context, pgx.Tx, string, bool) error
 }
 
 func (r *RegistrationRepository) FindCredentials(ctx context.Context, email string) (ports.Credentials, error) {
@@ -56,11 +57,6 @@ func (r *RegistrationRepository) CreateSession(ctx context.Context, session port
 	if err != nil {
 		return fmt.Errorf("parse session account id: %w", err)
 	}
-	_, sessionType := accountActionTable(session.AccountType)
-	if sessionType == "" {
-		return domain.ErrInvalidSession
-	}
-
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin session creation: %w", err)
@@ -76,6 +72,10 @@ func (r *RegistrationRepository) CreateSession(ctx context.Context, session port
 		_, lockErr = queries.LockInterviewerForSession(ctx, accountID)
 	case domain.AccountTypeCompany:
 		_, lockErr = queries.LockCompanyForSession(ctx, accountID)
+	case domain.AccountTypeSystemAdmin:
+		_, lockErr = queries.LockSystemAdminForSession(ctx, accountID)
+	default:
+		return domain.ErrInvalidSession
 	}
 	if lockErr != nil {
 		if errors.Is(lockErr, pgx.ErrNoRows) {
@@ -84,7 +84,7 @@ func (r *RegistrationRepository) CreateSession(ctx context.Context, session port
 		return fmt.Errorf("lock session account: %w", lockErr)
 	}
 	if err := queries.CreateSession(ctx, sqlc.CreateSessionParams{
-		Token: sessionDigest(session.Token), Column2: accountID, AccountType: sessionType,
+		Token: sessionDigest(session.Token), Column2: accountID, AccountType: string(session.AccountType),
 		ExpiresAt: pgtype.Timestamp{Time: session.ExpiresAt, Valid: true},
 	}); err != nil {
 		return fmt.Errorf("insert session: %w", err)

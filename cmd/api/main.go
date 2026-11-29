@@ -217,6 +217,7 @@ func run() error {
 		func(group *gin.RouterGroup) { authhttp.RegisterCurrentSessionRoutes(group, authRepo) },
 		logoutHandler.RegisterRoutes,
 		accountActionHandler.RegisterRoutes,
+		func(group *gin.RouterGroup) { authhttp.RegisterManagedAccountRoutes(group, authRepo, authRepo) },
 		profileHandler.RegisterRoutes,
 		feedHandler.RegisterRoutes,
 		assessmentProgressHandler.RegisterRoutes,
