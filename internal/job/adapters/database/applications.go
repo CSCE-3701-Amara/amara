@@ -50,7 +50,7 @@ func (r *ApplicationRepository) Apply(ctx context.Context, postingID, candidateI
 		return domain.Application{}, fmt.Errorf("load posting: %w", err)
 	}
 	var now time.Time
-	if err := tx.QueryRow(ctx, "SELECT clock_timestamp()").Scan(&now); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT clock_timestamp()::timestamp").Scan(&now); err != nil {
 		return domain.Application{}, fmt.Errorf("read database time: %w", err)
 	}
 	if !domain.ApplicationIsOpen(postingStatus, opening, deadline, now) {
