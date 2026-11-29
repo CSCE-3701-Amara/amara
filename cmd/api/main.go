@@ -169,8 +169,6 @@ func run() error {
 	postingRepo := jobdatabase.NewPostingManagementRepository(dbSvc.Pool())
 	postingService := jobapplication.NewPostingManagement(postingRepo)
 	postingHandler := jobhttp.NewPostingHandler(postingService, authhttp.AuthenticatedAuth(authRepo))
-	taxonomyService := jobapplication.NewTaxonomies(jobdatabase.NewTaxonomyRepository(dbSvc.Pool()))
-	taxonomyHandler := jobhttp.NewTaxonomyHandler(taxonomyService, authhttp.SystemAdminAuth(authRepo))
 	applicationRepo := jobdatabase.NewApplicationRepository(dbSvc.Pool())
 	applicationService := jobapplication.NewApplicationAdmission(applicationRepo)
 	candidateAuth := authhttp.CandidateAuth(authRepo)
@@ -207,6 +205,9 @@ func run() error {
 		assessmentHandler.ConfigureRunner(runner)
 	}
 
+	taxonomyService := jobapplication.NewTaxonomies(jobdatabase.NewTaxonomyRepository(dbSvc.Pool()))
+	taxonomyHandler := jobhttp.NewTaxonomyHandler(taxonomyService, authhttp.SystemAdminAuth(authRepo))
+
 	trackingRepo := canddatabase.NewApplicationTrackingRepository(dbSvc.Pool())
 	trackingHandler := candhttp.NewApplicationTrackingHandler(trackingRepo, authRepo)
 
@@ -238,12 +239,12 @@ func run() error {
 		assessmentProgressHandler.RegisterRoutes,
 		assessmentResultHandler.RegisterRoutes,
 		postingHandler.RegisterRoutes,
-		taxonomyHandler.RegisterRoutes,
 		func(group *gin.RouterGroup) { jobhttp.RegisterPostingPreviewRoutes(group, postingService, authRepo) },
 		postingListHandler.RegisterRoutes,
 		applicationHandler.RegisterRoutes,
 		moduleHandler.RegisterRoutes,
 		assessmentHandler.RegisterRoutes,
+		taxonomyHandler.RegisterRoutes,
 		trackingHandler.RegisterRoutes,
 		pipelineHandler.RegisterRoutes,
 		pipelineProgressHandler.RegisterRoutes,
