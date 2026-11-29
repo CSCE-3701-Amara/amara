@@ -165,11 +165,11 @@ Owner: All | Status: Draft | Last updated: 2026-10-18 | Jira: AMARA-32
 #### UC-AUTH-015: Review Company Registration Requests
 |Field|Description|
 |-----|-----------|
-|**Actor(s)**| System Admin, System, Hiring Manager (optional)|
+|**Actor(s)**| System Admin, System, Company Representative (optional)|
 |**Preconditions**| The system admin is authenticated and authorized to review company registration requests. |
 |**Trigger**| The system admin opens the company registration request queue. |
-| **Main Flow** | 1. The system displays pending company registration requests.<br>2. The system admin selects a request.<br>3. The system displays the submitted company and requester information, including verification results.<br>4. The system admin reviews the request.<br>5. The system admin accepts or rejects the request.<br>6. The system records the decision and notifies the requester.|
-|**Alternative Flows**|**Request requires more information**: The system admin marks the request as pending and requests additional information from the requester.|
+| **Main Flow** | 1. The system displays pending company registration requests.<br>2. The system admin selects a request.<br>3. The system displays the submitted company and requester information and any recorded review reason.<br>4. The system admin manually verifies the company using reliable sources and verifies the requester’s identity when required.<br>5. The system admin accepts or rejects the request and provides a reason.<br>6. The system records the decision and queues an email notification to the requester. The system retries delivery if sending fails.|
+|**Alternative Flows**|**Request requires more information**: The system admin records the information needed. The system leaves the request pending and queues an email with the information needed.|
 |**Exception Flows**|**Unauthorized access**: The system denies access to the request queue.<br>**Request not found**: The system displays an error message and returns to the request queue.<br>**Decision cannot be recorded**: The system displays an error message and leaves the request pending.|
 |**Postconditions**|The request is accepted, rejected, or remains pending with a recorded request for more information.|
 
