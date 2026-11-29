@@ -113,6 +113,10 @@ func (h *ProfileHandler) updateCandidate(c *gin.Context) {
 		writeProblem(c.Writer, 500, "internal_error", "An internal server error occurred.")
 		return
 	}
+	h.updateCandidateProfile(c, identity.AccountID)
+}
+
+func (h *ProfileHandler) updateCandidateProfile(c *gin.Context, accountID string) {
 	var input candidateProfileRequest
 	if !decodeProfileRequest(c.Writer, c.Request, &input) {
 		return
@@ -126,7 +130,7 @@ func (h *ProfileHandler) updateCandidate(c *gin.Context) {
 		}
 		birth = &value
 	}
-	profile, err := h.service.UpdateCandidate(c.Request.Context(), identity.AccountID, domain.CandidateProfilePatch{
+	profile, err := h.service.UpdateCandidate(c.Request.Context(), accountID, domain.CandidateProfilePatch{
 		Name: input.Name, PhoneNumber: input.PhoneNumber, GithubProfile: input.GithubProfile,
 		LinkedinProfile: input.LinkedinProfile, PortfolioLink: input.PortfolioLink, Gender: input.Gender,
 		BirthDate: birth, Nationality: input.Nationality, Address: input.Address, Biography: input.Biography,
@@ -145,7 +149,11 @@ func (h *ProfileHandler) getOwnCandidate(c *gin.Context) {
 		writeProblem(c.Writer, http.StatusInternalServerError, "internal_error", "An internal server error occurred.")
 		return
 	}
-	profile, err := h.service.GetCandidate(c.Request.Context(), identity.AccountID)
+	h.getCandidate(c, identity.AccountID)
+}
+
+func (h *ProfileHandler) getCandidate(c *gin.Context, accountID string) {
+	profile, err := h.service.GetCandidate(c.Request.Context(), accountID)
 	if err != nil {
 		writeProfileError(c.Writer, err)
 		return
@@ -159,7 +167,11 @@ func (h *ProfileHandler) getOwnCompany(c *gin.Context) {
 		writeProblem(c.Writer, http.StatusInternalServerError, "internal_error", "An internal server error occurred.")
 		return
 	}
-	profile, err := h.service.GetCompany(c.Request.Context(), identity.AccountID, true)
+	h.getCompany(c, identity.AccountID)
+}
+
+func (h *ProfileHandler) getCompany(c *gin.Context, accountID string) {
+	profile, err := h.service.GetCompany(c.Request.Context(), accountID, true)
 	if err != nil {
 		writeProfileError(c.Writer, err)
 		return
@@ -247,6 +259,10 @@ func (h *ProfileHandler) updateCompany(c *gin.Context) {
 		writeProblem(c.Writer, 500, "internal_error", "An internal server error occurred.")
 		return
 	}
+	h.updateCompanyProfile(c, identity.AccountID)
+}
+
+func (h *ProfileHandler) updateCompanyProfile(c *gin.Context, accountID string) {
 	var input companyProfileRequest
 	if !decodeProfileRequest(c.Writer, c.Request, &input) {
 		return
@@ -278,7 +294,7 @@ func (h *ProfileHandler) updateCompany(c *gin.Context) {
 	set(input.ContactPhone, &patch.ContactPhone, &patch.ClearContactPhone)
 	set(input.ContactEmail, &patch.ContactEmail, &patch.ClearContactEmail)
 	set(input.LinkedinProfile, &patch.LinkedinProfile, &patch.ClearLinkedinProfile)
-	profile, err := h.service.UpdateCompany(c.Request.Context(), identity.AccountID, patch)
+	profile, err := h.service.UpdateCompany(c.Request.Context(), accountID, patch)
 	if err != nil {
 		writeProfileError(c.Writer, err)
 		return

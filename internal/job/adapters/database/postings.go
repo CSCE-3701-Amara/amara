@@ -70,12 +70,16 @@ func (r *PostingManagementRepository) Create(ctx context.Context, companyID stri
 		(id, company_id, title, description, language, currency, seniority_level, employment_type,
 		 location, salary_min, salary_max, salary_visible, open_positions, application_opening,
 		 application_deadline, max_applications, finalist_target, status, created_at, updated_at)
-		VALUES (gen_random_uuid(), $1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, 'draft', now(), now())
+		SELECT gen_random_uuid(), owner.id, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, 'draft', now(), now()
+		FROM (SELECT id FROM companies WHERE id = $1::uuid AND deleted_at IS NULL FOR SHARE) AS owner
 		RETURNING `+postingColumns,
 		companyID, strings.TrimSpace(p.Title), p.Description, p.Language, p.Currency,
 		strings.TrimSpace(p.SeniorityLevel), p.EmploymentType, p.Location, p.SalaryMin,
 		p.SalaryMax, p.SalaryVisible, p.OpenPositions, p.ApplicationOpening,
 		p.ApplicationDeadline, p.MaxApplications, p.FinalistTarget))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.Posting{}, domain.ErrPostingCompanyNotFound
+	}
 	if err != nil {
 		return domain.Posting{}, fmt.Errorf("insert job posting: %w", err)
 	}

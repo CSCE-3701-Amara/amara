@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/CSCE-3701-Amara/amara/internal/invw/domain"
@@ -32,7 +33,8 @@ func scanModule(row pgx.Row) (domain.Module, error) {
 func (r *ModuleRepository) Create(ctx context.Context, company string, d domain.Definition) (domain.Module, error) {
 	return scanModule(r.pool.QueryRow(ctx, `
 		INSERT INTO modules (id, company_id, name, description, type, active_time_limit, published, authoring_definition)
-		VALUES (gen_random_uuid(), $1::text::uuid, $2, $3, $4, make_interval(mins => $5), false, $6)
+		SELECT gen_random_uuid(), owner.id, $2, $3, $4, make_interval(mins => $5), false, $6
+		FROM (SELECT id FROM companies WHERE id = $1::text::uuid AND deleted_at IS NULL FOR SHARE) AS owner
 		RETURNING `+moduleColumns, company, d.Name, d.Description, d.Type, d.ActiveMinutes, d))
 }
 
@@ -56,6 +58,27 @@ func (r *ModuleRepository) Update(ctx context.Context, company, id string, d dom
 		return domain.Module{}, domain.ErrModuleLocked
 	}
 	return module, err
+}
+
+func (r *ModuleRepository) Delete(ctx context.Context, company, id string) error {
+	result, err := r.pool.Exec(ctx, `
+		DELETE FROM modules
+		WHERE id = $1::text::uuid AND company_id = $2::text::uuid
+		  AND authoring_definition IS NOT NULL AND published = false AND copied_from_module_id IS NULL`, id, company)
+	var constraint *pgconn.PgError
+	if errors.As(err, &constraint) && constraint.Code == "23503" {
+		return domain.ErrModuleInUse
+	}
+	if err != nil {
+		return err
+	}
+	if result.RowsAffected() == 0 {
+		if _, err := r.Get(ctx, company, id); err != nil {
+			return err
+		}
+		return domain.ErrModuleLocked
+	}
+	return nil
 }
 
 type ModuleSummary struct {

@@ -19,6 +19,7 @@ const (
 )
 
 var ErrPostingNotFound = errors.New("job posting not found")
+var ErrPostingCompanyNotFound = errors.New("posting company not found")
 var ErrInvalidPosting = errors.New("invalid job posting")
 var ErrInvalidTransition = errors.New("invalid job posting state transition")
 

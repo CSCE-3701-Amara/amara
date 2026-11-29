@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -26,20 +27,47 @@ func NewModuleHandler(repo *database.ModuleRepository, sessions authports.Sessio
 
 func (h *ModuleHandler) RegisterRoutes(v1 *gin.RouterGroup) {
 	group := v1.Group("/modules", authhttp.CompanyAuth(h.sessions, writeError))
-	group.GET("", h.list(false))
-	group.GET("/library", h.list(true))
+	group.GET("", h.list(false, ownModuleCompany))
+	group.GET("/library", h.list(true, ownModuleCompany))
 	group.GET("/library/problems", h.problems)
-	group.POST("", h.save(false))
-	group.GET("/:id", h.moduleAction("get"))
-	group.PUT("/:id", h.save(true))
-	group.POST("/:id/publish", h.moduleAction("publish"))
-	group.POST("/:id/copy", h.moduleAction("copy"))
+	group.POST("", h.save(false, ownModuleCompany))
+	group.GET("/:id", h.moduleAction("get", ownModuleCompany))
+	group.PUT("/:id", h.save(true, ownModuleCompany))
+	group.POST("/:id/publish", h.moduleAction("publish", ownModuleCompany))
+	group.POST("/:id/copy", h.moduleAction("copy", ownModuleCompany))
 }
 
-func (h *ModuleHandler) list(library bool) gin.HandlerFunc {
+// RegisterAdminRoutes mounts module management on a system-admin router.
+func (h *ModuleHandler) RegisterAdminRoutes(admin *gin.RouterGroup) {
+	group := admin.Group("/companies/:companyId/modules")
+	group.GET("", h.list(false, adminModuleCompany))
+	group.POST("", h.save(false, adminModuleCompany))
+	group.GET("/:id", h.moduleAction("get", adminModuleCompany))
+	group.PUT("/:id", h.save(true, adminModuleCompany))
+	group.DELETE("/:id", h.moduleAction("delete", adminModuleCompany))
+}
+
+func ownModuleCompany(c *gin.Context) (string, bool) {
+	identity, _ := authhttp.Identity(c)
+	return identity.CompanyID, true
+}
+
+func adminModuleCompany(c *gin.Context) (string, bool) {
+	var id pgtype.UUID
+	if err := id.Scan(c.Param("companyId")); err != nil || !id.Valid {
+		writeError(c, http.StatusBadRequest, "invalid_company_id", "The company ID must be a UUID.")
+		return "", false
+	}
+	return id.String(), true
+}
+
+func (h *ModuleHandler) list(library bool, resolveCompany func(*gin.Context) (string, bool)) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		identity, _ := authhttp.Identity(c)
-		items, err := h.repo.List(c.Request.Context(), identity.CompanyID, library)
+		company, ok := resolveCompany(c)
+		if !ok {
+			return
+		}
+		items, err := h.repo.List(c.Request.Context(), company, library)
 		writeResult(c, http.StatusOK, items, err)
 	}
 }
@@ -49,7 +77,7 @@ func (h *ModuleHandler) problems(c *gin.Context) {
 	writeResult(c, http.StatusOK, items, err)
 }
 
-func (h *ModuleHandler) save(update bool) gin.HandlerFunc {
+func (h *ModuleHandler) save(update bool, resolveCompany func(*gin.Context) (string, bool)) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 2<<20)
 		var definition domain.Definition
@@ -64,40 +92,51 @@ func (h *ModuleHandler) save(update bool) gin.HandlerFunc {
 		if definition.Library != nil {
 			definition.Library.Pool = nil
 		}
-		identity, _ := authhttp.Identity(c)
+		company, ok := resolveCompany(c)
+		if !ok {
+			return
+		}
 		ctx := c.Request.Context()
 		if update {
 			id, ok := moduleID(c)
 			if !ok {
 				return
 			}
-			module, err := h.repo.Update(ctx, identity.CompanyID, id, definition)
+			module, err := h.repo.Update(ctx, company, id, definition)
 			writeResult(c, http.StatusOK, module, err)
 			return
 		}
-		module, err := h.repo.Create(ctx, identity.CompanyID, definition)
+		module, err := h.repo.Create(ctx, company, definition)
+		if err == nil {
+			c.Header("Location", strings.TrimSuffix(c.Request.URL.Path, "/")+"/"+module.ID)
+		}
 		writeResult(c, http.StatusCreated, module, err)
 	}
 }
 
-func (h *ModuleHandler) moduleAction(action string) gin.HandlerFunc {
+func (h *ModuleHandler) moduleAction(action string, resolveCompany func(*gin.Context) (string, bool)) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id, ok := moduleID(c)
 		if !ok {
 			return
 		}
-		identity, _ := authhttp.Identity(c)
+		company, ok := resolveCompany(c)
+		if !ok {
+			return
+		}
 		ctx := c.Request.Context()
 		switch action {
 		case "get":
-			module, err := h.repo.Get(ctx, identity.CompanyID, id)
+			module, err := h.repo.Get(ctx, company, id)
 			writeResult(c, http.StatusOK, module, err)
 		case "publish":
-			module, err := h.repo.Publish(ctx, identity.CompanyID, id)
+			module, err := h.repo.Publish(ctx, company, id)
 			writeResult(c, http.StatusOK, module, err)
 		case "copy":
-			module, err := h.repo.Copy(ctx, identity.CompanyID, id)
+			module, err := h.repo.Copy(ctx, company, id)
 			writeResult(c, http.StatusCreated, module, err)
+		case "delete":
+			writeResult(c, http.StatusNoContent, nil, h.repo.Delete(ctx, company, id))
 		}
 	}
 }
@@ -115,13 +154,17 @@ func moduleID(c *gin.Context) (string, bool) {
 func writeResult(c *gin.Context, status int, result any, err error) {
 	var invalid *domain.InvalidModuleError
 	switch {
+	case err == nil && status == http.StatusNoContent:
+		c.Status(status)
 	case err == nil:
-		if module, ok := result.(domain.Module); ok && status == http.StatusCreated {
+		if module, ok := result.(domain.Module); ok && status == http.StatusCreated && c.Writer.Header().Get("Location") == "" {
 			c.Header("Location", "/v1/modules/"+module.ID)
 		}
 		c.JSON(status, result)
 	case errors.Is(err, domain.ErrModuleNotFound):
 		writeError(c, http.StatusNotFound, "module_not_found", "The requested test module was not found.")
+	case errors.Is(err, domain.ErrModuleInUse):
+		writeError(c, http.StatusConflict, "module_in_use", "A referenced module cannot be deleted.")
 	case errors.Is(err, domain.ErrModuleLocked):
 		writeError(c, http.StatusConflict, "module_locked", err.Error())
 	case errors.As(err, &invalid):
