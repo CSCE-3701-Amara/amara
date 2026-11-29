@@ -113,7 +113,7 @@ func lockAdministrator(ctx context.Context, queries *sqlc.Queries, administrator
 		return fmt.Errorf("lock administrator for account action: %w", err)
 	}
 	if _, err := queries.LockActiveSessionForAccount(ctx, sqlc.LockActiveSessionForAccountParams{
-		Token: sessionToken, Column2: adminID, AccountType: string(domain.AccountTypeSystemAdmin),
+		Token: sessionDigest(sessionToken), Column2: adminID, AccountType: string(domain.AccountTypeSystemAdmin),
 	}); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.ErrInvalidSession
