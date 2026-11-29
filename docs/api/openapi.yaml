@@ -108,6 +108,8 @@ paths:
     post:
       summary: Submit a company registration request
       operationId: registerCompany
+      description: Submit company and requester information for manual review by a system administrator.
+        A system administrator must approve the request before the company can sign in with MFA.
       tags:
         - Auth
       requestBody:
@@ -118,7 +120,7 @@ paths:
               $ref: '#/components/schemas/CompanyRegistrationRequest'
       responses:
         '201':
-          description: Company registration request created
+          description: Request recorded as pending_review. Development deployments with explicit auto-approval enabled may return active.
           content:
             application/json:
               schema:
@@ -164,9 +166,12 @@ paths:
     post:
       summary: Create an authenticated session
       operationId: createSession
-      description: System administrators are provisioned by an operator. Administrator sign-in requires an emailed
-        MFA code. Submit the same credentials with the code following the email_mfa_required response.
-        Interviewers receiving mfa_required complete interviewer MFA enrollment before signing in.
+      description: System administrators are provisioned by an operator and sign in with email MFA.
+        Approved company accounts also require MFA for each new session, using an enrolled authenticator
+        or an emailed one-time code. For email MFA, submitting valid credentials without mfaCode starts
+        the challenge and returns 403 with code email_mfa_required. Submit the same credentials with the
+        received code as mfaCode to create the session. Interviewers receiving mfa_required complete
+        interviewer MFA enrollment before signing in.
       tags:
         - Auth
       requestBody:
@@ -6990,9 +6995,14 @@ components:
           type: string
           minLength: 1
           maxLength: 100
+        requesterName:
+          type: string
+          maxLength: 200
+          description: Optional name of the person submitting the registration request.
         email:
           type: string
           format: email
+          description: Email address of the person submitting the registration request.
         password:
           type: string
           format: password
@@ -10581,6 +10591,8 @@ components:
         companyName:
           type: string
         registrationNumber:
+          type: string
+        requesterName:
           type: string
         email:
           type: string

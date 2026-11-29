@@ -26,6 +26,7 @@ type CompanyRegistrationRecord struct {
 	AutoApprove        bool
 	CompanyName        string
 	RegistrationNumber string
+	RequesterName      string
 	Email              string
 	PasswordHash       []byte
 	Salt               []byte
