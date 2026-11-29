@@ -68,7 +68,7 @@ func (r *AssessmentRepository) CandidateAttempt(ctx context.Context, candidate, 
 		JOIN pipeline_executions pe ON pe.id = se.pipeline_execution_id
 		WHERE a.candidate_id = $1::uuid AND
 			(CASE WHEN $3 THEN a.instance_id ELSE a.id END) = $2::uuid
-			AND (NOT ($3 OR $4) OR pe.status = 'active')
+			AND (NOT ($3 OR $4) OR (pe.status = 'active' AND a.company_ban_paused_at IS NULL))
 			AND (NOT ($3 OR $4) OR a.submitted_at IS NOT NULL
 				OR se.status IN ('available', 'in_progress'))
 		FOR UPDATE OF a`, candidate, id, start, submit).Scan(&attemptID)
@@ -138,7 +138,7 @@ func (r *AssessmentRepository) SaveAnswer(ctx context.Context, candidate, attemp
 		UPDATE assessment_attempts a
 		SET saved_responses = jsonb_set(a.saved_responses, ARRAY[$3::uuid::text], $4::jsonb)
 		WHERE a.id = $2::uuid AND a.candidate_id = $1::uuid
-			AND a.status = 'in_progress' AND a.deadline > clock_timestamp()
+			AND a.status = 'in_progress' AND a.company_ban_paused_at IS NULL AND a.deadline > clock_timestamp()
 			AND EXISTS (
 				SELECT 1 FROM stage_executions se JOIN pipeline_executions pe ON pe.id = se.pipeline_execution_id
 				WHERE se.id = a.stage_execution_id AND pe.status = 'active'
@@ -406,6 +406,6 @@ func (r *AssessmentRepository) ReviewEvaluation(ctx context.Context, attempt, co
 
 func (r *AssessmentRepository) CanRunCode(ctx context.Context, candidate, attempt string) (bool, error) {
 	var allowed bool
-	err := r.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM assessment_attempts a JOIN stage_executions se ON se.id=a.stage_execution_id JOIN pipeline_executions pe ON pe.id=se.pipeline_execution_id WHERE a.id=$1::uuid AND a.candidate_id=$2::uuid AND a.status='in_progress' AND a.deadline>clock_timestamp() AND pe.status='active' AND se.status IN ('available','in_progress'))`, attempt, candidate).Scan(&allowed)
+	err := r.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM assessment_attempts a JOIN stage_executions se ON se.id=a.stage_execution_id JOIN pipeline_executions pe ON pe.id=se.pipeline_execution_id WHERE a.id=$1::uuid AND a.candidate_id=$2::uuid AND a.status='in_progress' AND a.company_ban_paused_at IS NULL AND a.deadline>clock_timestamp() AND pe.status='active' AND se.status IN ('available','in_progress'))`, attempt, candidate).Scan(&allowed)
 	return allowed, err
 }

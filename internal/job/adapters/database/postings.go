@@ -146,7 +146,8 @@ func (r *PostingManagementRepository) Update(ctx context.Context, companyID, id 
 	_, err = scanPosting(tx.QueryRow(ctx, `UPDATE job_postings SET title=$3, description=$4, language=$5,
 		currency=$6, seniority_level=$7, employment_type=$8, location=$9, salary_min=$10,
 		salary_max=$11, salary_visible=$12, open_positions=$13, application_opening=$14,
-		application_deadline=$15, max_applications=$16, finalist_target=$17, updated_at=now()
+		application_deadline=$15, max_applications=$16, finalist_target=$17, updated_at=now(),
+		keep_published_after_expiry=keep_published_after_expiry AND (application_deadline IS NOT DISTINCT FROM $15)
 		WHERE id=$1::uuid AND company_id=$2::uuid AND deleted_at IS NULL
 		RETURNING `+postingColumns,
 		id, companyID, strings.TrimSpace(p.Title), p.Description, p.Language, p.Currency,
@@ -172,18 +173,40 @@ func (r *PostingManagementRepository) Publish(ctx context.Context, companyID, id
 	if r == nil || r.pool == nil {
 		return domain.Posting{}, errors.New("job posting database is not configured")
 	}
-	row, err := scanPosting(r.pool.QueryRow(ctx, `UPDATE job_postings SET status='published',
-		published_at=COALESCE(published_at, now()), archived_at=NULL, updated_at=now()
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return domain.Posting{}, fmt.Errorf("begin posting publish: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var eligible bool
+	err = tx.QueryRow(ctx, `SELECT TRUE FROM companies WHERE id = $1::uuid
+		AND COALESCE(banned, FALSE) = FALSE AND deleted_at IS NULL AND deactivated_at IS NULL FOR UPDATE`, companyID).Scan(&eligible)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.Posting{}, fmt.Errorf("%w: company is inactive or banned", domain.ErrInvalidTransition)
+	}
+	if err != nil {
+		return domain.Posting{}, fmt.Errorf("lock company for publishing: %w", err)
+	}
+	row, err := scanPosting(tx.QueryRow(ctx, `UPDATE job_postings SET status='published',
+		published_at=COALESCE(published_at, now()), archived_at=NULL, archived_by_company_ban=FALSE, updated_at=now()
 		WHERE id=$1::uuid AND company_id=$2::uuid AND deleted_at IS NULL AND status IN ('draft','archived')
 		RETURNING `+postingColumns, id, companyID))
 	if errors.Is(err, pgx.ErrNoRows) {
-		if _, lookupErr := r.Get(ctx, companyID, id); errors.Is(lookupErr, domain.ErrPostingNotFound) {
+		var found bool
+		lookupErr := tx.QueryRow(ctx, `SELECT TRUE FROM job_postings WHERE id = $1::uuid AND company_id = $2::uuid AND deleted_at IS NULL`, id, companyID).Scan(&found)
+		if errors.Is(lookupErr, pgx.ErrNoRows) {
 			return domain.Posting{}, domain.ErrPostingNotFound
+		}
+		if lookupErr != nil {
+			return domain.Posting{}, fmt.Errorf("check posting after publish failed: %w", lookupErr)
 		}
 		return domain.Posting{}, domain.ErrInvalidTransition
 	}
 	if err != nil {
 		return domain.Posting{}, fmt.Errorf("publish job posting: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return domain.Posting{}, fmt.Errorf("commit posting publish: %w", err)
 	}
 	if err := loadScreeningData(ctx, r.pool, &row); err != nil {
 		return domain.Posting{}, err

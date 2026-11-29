@@ -77,6 +77,7 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("create auth repository: %w", err)
 	}
+	authRepo.ConfigureCompanyBanPostingEffects(jobdatabase.ApplyCompanyBanPostings)
 	passwordChecker, err := authpassword.NewHIBPChecker(&http.Client{Timeout: 10 * time.Second})
 	if err != nil {
 		return fmt.Errorf("create password compromise checker: %w", err)

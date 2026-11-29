@@ -2781,7 +2781,8 @@ paths:
       tags:
         - Applications
       description: The owning candidate may read the application. Hiring Manager access is planned. Candidates
-        receive only their own released feedback. Apply pipeline anonymity before identity reveal. Omit candidate
+        receive only their own released feedback. In-flight applications affected by a company ban have suspended status.
+        Apply pipeline anonymity before identity reveal. Omit candidate
         identity/contact/profile links until reveal; never include private interviewer notes or other candidates'
         data in candidate responses.
       x-implementation-status: implemented
@@ -4675,7 +4676,9 @@ paths:
       tags:
         - Interviews
       description: Authenticated candidate only; records must belong to that candidate. Derive identity from
-        the session. Allow at most two candidate reschedules, requested at least 24 hours before the current
+        the session. A company-ban reschedule requires a newly agreed slot and meeting; the previous
+        slot and meeting must not be reactivated. Allow at most two candidate-requested reschedules,
+        requested at least 24 hours before the current
         meeting start. The new common slot must be within the stage range. Coordinate provider update, increment
         the counter and append history only after success. Reject stale or conflicting requests with 409; failed
         provider updates return 503 without falsely confirming a change.
@@ -5936,11 +5939,13 @@ paths:
       tags:
         - Administration
       description: System administrator only. Audit the action through AUTH. Company bans archive its published
-        postings; resolving a ban resumes only postings archived because of that ban. Deletion/deactivation revoke
-        sessions and respect retention policy. Company bans and reinstatements return 503 while posting lifecycle
-        integration is unavailable. Resetting credentials sends a one-time code to the account email and leaves
-        the current password valid until redemption. If a previously created account still awaits activation,
-        this action sends a replacement activation code.
+        postings and pause their active applications and assessment clocks. Resolving a ban restores only postings
+        archived because of that ban, resumes their applications, and preserves remaining assessment time. Interviews
+        requiring rescheduling cannot use the prior slot or meeting link. Restored postings past their application
+        deadline remain closed to new applications. Deletion and deactivation revoke sessions and respect retention
+        policy. Resetting credentials sends a one-time code to the account email. The current password remains valid
+        until redemption. If an administrator-created account still awaits activation, this action sends a replacement
+        activation code.
       x-implementation-status: implemented
       x-erd-entities:
         - CANDIDATES
@@ -5980,7 +5985,11 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
         '503':
-          $ref: '#/components/responses/ServiceUnavailable'
+          description: The credential code could not be sent.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
 
   /v1/pipeline-versions/{versionId}/graph:
     parameters:
@@ -9159,6 +9168,7 @@ components:
           type: string
           enum:
             - active
+            - suspended
             - completed
             - rejected
             - withdrawn
@@ -10167,6 +10177,7 @@ components:
           type: string
           enum:
             - pending_confirmation
+            - reschedule_required
             - confirmed
             - completed
             - cancelled
