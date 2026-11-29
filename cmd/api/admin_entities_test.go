@@ -33,7 +33,8 @@ func TestAdminEntityManagementPostgres(t *testing.T) {
 		candidate = "00000000-0000-4000-8000-000000000004"
 	)
 	_, err := pool.Exec(ctx, `
-		INSERT INTO auth_system_administrators (id) VALUES ('00000000-0000-4000-8000-000000000003');
+		INSERT INTO auth_system_administrators (id, email, password_hash, salt)
+		VALUES ('00000000-0000-4000-8000-000000000003', 'admin@example.test', '', '');
 		INSERT INTO companies (id, legal_name, email, password_hash, salt, approved)
 		VALUES
 			('00000000-0000-4000-8000-000000000001', 'Owner', 'owner@example.test', '', '', true),
