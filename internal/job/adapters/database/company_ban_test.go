@@ -129,4 +129,40 @@ func TestCompanyBanPausesAndRestoresPostingWorkPostgres(t *testing.T) {
 	if _, err := assessment.RecordInterviewOutcome(ctx, interview, company, "", "held"); !errors.Is(err, pgx.ErrNoRows) {
 		t.Fatalf("recorded an outcome for obsolete interview slot: %v", err)
 	}
+
+	// A suspended application may not yet have a pipeline execution.
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO applications(id,posting_id,cand_id,status,screened_out)
+		VALUES (md5('waiting')::uuid,md5('j')::uuid,md5('new-c')::uuid,'admitted',false);
+		UPDATE pipelines SET published_version_id=md5('v')::uuid WHERE id=md5('p')::uuid
+	`); err != nil {
+		t.Fatal(err)
+	}
+	transition(true)
+	if err := NewPostingManagementRepository(pool).SoftDelete(ctx, "", posting, true); err != nil {
+		t.Fatal(err)
+	}
+	transition(false)
+	checkPosting("j", "archived", false)
+	var retained bool
+	if err := pool.QueryRow(ctx, "SELECT deleted_at IS NOT NULL FROM job_postings WHERE id = $1::uuid", posting).Scan(&retained); err != nil || !retained {
+		t.Fatalf("deleted posting was not retained: %t, %v", retained, err)
+	}
+	if err := invwdb.SpawnAssessmentInstances(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	var cancelledApplications, executions int
+	if err := pool.QueryRow(ctx, `SELECT
+		(SELECT COUNT(*) FROM applications WHERE status = 'cancelled' AND company_ban_suspended_at IS NULL),
+		(SELECT COUNT(*) FROM pipeline_executions),
+		(SELECT status FROM pipeline_executions WHERE id = md5('pe')::uuid),
+		(SELECT company_ban_paused_at FROM assessment_attempts WHERE id = md5('t')::uuid)`).
+		Scan(&cancelledApplications, &executions, &pipelineStatus, &pause); err != nil ||
+		cancelledApplications != 2 || executions != 1 || pipelineStatus != "cancelled" || pause != nil {
+		t.Fatalf("deleted suspended work: applications=%d, executions=%d, pipeline=%s, pause=%v, err=%v",
+			cancelledApplications, executions, pipelineStatus, pause, err)
+	}
+	if allowed, err := assessment.CanRunCode(ctx, candidate, attempt); err != nil || allowed {
+		t.Fatalf("run code after deletion = %t, %v", allowed, err)
+	}
 }

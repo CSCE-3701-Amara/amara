@@ -248,19 +248,26 @@ func (r *PostingManagementRepository) SoftDelete(ctx context.Context, companyID,
 		owner = ` AND company_id=$2::uuid`
 		args = append(args, companyID)
 	}
-	// Deleting a posting also ends its hiring pipeline in the same statement:
-	// active executions are cancelled so the worker stops admitting, assessing
-	// and advancing candidates for a posting that no longer exists.
+	// End hiring and remove temporary company-ban state atomically with deletion.
 	var deleted int
 	err := r.pool.QueryRow(ctx, `
 		WITH deleted AS (
-			UPDATE job_postings SET deleted_at=now(), updated_at=now()
+			UPDATE job_postings SET deleted_at=now(), updated_at=now(),
+				archived_by_company_ban=FALSE, keep_published_after_expiry=FALSE
 			WHERE id=$1::uuid AND deleted_at IS NULL`+owner+` RETURNING id
 		), cancelled AS (
-			UPDATE pipeline_executions pe SET status='cancelled'
+			UPDATE pipeline_executions pe SET status='cancelled', updated_at=now()
 			FROM applications a JOIN deleted d ON d.id = a.posting_id
-			WHERE pe.application_id = a.id AND pe.status = 'active'
+			WHERE pe.application_id = a.id AND pe.status IN ('active', 'suspended')
 			RETURNING pe.id
+		), cleared_applications AS (
+			UPDATE applications a SET status='cancelled', updated_at=now(), company_ban_suspended_at=NULL
+			FROM deleted d
+			WHERE a.posting_id = d.id AND a.company_ban_suspended_at IS NOT NULL
+		), cleared_attempts AS (
+			UPDATE assessment_attempts t SET company_ban_paused_at=NULL
+			FROM stage_executions se JOIN cancelled pe ON pe.id = se.pipeline_execution_id
+			WHERE t.stage_execution_id = se.id AND t.company_ban_paused_at IS NOT NULL
 		)
 		SELECT count(*) FROM deleted`, args...).Scan(&deleted)
 	if err != nil {
