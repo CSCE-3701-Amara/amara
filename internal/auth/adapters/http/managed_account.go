@@ -8,11 +8,12 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/CSCE-3701-Amara/amara/internal/auth/application"
 	"github.com/CSCE-3701-Amara/amara/internal/auth/domain"
 	"github.com/CSCE-3701-Amara/amara/internal/auth/ports"
 )
 
-func RegisterManagedAccountRoutes(group *gin.RouterGroup, validator ports.SessionValidator, accounts ports.ManagedAccountRepository) {
+func RegisterManagedAccountRoutes(group *gin.RouterGroup, validator ports.SessionValidator, accounts ports.ManagedAccountRepository, credentials *application.ManagedCredentialService) {
 	admin := group.Group("/admin/accounts", SystemAdminAuth(validator))
 	admin.GET("", func(c *gin.Context) {
 		accountType := domain.AccountType(c.Query("accountType"))
@@ -75,12 +76,19 @@ func RegisterManagedAccountRoutes(group *gin.RouterGroup, validator ports.Sessio
 			writeProblem(c.Writer, http.StatusUnprocessableEntity, "invalid_account_action", "An account action and reason are required.")
 			return
 		}
-		account, err := accounts.AdministerAccount(c.Request.Context(), identity.AccountID, cookie.Value, accountType, id, input.Action, reason)
+		var account domain.ManagedAccount
+		if input.Action == domain.ManagedAccountResetCredentials {
+			account, err = credentials.Reset(c.Request.Context(), identity.AccountID, cookie.Value, accountType, id, reason)
+		} else {
+			account, err = accounts.AdministerAccount(c.Request.Context(), identity.AccountID, cookie.Value, accountType, id, input.Action, reason)
+		}
 		switch {
 		case errors.Is(err, domain.ErrInvalidSession):
 			writeProblem(c.Writer, http.StatusUnauthorized, "authentication_required", "Authentication is required.")
 		case errors.Is(err, domain.ErrManagedAccountNotFound):
 			writeProblem(c.Writer, http.StatusNotFound, "account_not_found", "Account not found.")
+		case errors.Is(err, domain.ErrCredentialDelivery):
+			writeProblem(c.Writer, http.StatusServiceUnavailable, "credential_delivery_failed", "The credential code could not be sent.")
 		case errors.Is(err, domain.ErrCompanyBanUnavailable):
 			writeProblem(c.Writer, http.StatusServiceUnavailable, "company_ban_unavailable", "Company ban and unban are temporarily unavailable.")
 		case errors.Is(err, domain.ErrManagedAccountTransition):

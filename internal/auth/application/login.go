@@ -99,6 +99,7 @@ func (s *LoginService) Login(ctx context.Context, login domain.Login) (domain.Se
 	token := base64.RawURLEncoding.EncodeToString(tokenBytes)
 	if err := s.sessions.CreateSession(ctx, ports.Session{
 		Token: token, AccountID: credentials.ID, AccountType: credentials.AccountType, ExpiresAt: expiresAt,
+		AuthenticatedPasswordHash: credentials.PasswordHash,
 	}); err != nil {
 		return domain.Session{}, fmt.Errorf("create session: %w", err)
 	}

@@ -24,6 +24,12 @@ FROM (
            co.approved AS company_approved
     FROM companies co
     WHERE lower(co.email) = lower($1)
+    UNION ALL
+    SELECT a.id, a.email, 'system_admin'::text AS account_type, a.password_hash, a.salt,
+           'active' AS account_status, a.disabled_at IS NOT NULL AS deactivated,
+           FALSE AS banned, NULL::uuid AS company_id, FALSE AS company_approved
+    FROM auth_system_administrators a
+    WHERE lower(a.email) = lower($1)
 ) accounts
 LIMIT 1;
 
@@ -32,7 +38,7 @@ INSERT INTO auth_sessions (token, account_id, account_type, expires_at)
 VALUES ($1, $2::uuid, $3, $4);
 
 -- name: LockCandidateForSession :one
-SELECT id::text
+SELECT password_hash
 FROM candidates
 WHERE id = $1::uuid
   AND account_status = 'active'
@@ -42,7 +48,7 @@ WHERE id = $1::uuid
 FOR UPDATE;
 
 -- name: LockInterviewerForSession :one
-SELECT i.id::text
+SELECT i.password_hash
 FROM interviewers i
 JOIN companies co ON co.id = i.company_id
 WHERE i.id = $1::uuid
@@ -57,7 +63,7 @@ WHERE i.id = $1::uuid
 FOR UPDATE OF i, co;
 
 -- name: LockCompanyForSession :one
-SELECT id::text
+SELECT password_hash
 FROM companies
 WHERE id = $1::uuid
   AND approved = TRUE
@@ -67,7 +73,7 @@ WHERE id = $1::uuid
 FOR UPDATE;
 
 -- name: LockSystemAdminForSession :one
-SELECT id::text
+SELECT password_hash
 FROM auth_system_administrators
 WHERE id = $1::uuid
   AND disabled_at IS NULL

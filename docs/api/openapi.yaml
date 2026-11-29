@@ -164,6 +164,8 @@ paths:
     post:
       summary: Create an authenticated session
       operationId: createSession
+      description: System administrators are provisioned by an operator. Administrator sign-in requires an emailed
+        MFA code. Submit the same credentials with the code following the email_mfa_required response.
       tags:
         - Auth
       requestBody:
@@ -192,6 +194,43 @@ paths:
           $ref: '#/components/responses/UnprocessableContent'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/auth/credential-verifications:
+    post:
+      summary: Complete administrator-initiated account activation or password reset
+      operationId: completeManagedCredentialVerification
+      tags:
+        - Auth
+      description: Redeem the single-use code delivered to the account email, choose a password, and revoke
+        existing sessions. The code expires after 30 minutes. Password resets preserve account and MFA state.
+      x-implementation-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code, newPassword]
+              properties:
+                code:
+                  type: string
+                  pattern: '^[0-9A-Fa-f]{64}$'
+                newPassword:
+                  type: string
+                  format: password
+                  writeOnly: true
+                  minLength: 8
+                  maxLength: 128
+      responses:
+        '204':
+          description: The code was consumed and the credentials were updated.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -5698,6 +5737,61 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalServerError'
+    post:
+      summary: Create an account pending email activation
+      operationId: createManagedAccount
+      tags:
+        - Administration
+      description: System administrator only. Record the action and email an activation code to the account address.
+        The recipient chooses a password on redemption. Interviewers require an approved company association.
+        Direct company provisioning uses email activation and company MFA.
+      x-implementation-status: implemented
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [accountType, name, email]
+              properties:
+                accountType:
+                  type: string
+                  enum: [candidate, interviewer, company]
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                email:
+                  type: string
+                  format: email
+                companyId:
+                  type: string
+                  format: uuid
+                  description: Required for interviewer accounts. Omit for candidates and companies.
+      responses:
+        '201':
+          description: Account created pending activation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManagedAccount'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
 
   /v1/admin/accounts/{accountType}/{accountId}:
     parameters:
@@ -5746,7 +5840,9 @@ paths:
       description: System administrator only. Audit the action through AUTH. Company bans archive its published
         postings; resolving a ban resumes only postings archived because of that ban. Deletion/deactivation revoke
         sessions and respect retention policy. Company bans and reinstatements return 503 while posting lifecycle
-        integration is unavailable.
+        integration is unavailable. Resetting credentials sends a one-time code to the account email and leaves
+        the current password valid until redemption. If a previously created account still awaits activation,
+        this action sends a replacement activation code.
       x-implementation-status: implemented
       x-erd-entities:
         - CANDIDATES
@@ -6896,6 +6992,7 @@ components:
             - candidate
             - interviewer
             - company_representative
+            - system_admin
 
     Session:
       type: object
@@ -10530,6 +10627,7 @@ components:
             - deactivate
             - reactivate
             - delete
+            - reset_credentials
         reason:
           type: string
           minLength: 1

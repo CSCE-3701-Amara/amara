@@ -17,10 +17,6 @@ func (r *RegistrationRepository) ConfigureCompanyBanPostingEffects(apply func(co
 
 func (r *RegistrationRepository) AdministerAccount(ctx context.Context, administratorID, sessionToken string, accountType domain.AccountType, accountID string, action domain.ManagedAccountAction, reason string) (domain.ManagedAccount, error) {
 	var account domain.ManagedAccount
-	adminID, err := parseUUID(administratorID)
-	if err != nil {
-		return account, domain.ErrInvalidSession
-	}
 	table, sessionType := accountActionTable(accountType)
 	if table == "" {
 		return account, domain.ErrManagedAccountNotFound
@@ -31,20 +27,8 @@ func (r *RegistrationRepository) AdministerAccount(ctx context.Context, administ
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	queries := r.queries.WithTx(tx)
-	if _, err := queries.LockSystemAdminForSession(ctx, adminID); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return account, domain.ErrInvalidSession
-		}
-		return account, fmt.Errorf("lock administrator for account action: %w", err)
-	}
-	if _, err := queries.LockActiveSessionForAccount(ctx, sqlc.LockActiveSessionForAccountParams{
-		Token: sessionToken, Column2: adminID, AccountType: string(domain.AccountTypeSystemAdmin),
-	}); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return account, domain.ErrInvalidSession
-		}
-		return account, fmt.Errorf("lock administrator session for account action: %w", err)
+	if err := lockAdministrator(ctx, r.queries.WithTx(tx), administratorID, sessionToken); err != nil {
+		return account, err
 	}
 
 	var found bool
@@ -115,4 +99,26 @@ func (r *RegistrationRepository) AdministerAccount(ctx context.Context, administ
 		return account, fmt.Errorf("commit managed account action: %w", err)
 	}
 	return account, nil
+}
+
+func lockAdministrator(ctx context.Context, queries *sqlc.Queries, administratorID, sessionToken string) error {
+	adminID, err := parseUUID(administratorID)
+	if err != nil {
+		return domain.ErrInvalidSession
+	}
+	if _, err := queries.LockSystemAdminForSession(ctx, adminID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.ErrInvalidSession
+		}
+		return fmt.Errorf("lock administrator for account action: %w", err)
+	}
+	if _, err := queries.LockActiveSessionForAccount(ctx, sqlc.LockActiveSessionForAccountParams{
+		Token: sessionToken, Column2: adminID, AccountType: string(domain.AccountTypeSystemAdmin),
+	}); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.ErrInvalidSession
+		}
+		return fmt.Errorf("lock administrator session for account action: %w", err)
+	}
+	return nil
 }

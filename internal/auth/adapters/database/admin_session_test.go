@@ -3,29 +3,20 @@ package database
 import (
 	"context"
 	"errors"
-	"os"
 	"testing"
 	"time"
 
 	"github.com/CSCE-3701-Amara/amara/internal/auth/domain"
 	"github.com/CSCE-3701-Amara/amara/internal/auth/ports"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/CSCE-3701-Amara/amara/internal/testutil"
 )
 
 func TestSystemAdminSessionPostgres(t *testing.T) {
-	dsn := os.Getenv("AMARA_TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("set AMARA_TEST_DATABASE_URL for PostgreSQL session tests")
-	}
+	pool := testutil.Postgres(t)
 	ctx := t.Context()
-	pool, err := pgxpool.New(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer pool.Close()
 
 	var id string
-	if err := pool.QueryRow(ctx, "INSERT INTO auth_system_administrators DEFAULT VALUES RETURNING id::text").Scan(&id); err != nil {
+	if err := pool.QueryRow(ctx, "INSERT INTO auth_system_administrators (email, password_hash, salt) VALUES (gen_random_uuid()::text || '@example.test', '', '') RETURNING id::text").Scan(&id); err != nil {
 		t.Fatal(err)
 	}
 	defer func() {
@@ -60,19 +51,11 @@ func TestSystemAdminSessionPostgres(t *testing.T) {
 }
 
 func TestAdminManagedAccountsPostgres(t *testing.T) {
-	dsn := os.Getenv("AMARA_TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("set AMARA_TEST_DATABASE_URL for PostgreSQL managed account tests")
-	}
+	pool := testutil.Postgres(t)
 	ctx := t.Context()
-	pool, err := pgxpool.New(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer pool.Close()
 
 	var adminID, targetID, companyID string
-	if err := pool.QueryRow(ctx, "INSERT INTO auth_system_administrators DEFAULT VALUES RETURNING id::text").Scan(&adminID); err != nil {
+	if err := pool.QueryRow(ctx, "INSERT INTO auth_system_administrators (email, password_hash, salt) VALUES (gen_random_uuid()::text || '@example.test', '', '') RETURNING id::text").Scan(&adminID); err != nil {
 		t.Fatal(err)
 	}
 	if err := pool.QueryRow(ctx, `INSERT INTO candidates (id, name, email, password_hash, salt, created_at, account_status)

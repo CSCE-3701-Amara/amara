@@ -24,7 +24,10 @@ func managedAccountSource(accountType domain.AccountType) (string, error) {
             FROM interviewers) AS accounts`, nil
 	case domain.AccountTypeCompany:
 		return `(SELECT id, legal_name AS name, email,
-            CASE WHEN approved THEN 'active' ELSE 'pending_review' END AS account_status,
+            CASE WHEN approved THEN 'active'
+                WHEN EXISTS (SELECT 1 FROM auth_managed_credential_challenges cc
+                    WHERE cc.account_type = 'company' AND cc.account_id = companies.id AND cc.purpose = 'activate')
+                THEN 'pending_verification' ELSE 'pending_review' END AS account_status,
             NULL::uuid AS company_id, approved, COALESCE(banned, FALSE) AS banned, ban_reason, deactivated_at, deleted_at
             FROM companies) AS accounts`, nil
 	default:

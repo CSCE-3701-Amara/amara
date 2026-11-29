@@ -3,6 +3,7 @@ package database
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -64,16 +65,17 @@ func (r *RegistrationRepository) CreateSession(ctx context.Context, session port
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	queries := r.queries.WithTx(tx)
+	var currentHash []byte
 	var lockErr error
 	switch session.AccountType {
 	case domain.AccountTypeCandidate:
-		_, lockErr = queries.LockCandidateForSession(ctx, accountID)
+		currentHash, lockErr = queries.LockCandidateForSession(ctx, accountID)
 	case domain.AccountTypeInterviewer:
-		_, lockErr = queries.LockInterviewerForSession(ctx, accountID)
+		currentHash, lockErr = queries.LockInterviewerForSession(ctx, accountID)
 	case domain.AccountTypeCompany:
-		_, lockErr = queries.LockCompanyForSession(ctx, accountID)
+		currentHash, lockErr = queries.LockCompanyForSession(ctx, accountID)
 	case domain.AccountTypeSystemAdmin:
-		_, lockErr = queries.LockSystemAdminForSession(ctx, accountID)
+		currentHash, lockErr = queries.LockSystemAdminForSession(ctx, accountID)
 	default:
 		return domain.ErrInvalidSession
 	}
@@ -82,6 +84,9 @@ func (r *RegistrationRepository) CreateSession(ctx context.Context, session port
 			return domain.ErrAccountInactive
 		}
 		return fmt.Errorf("lock session account: %w", lockErr)
+	}
+	if session.AuthenticatedPasswordHash != nil && subtle.ConstantTimeCompare(currentHash, session.AuthenticatedPasswordHash) != 1 {
+		return domain.ErrInvalidCredentials
 	}
 	if err := queries.CreateSession(ctx, sqlc.CreateSessionParams{
 		Token: sessionDigest(session.Token), Column2: accountID, AccountType: string(session.AccountType),

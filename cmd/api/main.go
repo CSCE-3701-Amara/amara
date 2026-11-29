@@ -89,6 +89,10 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("create verification sender: %w", err)
 	}
+	managedCredentials, err := authapplication.NewManagedCredentialService(authRepo, passwordChecker, verificationSender)
+	if err != nil {
+		return fmt.Errorf("create managed credential service: %w", err)
+	}
 	registration, err := authapplication.NewRegistrationService(authRepo, passwordChecker, verificationSender)
 	if err != nil {
 		return fmt.Errorf("create registration service: %w", err)
@@ -118,7 +122,7 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("create MFA service: %w", err)
 	}
-	mfaService.ConfigureCompanyEmail(authRepo, verificationSender)
+	mfaService.ConfigureEmailLogin(authRepo, verificationSender)
 	loginService, err := authapplication.NewLoginService(authRepo, authRepo, mfaService)
 	if err != nil {
 		return fmt.Errorf("create login service: %w", err)
@@ -217,7 +221,12 @@ func run() error {
 		func(group *gin.RouterGroup) { authhttp.RegisterCurrentSessionRoutes(group, authRepo) },
 		logoutHandler.RegisterRoutes,
 		accountActionHandler.RegisterRoutes,
-		func(group *gin.RouterGroup) { authhttp.RegisterManagedAccountRoutes(group, authRepo, authRepo) },
+		func(group *gin.RouterGroup) {
+			authhttp.RegisterManagedAccountRoutes(group, authRepo, authRepo, managedCredentials)
+		},
+		func(group *gin.RouterGroup) {
+			authhttp.RegisterManagedCredentialRoutes(group, authRepo, managedCredentials)
+		},
 		profileHandler.RegisterRoutes,
 		feedHandler.RegisterRoutes,
 		assessmentProgressHandler.RegisterRoutes,

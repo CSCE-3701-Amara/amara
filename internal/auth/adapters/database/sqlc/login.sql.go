@@ -59,6 +59,12 @@ FROM (
            co.approved AS company_approved
     FROM companies co
     WHERE lower(co.email) = lower($1)
+    UNION ALL
+    SELECT a.id, a.email, 'system_admin'::text AS account_type, a.password_hash, a.salt,
+           'active' AS account_status, a.disabled_at IS NOT NULL AS deactivated,
+           FALSE AS banned, NULL::uuid AS company_id, FALSE AS company_approved
+    FROM auth_system_administrators a
+    WHERE lower(a.email) = lower($1)
 ) accounts
 LIMIT 1
 `
@@ -118,7 +124,7 @@ func (q *Queries) LockActiveSessionForAccount(ctx context.Context, arg LockActiv
 }
 
 const lockCandidateForSession = `-- name: LockCandidateForSession :one
-SELECT id::text
+SELECT password_hash
 FROM candidates
 WHERE id = $1::uuid
   AND account_status = 'active'
@@ -128,15 +134,15 @@ WHERE id = $1::uuid
 FOR UPDATE
 `
 
-func (q *Queries) LockCandidateForSession(ctx context.Context, dollar_1 pgtype.UUID) (string, error) {
+func (q *Queries) LockCandidateForSession(ctx context.Context, dollar_1 pgtype.UUID) ([]byte, error) {
 	row := q.db.QueryRow(ctx, lockCandidateForSession, dollar_1)
-	var id string
-	err := row.Scan(&id)
-	return id, err
+	var password_hash []byte
+	err := row.Scan(&password_hash)
+	return password_hash, err
 }
 
 const lockCompanyForSession = `-- name: LockCompanyForSession :one
-SELECT id::text
+SELECT password_hash
 FROM companies
 WHERE id = $1::uuid
   AND approved = TRUE
@@ -146,15 +152,15 @@ WHERE id = $1::uuid
 FOR UPDATE
 `
 
-func (q *Queries) LockCompanyForSession(ctx context.Context, dollar_1 pgtype.UUID) (string, error) {
+func (q *Queries) LockCompanyForSession(ctx context.Context, dollar_1 pgtype.UUID) ([]byte, error) {
 	row := q.db.QueryRow(ctx, lockCompanyForSession, dollar_1)
-	var id string
-	err := row.Scan(&id)
-	return id, err
+	var password_hash []byte
+	err := row.Scan(&password_hash)
+	return password_hash, err
 }
 
 const lockInterviewerForSession = `-- name: LockInterviewerForSession :one
-SELECT i.id::text
+SELECT i.password_hash
 FROM interviewers i
 JOIN companies co ON co.id = i.company_id
 WHERE i.id = $1::uuid
@@ -169,26 +175,26 @@ WHERE i.id = $1::uuid
 FOR UPDATE OF i, co
 `
 
-func (q *Queries) LockInterviewerForSession(ctx context.Context, dollar_1 pgtype.UUID) (string, error) {
+func (q *Queries) LockInterviewerForSession(ctx context.Context, dollar_1 pgtype.UUID) ([]byte, error) {
 	row := q.db.QueryRow(ctx, lockInterviewerForSession, dollar_1)
-	var i_id string
-	err := row.Scan(&i_id)
-	return i_id, err
+	var password_hash []byte
+	err := row.Scan(&password_hash)
+	return password_hash, err
 }
 
 const lockSystemAdminForSession = `-- name: LockSystemAdminForSession :one
-SELECT id::text
+SELECT password_hash
 FROM auth_system_administrators
 WHERE id = $1::uuid
   AND disabled_at IS NULL
 FOR UPDATE
 `
 
-func (q *Queries) LockSystemAdminForSession(ctx context.Context, dollar_1 pgtype.UUID) (string, error) {
+func (q *Queries) LockSystemAdminForSession(ctx context.Context, dollar_1 pgtype.UUID) ([]byte, error) {
 	row := q.db.QueryRow(ctx, lockSystemAdminForSession, dollar_1)
-	var id string
-	err := row.Scan(&id)
-	return id, err
+	var password_hash []byte
+	err := row.Scan(&password_hash)
+	return password_hash, err
 }
 
 const terminateSession = `-- name: TerminateSession :exec

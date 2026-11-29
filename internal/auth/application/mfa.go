@@ -25,10 +25,10 @@ const (
 )
 
 type MFAService struct {
-	companyEmail *companyEmailMFA
-	repository   ports.MFARepository
-	key          [32]byte
-	now          func() time.Time
+	emailLogin *emailLoginMFA
+	repository ports.MFARepository
+	key        [32]byte
+	now        func() time.Time
 }
 
 func NewMFAService(repository ports.MFARepository, encryptionKey [32]byte) (*MFAService, error) {

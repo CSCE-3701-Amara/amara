@@ -16,5 +16,5 @@ type MFAEnrollment struct {
 }
 
 func MFARequired(accountType AccountType) bool {
-	return accountType == AccountTypeInterviewer || accountType == AccountTypeCompany
+	return accountType == AccountTypeInterviewer || accountType == AccountTypeCompany || accountType == AccountTypeSystemAdmin
 }
