@@ -5982,6 +5982,34 @@ paths:
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
 
+  /v1/admin/reports/job-postings:
+    get:
+      summary: Count job postings by status
+      operationId: getAdministrativeJobPostingReport
+      tags: [Administration]
+      description: System administrator only. Aggregates non-deleted postings across all companies by stored status. Postings with no stored status count as drafts.
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Posting counts from a single database snapshot.
+          headers:
+            Cache-Control:
+              description: Prevents caching the administrative report.
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdministrativeJobPostingReport'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /v1/pipeline-versions/{versionId}/graph:
     parameters:
     - $ref: '#/components/parameters/VersionId'
@@ -10698,6 +10726,24 @@ components:
         - email
       description: Administrator-only account projection. Company legal name maps to name; fields not applicable
         to the account type are null or omitted. No credentials or MFA secrets are exposed.
+
+    AdministrativeJobPostingReport:
+      type: object
+      additionalProperties: false
+      required: [countsByStatus]
+      properties:
+        countsByStatus:
+          description: Counts keyed by posting status. Draft, published, and archived keys are present even when their counts are zero. Other stored statuses appear if present.
+          type: object
+          required: [draft, published, archived]
+          additionalProperties:
+            type: integer
+            format: int64
+            minimum: 0
+          example:
+            draft: 12
+            published: 8
+            archived: 3
 
     ManagedAccountPage:
       type: object
