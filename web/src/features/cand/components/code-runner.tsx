@@ -17,28 +17,31 @@ export function CodeRunner({
 }) {
   const [stdin, input] = useState("");
   const [output, setOutput] = useState("");
+  const [runtimeMs, setRuntimeMs] = useState<number | null>(null);
   const [peakMemoryBytes, setPeakMemoryBytes] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   async function run() {
     if (busy) return;
     setBusy(true);
+    setRuntimeMs(null);
     setPeakMemoryBytes(null);
     try {
       const r = await apiRequest<{
         stdout: string;
         succeeded: boolean;
+        runtimeMs: number | null;
         peakMemoryBytes: number | null;
       }>(
         `/v1/assessment-attempts/${resourceId(attemptId)}/run`,
         { method: "POST", body: { questionId, source, language, stdin } },
       );
-      setPeakMemoryBytes(r.peakMemoryBytes ?? null);
       setOutput(
         r.stdout +
           (r.succeeded ? "" : "\nProgram did not complete successfully."),
       );
+      setRuntimeMs(r.runtimeMs ?? null);
+      setPeakMemoryBytes(r.peakMemoryBytes ?? null);
     } catch (e) {
-      setPeakMemoryBytes(null);
       setOutput(e instanceof Error ? e.message : "Execution failed");
     } finally {
       setBusy(false);
@@ -60,6 +63,7 @@ export function CodeRunner({
       <pre role="status" aria-live="polite">
         {output}
       </pre>
+      {runtimeMs != null && <p>Runtime: {runtimeMs} ms</p>}
       {peakMemoryBytes !== null && (
         <p>Peak memory usage: {formatMemory(peakMemoryBytes)}</p>
       )}

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -14,12 +15,20 @@ func TestRun(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		status    int
+		wallTime  string
+		wantMs    *int64
 		succeeded bool
 		wantError bool
 	}{
-		{"accepted", 3, true, false},
-		{"compile error", 6, false, false},
-		{"provider error", 13, false, true},
+		{"accepted", 3, `"0.0246"`, new(int64(25)), true, false},
+		{"zero", 3, `"0.000"`, new(int64(0)), true, false},
+		{"time limit", 5, `2.05`, new(int64(2050)), false, false},
+		{"compile error", 6, `null`, nil, false, false},
+		{"runtime crash", 11, `"0.5"`, new(int64(500)), false, false},
+		{"missing timing", 3, "", nil, true, false},
+		{"malformed timing", 3, `"unknown"`, nil, true, false},
+		{"negative timing", 3, `"-1"`, nil, true, false},
+		{"provider error", 13, `"0.123"`, nil, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -39,7 +48,14 @@ func TestRun(t *testing.T) {
 					}
 					fmt.Fprint(w, "{\"token\":\"run-1\"}")
 				case r.Method == http.MethodGet && r.URL.Path == "/submissions/run-1":
-					fmt.Fprintf(w, "{\"status\":{\"id\":%d},\"stdout\":\"b3V0cHV0Cg==\",\"compile_output\":\"c3ludGF4IGVycm9y\",\"memory\":12}", tc.status)
+					if !slices.Contains(strings.Split(r.URL.Query().Get("fields"), ","), "wall_time") {
+						t.Error("poll did not request wall_time")
+					}
+					result := map[string]any{"status": map[string]int{"id": tc.status}, "stdout": "b3V0cHV0Cg==", "compile_output": "c3ludGF4IGVycm9y", "memory": 12}
+					if tc.wallTime != "" {
+						result["wall_time"] = json.RawMessage(tc.wallTime)
+					}
+					_ = json.NewEncoder(w).Encode(result)
 				default:
 					http.NotFound(w, r)
 				}
@@ -50,15 +66,21 @@ func TestRun(t *testing.T) {
 				t.Fatal(err)
 			}
 			client.http.Transport = server.Client().Transport
-			result, err := client.Run(t.Context(), "python", "print()", "input")
-			if tc.status == 6 && result.Stdout != "output\nsyntax error" {
-				t.Fatalf("compile diagnostics lost: %q", result.Stdout)
+			run, err := client.RunGradingCase(t.Context(), "python", "print()", "input")
+			if tc.status == 6 && run.Output != "output\nsyntax error" {
+				t.Fatalf("compile diagnostics lost: %q", run.Output)
 			}
-			if result.Succeeded != tc.succeeded || (err != nil) != tc.wantError || (result.Succeeded && result.Stdout != "output\n") {
-				t.Fatalf("Run = %+v, %v", result, err)
+			if run.Succeeded != tc.succeeded || (err != nil) != tc.wantError || (run.Succeeded && run.Output != "output\n") {
+				t.Fatalf("Run = %+v, %v", run, err)
 			}
-			if tc.status != 13 && (result.PeakMemoryBytes == nil || *result.PeakMemoryBytes != 12*1024) {
-				t.Fatalf("peak memory = %v, want %d bytes", result.PeakMemoryBytes, 12*1024)
+			if !tc.wantError && (run.PeakMemoryBytes == nil || *run.PeakMemoryBytes != 12*1024) {
+				t.Fatalf("peak memory = %v, want %d bytes", run.PeakMemoryBytes, 12*1024)
+			}
+			if (run.RuntimeErrorStatus != 0) != (tc.status == 11) || run.TimedOut != (tc.status == 5) {
+				t.Fatalf("unexpected failure metadata: %+v", run)
+			}
+			if (run.RuntimeMs == nil) != (tc.wantMs == nil) || (tc.wantMs != nil && *run.RuntimeMs != *tc.wantMs) {
+				t.Errorf("runtimeMs = %v, want %v", run.RuntimeMs, tc.wantMs)
 			}
 		})
 	}
@@ -102,12 +124,12 @@ func TestDockerDevelopmentSandbox(t *testing.T) {
 		{"python", "import socket\ntry: socket.create_connection(('1.1.1.1',80),timeout=1); print('network enabled')\nexcept OSError: print('network blocked')", "", "network blocked\n", true},
 	} {
 		t.Run(tc.language+tc.source, func(t *testing.T) {
-			result, err := client.Run(t.Context(), tc.language, tc.source, tc.input)
-			if strings.Contains(tc.source, "candidate error") && !strings.Contains(result.Stdout, "candidate error") {
-				t.Fatalf("runtime diagnostic missing: %q", result.Stdout)
+			run, err := client.RunGradingCase(t.Context(), tc.language, tc.source, tc.input)
+			if strings.Contains(tc.source, "candidate error") && !strings.Contains(run.Output, "candidate error") {
+				t.Fatalf("runtime diagnostic missing: %q", run.Output)
 			}
-			if err != nil || result.Succeeded != tc.success || (result.Succeeded && result.Stdout != tc.want) {
-				t.Fatalf("output=%q success=%v error=%v", result.Stdout, result.Succeeded, err)
+			if err != nil || run.Succeeded != tc.success || (run.Succeeded && run.Output != tc.want) || run.RuntimeMs == nil {
+				t.Fatalf("run=%+v error=%v", run, err)
 			}
 		})
 	}

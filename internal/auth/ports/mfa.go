@@ -23,3 +23,14 @@ type MFARecord struct {
 	Enabled     bool
 	CreatedAt   time.Time
 }
+
+type InterviewerMFAEnrollmentRepository interface {
+	SaveInterviewerMFAEnrollment(context.Context, MFARecord, InterviewerMFAEnrollmentProof, time.Time) error
+	ClaimInterviewerMFAEnrollmentAttempt(context.Context, [32]byte) (string, []byte, error)
+	ConfirmInterviewerMFAEnrollment(context.Context, string, [32]byte) error
+}
+
+type InterviewerMFAEnrollmentProof struct {
+	TokenDigest    [32]byte
+	PasswordDigest [32]byte
+}

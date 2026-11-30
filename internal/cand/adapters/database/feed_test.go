@@ -79,3 +79,35 @@ func TestFeedTitleSearchMatchesWildcardsLiterallyPostgres(t *testing.T) {
 		}
 	}
 }
+
+func TestFeedCompanyFilterAndPostingCapacityPostgres(t *testing.T) {
+	pool := testutil.Postgres(t)
+	ctx := t.Context()
+	if _, err := pool.Exec(ctx, `
+ INSERT INTO companies (id,email,password_hash,salt,legal_name,display_name)
+ VALUES (md5('lab')::uuid,'lab@example.test','','','Lab Holdings','Cairo Labs'),
+        (md5('other-company')::uuid,'other@example.test','','','Other Labs',NULL);
+ INSERT INTO candidates (id,name,email,password_hash,salt,created_at)
+ VALUES (md5('applicant')::uuid,'Applicant','applicant@example.test','','',now());
+ INSERT INTO job_postings (id,company_id,title,status,published_at,max_applications)
+ VALUES (md5('open')::uuid,md5('lab')::uuid,'Backend engineer','published',now(),2),
+        (md5('full')::uuid,md5('lab')::uuid,'Backend lead','published',now(),1),
+        (md5('different-title')::uuid,md5('lab')::uuid,'Web developer','published',now(),NULL),
+        (md5('different-company')::uuid,md5('other-company')::uuid,'Backend engineer','published',now(),NULL);
+ INSERT INTO applications (id,reference_number,posting_id,cand_id,status)
+ VALUES (md5('application')::uuid,1,md5('full')::uuid,md5('applicant')::uuid,'submitted');
+`); err != nil {
+		t.Fatal(err)
+	}
+	repo := NewJobFeedRepository(pool)
+	for company, want := range map[string]string{"cairo": "Cairo Labs", "other": "Other Labs"} {
+		result, err := repo.ListPublished(ctx, ports.JobFeedQuery{Limit: 10, Company: company, Title: "Backend"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(result.Postings) != 1 || result.Postings[0].Title != "Backend engineer" ||
+			result.Postings[0].CompanyName != want {
+			t.Errorf("company filter %q returned %+v, want one available Backend engineer role at %s", company, result.Postings, want)
+		}
+	}
+}

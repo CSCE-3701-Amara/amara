@@ -46,7 +46,11 @@ export function PipelineModulePicker({
     onCopyingChange?.(true);
     setError(undefined);
     try {
-      onCopy(await copyModule(id));
+      const copied = await copyModule(id);
+      onCopy({
+        ...copied,
+        amaratTitles: copied.amarat?.map((award) => award.name),
+      });
       setSource("company");
     } catch (cause) {
       setError(cause as Error);
@@ -82,12 +86,14 @@ export function PipelineModulePicker({
       {visible.map((module) => source === "library" && !modules.some((item) => item.id === module.id) ? (
         <button key={module.id} type="button" disabled={disabled || copying} onClick={() => void attach(module.id)}>
           Copy and attach {module.name} · {moduleTypes[module.type]}
+          {!!module.amaratTitles?.length && <> · Awards {module.amaratTitles.join(", ")}</>}
         </button>
       ) : (
         <label className={styles.check} key={module.id}>
           <input type="checkbox" disabled={disabled || copying} checked={selected.includes(module.id)}
             onChange={(event) => onToggle(module.id, event.target.checked)} />
           {module.name} · {moduleTypes[module.type]}
+          {!!module.amaratTitles?.length && <> · Awards {module.amaratTitles.join(", ")}</>}
         </label>
       ))}
     </fieldset>

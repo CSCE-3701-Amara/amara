@@ -9,6 +9,7 @@ import {
   registerAccount,
   verifyAccount,
 } from "../api/auth.api";
+import { sessionHome } from "../lib/session-home";
 import type { AccountKind, AuthState } from "../types/auth.types";
 import { AuthShell } from "./auth-shell";
 import { FormField } from "./form-field";
@@ -247,7 +248,14 @@ function AuthScreen({
         }
         const result = await registerAccount(
           kind,
-          { email: email.trim(), password, ...name },
+          {
+            email: email.trim(),
+            password,
+            ...name,
+            ...(company && String(data.get("requesterName") || "").trim()
+              ? { requesterName: String(data.get("requesterName") || "").trim() }
+              : {}),
+          },
           request.signal,
         );
         if (request.signal.aborted) return;
@@ -267,21 +275,11 @@ function AuthScreen({
           request.signal,
         );
         if (request.signal.aborted) return;
-        if (
-          !["candidate", "company_representative", "interviewer"].includes(
-            result.user?.role,
-          ) ||
-          !Number.isFinite(Date.parse(result.session?.expiresAt))
-        )
+        const destination = sessionHome(result.user?.role);
+        if (!destination || !Number.isFinite(Date.parse(result.session?.expiresAt)))
           throw new Error("Unexpected session response");
         setPassword("");
-        router.replace(
-          result.user.role === "company_representative"
-            ? "/employer/jobs"
-            : result.user.role === "candidate"
-              ? "/candidate/dashboard"
-              : "/interviewer/interviews",
-        );
+        router.replace(destination);
         router.refresh();
       }
     } catch (cause) {
@@ -388,7 +386,11 @@ function AuthScreen({
                 Candidate
               </Link>
             </nav>
-            <p className={styles.requiredNote}>All fields are required.</p>
+            <p className={styles.requiredNote}>
+              {company && registration
+                ? "All fields except requester name are required."
+                : "All fields are required."}
+            </p>
             <div
               className={registration && company ? styles.row : styles.fields}
             >
@@ -452,6 +454,14 @@ function AuthScreen({
                       required
                       maxLength={100}
                       placeholder="Enter tax number"
+                    />
+                    <FormField
+                      id="requesterName"
+                      name="requesterName"
+                      label="Requester name (optional)"
+                      maxLength={200}
+                      autoComplete="name"
+                      placeholder="Name of the person submitting"
                     />
                   </>
                 ) : (

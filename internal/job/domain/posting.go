@@ -11,14 +11,10 @@ const (
 	PostingDraft     = "draft"
 	PostingPublished = "published"
 	PostingArchived  = "archived"
-
-	EmploymentOnSiteFullTime = "on-site full-time"
-	EmploymentOnSitePartTime = "on-site part-time"
-	EmploymentRemoteFullTime = "remote full-time"
-	EmploymentRemotePartTime = "remote part-time"
 )
 
 var ErrPostingNotFound = errors.New("job posting not found")
+var ErrPostingCompanyNotFound = errors.New("posting company not found")
 var ErrInvalidPosting = errors.New("invalid job posting")
 var ErrInvalidTransition = errors.New("invalid job posting state transition")
 
@@ -88,10 +84,8 @@ func (p Posting) ValidateForSave() error {
 	if p.SeniorityLevel == "" {
 		return fmt.Errorf("%w: seniority_level is required", ErrInvalidPosting)
 	}
-	switch p.EmploymentType {
-	case EmploymentOnSiteFullTime, EmploymentOnSitePartTime, EmploymentRemoteFullTime, EmploymentRemotePartTime:
-	default:
-		return fmt.Errorf("%w: employment_type must be on-site full-time, on-site part-time, remote full-time, or remote part-time", ErrInvalidPosting)
+	if p.EmploymentType == "" {
+		return fmt.Errorf("%w: employment_type is required", ErrInvalidPosting)
 	}
 	if len(p.Amarat) == 0 {
 		return fmt.Errorf("%w: at least one Amara is required", ErrInvalidPosting)

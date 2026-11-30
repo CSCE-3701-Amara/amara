@@ -6,8 +6,47 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 )
+
+func TestExecutionRuntimeFromDockerEvents(t *testing.T) {
+	bin := t.TempDir()
+	const docker = `#!/bin/sh
+case "$1" in
+  run) exit "$RUN_EXIT" ;;
+  rm) exit 0 ;;
+  events) printf '%s\n' "$RUN_EVENTS" ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(docker), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	const start = `{"Action":"start","timeNano":1000000000}`
+	const die = `{"Action":"die","timeNano":1067000000}`
+	for _, tc := range []struct {
+		name, exit, events, seconds string
+		status                      int
+	}{
+		{"completed", "0", start + "\n" + die, "0.067000000", statusAccepted},
+		{"timed out", "124", start + "\n" + die, "0.067000000", statusTimeLimit},
+		{"missing start", "0", die, "", statusAccepted},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("RUN_EXIT", tc.exit)
+			t.Setenv("RUN_EVENTS", tc.events)
+			s := &service{jobs: map[string]result{}, slots: make(chan struct{}, 1)}
+			s.slots <- struct{}{}
+			s.execute("test", languagePython, []byte("print(1)"), nil)
+			job := s.jobs["test"]
+			if job.WallTime != tc.seconds || job.Status.ID != tc.status {
+				t.Fatalf("wall_time=%q status=%d", job.WallTime, job.Status.ID)
+			}
+		})
+	}
+}
 
 func TestSubmissionLimits(t *testing.T) {
 	encode := base64.StdEncoding.EncodeToString

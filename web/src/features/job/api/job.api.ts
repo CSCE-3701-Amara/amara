@@ -5,6 +5,8 @@ import type {
   PostingList,
   CompanyPostingPage,
   ApplicationSubmission,
+  TaxonomyKind,
+  TaxonomyValue,
 } from "../types/job.types";
 export const listPostings = (signal?: AbortSignal) =>
   apiRequest<PostingList>("/v1/jobs", { signal });
@@ -41,3 +43,18 @@ export const applyToPosting = (id: string) =>
   apiRequest<ApplicationSubmission>(`/v1/jobs/${resourceId(id)}/apply`, {
     method: "POST",
   });
+
+export const activeTaxonomyPath = (kind: TaxonomyKind) =>
+  `/v1/job-posting-taxonomies/${kind}`;
+export const adminTaxonomyPath = (kind: TaxonomyKind) =>
+  `/v1/admin/taxonomies/${kind}`;
+
+export const createTaxonomyValue = (kind: TaxonomyKind, body: { code: string; label: string }) =>
+  apiRequest<TaxonomyValue>(adminTaxonomyPath(kind), { method: "POST", body });
+export const renameTaxonomyValue = (kind: TaxonomyKind, id: string, label: string) =>
+  apiRequest<TaxonomyValue>(`${adminTaxonomyPath(kind)}/${resourceId(id)}`, {
+    method: "PATCH",
+    body: { label },
+  });
+export const retireTaxonomyValue = (kind: TaxonomyKind, id: string) =>
+  apiRequest<void>(`${adminTaxonomyPath(kind)}/${resourceId(id)}`, { method: "DELETE" });

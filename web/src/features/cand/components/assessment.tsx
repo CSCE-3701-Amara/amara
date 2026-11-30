@@ -18,7 +18,6 @@ import {
   ConfirmDialog,
   ProductHeading,
   StatusBadge,
-  UnavailableNotice,
   WorkspaceFooter,
 } from "@/shared/ui/product-ui";
 import type {
@@ -296,9 +295,9 @@ export function CandidateAssessment({
   );
   const attemptData = submission?.id === attemptId ? submission : attempt.data;
   const instanceData = instances.data?.find((item) => item.id === id);
-  const result = useApiResource<AssessmentResult>(
-    state === "result"
-      ? `/v1/assessment-instances/${resourceId(id)}/result`
+  const result = useApiResource<{ items: AssessmentResult[] }>(
+    state === "result" && applicationId
+      ? `/v1/applications/${resourceId(applicationId)}/assessments/results`
       : null,
   );
   const error = attempt.error || instances.error || result.error;
@@ -461,15 +460,10 @@ export function CandidateAssessment({
               : "Review the questions and your saved responses for this assessment instance."
         }
       />
-      <UnavailableNotice>
-        Saved answers cannot yet be restored after reloading because the
-        answer-read endpoint is unavailable. Save before leaving. Video uploads
-        and result disclosure are not available yet.
-      </UnavailableNotice>
       <ApiFeedback error={actionError} />
       {message && <p role="status">{message}</p>}
       <BusyState loading={loading} />
-      {error?.status !== 404 && (
+      {(state === "result" || error?.status !== 404) && (
         <ApiFeedback
           error={error}
           retry={() => {
@@ -480,7 +474,9 @@ export function CandidateAssessment({
         />
       )}
       {state === "result" ? (
-        <AssessmentResultView result={result.data} />
+        !loading && !error && (
+          <AssessmentResultView result={result.data?.items.find((item) => item.assessment_id === id)} />
+        )
       ) : state === "availability" ? (
         <AssessmentAvailabilityView
           instance={instanceData}

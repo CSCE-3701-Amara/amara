@@ -27,11 +27,22 @@ func (r *ApplicationRepository) Apply(ctx context.Context, postingID, candidateI
 		return domain.Application{}, fmt.Errorf("begin application submission: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// Match company ban and publication lock order before locking the posting.
+	var employer string
+	err = tx.QueryRow(ctx, `SELECT c.id::text FROM companies c
+  JOIN job_postings j ON j.company_id = c.id
+  WHERE j.id = $1::uuid FOR SHARE OF c`, postingID).Scan(&employer)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.Application{}, domain.ErrPostingNotFound
+	}
+	if err != nil {
+		return domain.Application{}, fmt.Errorf("check employer eligibility: %w", err)
+	}
 	// Serialize per posting so simultaneous requests cannot exceed max_applications.
 	var postingStatus string
 	var opening, deadline, deletedAt *time.Time
 	var maxApplications *int32
-	err = tx.QueryRow(ctx, `SELECT status,application_opening,application_deadline,max_applications,deleted_at FROM job_postings WHERE id=$1::uuid FOR UPDATE`, postingID).Scan(&postingStatus, &opening, &deadline, &maxApplications, &deletedAt)
+	err = tx.QueryRow(ctx, `SELECT status,application_opening,application_deadline,max_applications,deleted_at FROM job_postings WHERE id=$1::uuid AND company_id=$2::uuid FOR UPDATE`, postingID, employer).Scan(&postingStatus, &opening, &deadline, &maxApplications, &deletedAt)
 	if errors.Is(err, pgx.ErrNoRows) || deletedAt != nil {
 		return domain.Application{}, domain.ErrPostingNotFound
 	}
@@ -39,22 +50,19 @@ func (r *ApplicationRepository) Apply(ctx context.Context, postingID, candidateI
 		return domain.Application{}, fmt.Errorf("load posting: %w", err)
 	}
 	var now time.Time
-	if err := tx.QueryRow(ctx, "SELECT clock_timestamp()").Scan(&now); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT clock_timestamp()::timestamp").Scan(&now); err != nil {
 		return domain.Application{}, fmt.Errorf("read database time: %w", err)
 	}
 	if !domain.ApplicationIsOpen(postingStatus, opening, deadline, now) {
 		return domain.Application{}, domain.ErrApplicationPostingUnavailable
 	}
-	var employer string
-	err = tx.QueryRow(ctx, `SELECT c.id::text FROM companies c
-  JOIN job_postings j ON j.company_id = c.id
-  WHERE j.id = $1::uuid AND c.deleted_at IS NULL AND c.deactivated_at IS NULL
-   AND COALESCE(c.banned, FALSE) = FALSE FOR SHARE OF c`, postingID).Scan(&employer)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return domain.Application{}, domain.ErrApplicationPostingUnavailable
-	}
-	if err != nil {
+	var employerEligible bool
+	if err := tx.QueryRow(ctx, `SELECT deleted_at IS NULL AND deactivated_at IS NULL
+		AND NOT COALESCE(banned, FALSE) FROM companies WHERE id = $1::uuid`, employer).Scan(&employerEligible); err != nil {
 		return domain.Application{}, fmt.Errorf("check employer eligibility: %w", err)
+	}
+	if !employerEligible {
+		return domain.Application{}, domain.ErrApplicationPostingUnavailable
 	}
 	var eligible bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM candidates WHERE id=$1::uuid AND deleted_at IS NULL AND deactivated_at IS NULL AND COALESCE(banned,FALSE)=FALSE)`, candidateID).Scan(&eligible); err != nil {

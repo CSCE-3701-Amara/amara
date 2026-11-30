@@ -108,6 +108,8 @@ paths:
     post:
       summary: Submit a company registration request
       operationId: registerCompany
+      description: Submit company and requester information for manual review by a system administrator.
+        A system administrator must approve the request before the company can sign in with MFA.
       tags:
         - Auth
       requestBody:
@@ -118,7 +120,7 @@ paths:
               $ref: '#/components/schemas/CompanyRegistrationRequest'
       responses:
         '201':
-          description: Company registration request created
+          description: Request recorded as pending_review. Development deployments with explicit auto-approval enabled may return active.
           content:
             application/json:
               schema:
@@ -164,6 +166,12 @@ paths:
     post:
       summary: Create an authenticated session
       operationId: createSession
+      description: System administrators are provisioned by an operator and sign in with email MFA.
+        Approved company accounts also require MFA for each new session, using an enrolled authenticator
+        or an emailed one-time code. For email MFA, submitting valid credentials without mfaCode starts
+        the challenge and returns 403 with code email_mfa_required. Submit the same credentials with the
+        received code as mfaCode to create the session. Interviewers receiving mfa_required complete
+        interviewer MFA enrollment before signing in.
       tags:
         - Auth
       requestBody:
@@ -192,6 +200,140 @@ paths:
           $ref: '#/components/responses/UnprocessableContent'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/auth/interviewer-mfa/enrollments:
+    post:
+      summary: Begin interviewer authenticator enrollment
+      operationId: beginInterviewerMfaEnrollment
+      tags:
+        - Auth
+      description: Verify the interviewer password and approved company association. The first request sends a
+        short-lived email verification code. Submit the same credentials with that code to receive the authenticator
+        provisioning URI and a one-time enrollment token valid for ten minutes. This never authenticates a session.
+      x-implementation-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                  format: password
+                  writeOnly: true
+                emailCode:
+                  type: string
+                  pattern: '^[0-9]{6}$'
+                  writeOnly: true
+      responses:
+        '200':
+          description: Email verified. Add the provisioning URI to an authenticator, then confirm enrollment.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [provisioningUri, enrollmentToken]
+                properties:
+                  provisioningUri:
+                    type: string
+                    format: uri
+                  enrollmentToken:
+                    type: string
+                    pattern: '^[0-9a-f]{64}$'
+        '202':
+          description: The email code challenge was issued or already awaits verification.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/auth/interviewer-mfa/enrollments/confirm:
+    post:
+      summary: Confirm interviewer authenticator enrollment
+      operationId: confirmInterviewerMfaEnrollment
+      tags:
+        - Auth
+      description: Verify the short-lived enrollment token and a code from the newly configured authenticator.
+        An enabled interviewer signs in separately with password and authenticator code.
+      x-implementation-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [enrollmentToken, code]
+              properties:
+                enrollmentToken:
+                  type: string
+                  pattern: '^[0-9A-Fa-f]{64}$'
+                  writeOnly: true
+                code:
+                  type: string
+                  pattern: '^[0-9]{6}$'
+                  writeOnly: true
+      responses:
+        '204':
+          description: The interviewer authenticator is enabled.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/auth/credential-verifications:
+    post:
+      summary: Complete administrator-initiated account activation or password reset
+      operationId: completeManagedCredentialVerification
+      tags:
+        - Auth
+      description: Redeem the single-use code delivered to the account email, choose a password, and revoke
+        existing sessions. The code expires after 30 minutes. Password resets preserve account and MFA state.
+      x-implementation-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code, newPassword]
+              properties:
+                code:
+                  type: string
+                  pattern: '^[0-9A-Fa-f]{64}$'
+                newPassword:
+                  type: string
+                  format: password
+                  writeOnly: true
+                  minLength: 8
+                  maxLength: 128
+      responses:
+        '204':
+          description: The code was consumed and the credentials were updated.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -226,7 +368,7 @@ paths:
                         type: string
                       role:
                         type: string
-                        enum: [candidate, company_representative, interviewer]
+                        enum: [candidate, company_representative, interviewer, system_admin]
                   session:
                     $ref: '#/components/schemas/Session'
         '401':
@@ -361,6 +503,83 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /v1/candidates/me/share:
+    post:
+      summary: Create a candidate profile share
+      operationId: createCandidateProfileShare
+      tags:
+        - Auth
+      description: Returns the active candidate's reusable share token for a link or QR code.
+      x-implementation-status: implemented
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: The share token for the authenticated candidate.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [token]
+                properties:
+                  token:
+                    type: string
+                    format: uuid
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+    delete:
+      summary: Stop sharing the authenticated candidate profile
+      operationId: stopCandidateProfileSharing
+      tags:
+        - Auth
+      description: Invalidates the current link and QR code. Creating a share again issues a new token.
+      x-implementation-status: implemented
+      security:
+        - SessionCookie: []
+      responses:
+        '204':
+          description: No share is active for this candidate.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/candidates/shared/{token}:
+    get:
+      summary: View a shared candidate profile
+      operationId: getSharedCandidateProfile
+      tags:
+        - Auth
+      description: Returns the shared professional details while the candidate profile is active.
+      x-implementation-status: implemented
+      security: []
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The candidate details available via the shared link.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SharedCandidateProfile'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /v1/candidates/me/applications:
     get:
       summary: List candidate application history
@@ -399,6 +618,481 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+
+  /v1/admin/candidates/{candidateId}:
+    parameters:
+      - name: candidateId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      summary: Get a candidate profile as an administrator
+      operationId: adminGetCandidateProfile
+      tags: [Administration]
+      description: System administrator only. Returns profile information for the selected candidate.
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Get a candidate profile as an administrator.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CandidateProfile'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    patch:
+      summary: Update a candidate profile as an administrator
+      operationId: adminUpdateCandidateProfile
+      tags: [Administration]
+      description: System administrator only. Applies the standard candidate profile field validation.
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CandidateProfileUpdateRequest'
+      responses:
+        '200':
+          description: Update a candidate profile as an administrator.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CandidateProfile'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/admin/companies/{companyId}:
+    parameters:
+      - name: companyId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      summary: Get a company profile as an administrator
+      operationId: adminGetCompanyProfile
+      tags: [Administration]
+      description: System administrator only. Returns profile information for the selected company.
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Get a company profile as an administrator.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompanyProfile'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    patch:
+      summary: Update a company profile as an administrator
+      operationId: adminUpdateCompanyProfile
+      tags: [Administration]
+      description: System administrator only. Applies the standard company profile field validation.
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompanyProfileUpdate'
+      responses:
+        '200':
+          description: Update a company profile as an administrator.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompanyProfile'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/admin/companies/{companyId}/jobs:
+    parameters:
+      - name: companyId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      summary: List company job postings as an administrator
+      operationId: adminListJobPostings
+      tags: [Administration]
+      description: System administrator only. Lists entities assigned to the selected company.
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: List company job postings as an administrator.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminPostingList'
+        '400':
+          $ref: '#/components/responses/PostingError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          description: Authentication or entity management is temporarily unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PostingErrorResponse'
+    post:
+      summary: Create a draft for the selected company
+      operationId: adminCreateJobPosting
+      tags: [Administration]
+      description: System administrator only. Uses standard authoring validation and assigns the draft to the selected company.
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JobPostingRequest'
+      responses:
+        '201':
+          description: Create a draft for the selected company.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobPosting'
+        '400':
+          $ref: '#/components/responses/PostingError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/PostingError'
+        '500':
+          description: Authentication or entity management is temporarily unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PostingErrorResponse'
+
+  /v1/admin/companies/{companyId}/jobs/{postingId}:
+    parameters:
+      - name: companyId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: postingId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      summary: Get the selected company entity
+      operationId: adminGetJobPosting
+      tags: [Administration]
+      description: System administrator only. The entity must belong to the selected company.
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Get the selected company entity.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobPosting'
+        '400':
+          $ref: '#/components/responses/PostingError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/PostingError'
+        '500':
+          description: Authentication or entity management is temporarily unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PostingErrorResponse'
+    put:
+      summary: Replace the selected company entity
+      operationId: adminUpdateJobPosting
+      tags: [Administration]
+      description: System administrator only. Replaces editable fields under the selected company.
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JobPostingRequest'
+      responses:
+        '200':
+          description: Replace the selected company entity.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobPosting'
+        '400':
+          $ref: '#/components/responses/PostingError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/PostingError'
+        '500':
+          description: Authentication or entity management is temporarily unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PostingErrorResponse'
+    delete:
+      summary: Delete the selected company entity
+      operationId: adminDeleteJobPosting
+      tags: [Administration]
+      description: System administrator only. Soft-deletes the selected posting and preserves related records.
+      security:
+        - SessionCookie: []
+      responses:
+        '204':
+          description: Delete the selected company entity.
+        '400':
+          $ref: '#/components/responses/PostingError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/PostingError'
+        '500':
+          description: Authentication or entity management is temporarily unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PostingErrorResponse'
+
+  /v1/admin/companies/{companyId}/modules:
+    parameters:
+      - name: companyId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      summary: List company reusable modules as an administrator
+      operationId: adminListAssessmentModules
+      tags: [Administration]
+      description: System administrator only. Lists entities assigned to the selected company.
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: List company reusable modules as an administrator.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ModuleAuthoringSummary'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    post:
+      summary: Create a draft for the selected company
+      operationId: adminCreateAssessmentModule
+      tags: [Administration]
+      description: System administrator only. Uses standard authoring validation and assigns the draft to the selected company.
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModuleAuthoringInput'
+      responses:
+        '201':
+          description: Create a draft for the selected company.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModuleAuthoringDetails'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/admin/companies/{companyId}/modules/{moduleId}:
+    parameters:
+      - name: companyId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: moduleId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      summary: Get the selected company entity
+      operationId: adminGetAssessmentModule
+      tags: [Administration]
+      description: System administrator only. The entity must belong to the selected company.
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Get the selected company entity.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModuleAuthoringDetails'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    put:
+      summary: Replace the selected company entity
+      operationId: adminUpdateAssessmentModule
+      tags: [Administration]
+      description: System administrator only. Published and copied modules stay immutable.
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModuleAuthoringInput'
+      responses:
+        '200':
+          description: Replace the selected company entity.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModuleAuthoringDetails'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    delete:
+      summary: Delete the selected company entity
+      operationId: adminDeleteAssessmentModule
+      tags: [Administration]
+      description: System administrator only. Only unused unpublished originals can be deleted. Published, copied, and referenced modules return a conflict.
+      security:
+        - SessionCookie: []
+      responses:
+        '204':
+          description: Delete the selected company entity.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
 
   # Company and interviewer profiles
   /v1/companies/me:
@@ -607,6 +1301,147 @@ paths:
 
 
   # Job postings and admission
+  /v1/job-posting-taxonomies/{kind}:
+    parameters:
+      - $ref: '#/components/parameters/JobPostingTaxonomyKind'
+    get:
+      summary: List active job posting taxonomy values
+      operationId: listActiveJobPostingTaxonomyValues
+      tags: [Jobs]
+      description: Provides active job grade and job type choices for posting authoring and discovery.
+      security: []
+      responses:
+        '200':
+          description: List active job posting taxonomy values.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobPostingTaxonomyValueList'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/admin/taxonomies/{kind}:
+    parameters:
+      - $ref: '#/components/parameters/JobPostingTaxonomyKind'
+    get:
+      summary: List active and retired taxonomy values
+      operationId: listManagedJobPostingTaxonomyValues
+      tags: [Administration]
+      description: System administrator only.
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: List active and retired taxonomy values.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobPostingTaxonomyValueList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    post:
+      summary: Add a taxonomy value
+      operationId: createJobPostingTaxonomyValue
+      tags: [Administration]
+      description: System administrator only. Codes are trimmed and lowercased. Codes stay unique within each taxonomy, including after retirement.
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateJobPostingTaxonomyValue'
+      responses:
+        '201':
+          description: Add a taxonomy value.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobPostingTaxonomyValue'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/admin/taxonomies/{kind}/{valueId}:
+    parameters:
+      - $ref: '#/components/parameters/JobPostingTaxonomyKind'
+      - name: valueId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    patch:
+      summary: Rename a taxonomy value label
+      operationId: renameJobPostingTaxonomyValue
+      tags: [Administration]
+      description: System administrator only. The code remains a permanent posting reference.
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RenameJobPostingTaxonomyValue'
+      responses:
+        '200':
+          description: Rename a taxonomy value label.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobPostingTaxonomyValue'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    delete:
+      summary: Retire a taxonomy value
+      operationId: retireJobPostingTaxonomyValue
+      tags: [Administration]
+      description: System administrator only. Removes the option from active use without changing stored postings. Retrying retirement succeeds.
+      security:
+        - SessionCookie: []
+      responses:
+        '204':
+          description: Retire a taxonomy value.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /v1/jobs:
     get:
       summary: List postings owned by the authenticated company
@@ -711,6 +1546,198 @@ paths:
         '500':
           $ref: '#/components/responses/PostingError'
 
+  /v1/jobs/saved:
+    get:
+      summary: List saved candidate-visible job postings
+      operationId: listSavedCandidateJobs
+      tags: [Jobs]
+      security:
+        - SessionCookie: []
+      parameters:
+        - {name: title, in: query, schema: {type: string}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+        - {name: cursor, in: query, schema: {type: string}}
+      responses:
+        '200':
+          description: Candidate-owned job collection.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobFeedPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/jobs/following:
+    get:
+      summary: List current jobs from followed companies
+      operationId: listFollowedCandidateJobs
+      tags: [Jobs]
+      security:
+        - SessionCookie: []
+      parameters:
+        - {name: title, in: query, schema: {type: string}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+        - {name: cursor, in: query, schema: {type: string}}
+      responses:
+        '200':
+          description: Candidate-owned job collection.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobFeedPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/candidate/job-interests:
+    get:
+      summary: Get the candidate's saved postings and followed companies
+      tags: [Jobs]
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Candidate-owned interest state.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [saved_posting_ids, followed_company_ids, followed_companies]
+                properties:
+                  saved_posting_ids:
+                    type: array
+                    items: {type: string, format: uuid}
+                  followed_company_ids:
+                    type: array
+                    items: {type: string, format: uuid}
+                  followed_companies:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name]
+                      properties:
+                        id: {type: string, format: uuid}
+                        name: {type: string}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /v1/candidates/me/credentials:
+    get:
+      summary: List the candidate's earned Amarat and verification details
+      tags: [Candidates]
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Candidate-owned awards, ordered newest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name, skill, awardedAt]
+                      properties:
+                        id: {type: string, format: uuid}
+                        name: {type: string}
+                        crest: {type: string}
+                        skill: {type: string}
+                        issuer: {type: string}
+                        level: {type: string}
+                        definitionVersion: {type: integer}
+                        awardedAt: {type: string, format: date-time}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/candidate/saved-postings/{postingId}:
+    parameters:
+      - {name: postingId, in: path, required: true, schema: {type: string, format: uuid}}
+    put:
+      summary: Save a job posting
+      tags: [Jobs]
+      security:
+        - SessionCookie: []
+      responses:
+        '204':
+          description: Relationship recorded or already present.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      summary: Unsave a job posting
+      tags: [Jobs]
+      security:
+        - SessionCookie: []
+      responses:
+        '204':
+          description: Relationship removed or already absent.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /v1/candidate/followed-companies/{companyId}:
+    parameters:
+      - {name: companyId, in: path, required: true, schema: {type: string, format: uuid}}
+    put:
+      summary: Follow a company
+      tags: [Jobs]
+      security:
+        - SessionCookie: []
+      responses:
+        '204':
+          description: Relationship recorded or already present.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      summary: Unfollow a company
+      tags: [Jobs]
+      security:
+        - SessionCookie: []
+      responses:
+        '204':
+          description: Relationship removed or already absent.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
   /v1/jobs/feed:
     get:
       summary: Browse published job postings as a candidate
@@ -718,7 +1745,8 @@ paths:
       tags: [Jobs]
       description: |
         Requires a valid amara_session cookie for a candidate account. Returns
-        published, nondeleted postings whose application window is open, ordered
+        published, nondeleted postings whose application window is open and
+        whose application cap has not been reached, ordered
         by published_at descending, then id descending. Expired postings are
         archived before loading the feed. String filters are trimmed; blank
         strings are ignored. This existing endpoint uses cursor pagination and
@@ -728,7 +1756,12 @@ paths:
       parameters:
         - name: title
           in: query
-          description: Case-insensitive substring match on title (SQL ILIKE; percent and underscore retain wildcard semantics).
+          description: Case-insensitive literal substring match on the posting title.
+          schema:
+            type: string
+        - name: company
+          in: query
+          description: Case-insensitive literal substring match on the company display name or its legal-name fallback.
           schema:
             type: string
         - name: language
@@ -743,12 +1776,12 @@ paths:
             type: string
         - name: seniority_level
           in: query
-          description: Exact match on posting seniority level.
+          description: Case-insensitive match on a job grade code, including retired codes.
           schema:
             type: string
         - name: employment_type
           in: query
-          description: Exact match on posting employment type.
+          description: Case-insensitive match on a job type code, including retired codes.
           schema:
             type: string
         - name: location
@@ -2644,7 +3677,8 @@ paths:
       tags:
         - Applications
       description: The owning candidate may read the application. Hiring Manager access is planned. Candidates
-        receive only their own released feedback. Apply pipeline anonymity before identity reveal. Omit candidate
+        receive only their own released feedback. In-flight applications affected by a company ban have suspended status.
+        Apply pipeline anonymity before identity reveal. Omit candidate
         identity/contact/profile links until reveal; never include private interviewer notes or other candidates'
         data in candidate responses.
       x-implementation-status: implemented
@@ -2876,7 +3910,7 @@ paths:
         ID. Mean includes only numeric completed module/interview scores; no numeric scores means null, never
         zero. A stageId filter selects that completed stage score for ranking. The finalist planning target does
         not cap eligibility.
-      x-implementation-status: planned
+      x-implementation-status: implemented
       x-erd-entities:
         - APPLICATIONS
         - PIPELINE_EXECUTIONS
@@ -2886,6 +3920,10 @@ paths:
       parameters:
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Offset'
+        - name: rejected
+          in: query
+          description: List historically rejected finalists with links to their feedback drafts.
+          schema: {type: boolean}
         - name: stageId
           in: query
           required: false
@@ -2923,7 +3961,7 @@ paths:
         through the resource relationship chain. Only finalist applications without an incompatible pending/accepted
         offer are eligible. Record the reason, set rejected status and initiate configured rejection feedback.
         Stage pass/reject uses the stage-decision endpoint.
-      x-implementation-status: planned
+      x-implementation-status: implemented
       x-erd-entities:
         - APPLICATIONS
         - PIPELINE_EXECUTIONS
@@ -2972,7 +4010,7 @@ paths:
         finalists without conflicting pending/accepted offers. Reject the complete batch atomically, record each
         reason, and start configured rejection feedback. Reject stale or ineligible selections with 409 without
         partial changes.
-      x-implementation-status: planned
+      x-implementation-status: implemented
       x-erd-entities:
         - APPLICATIONS
         - PIPELINE_EXECUTIONS
@@ -3970,6 +5008,8 @@ paths:
       responses:
         '200':
           description: Owning-company view of submitted responses, question identities and available evaluation evidence.
+            Graded code evidence can include testCaseRuntimesMs, an array of elapsed sandbox milliseconds in
+            test-case order. A null entry means the sandbox supplied no timing for that execution.
         '404':
           $ref: '#/components/responses/NotFound'
     post:
@@ -4538,7 +5578,9 @@ paths:
       tags:
         - Interviews
       description: Authenticated candidate only; records must belong to that candidate. Derive identity from
-        the session. Allow at most two candidate reschedules, requested at least 24 hours before the current
+        the session. A company-ban reschedule requires a newly agreed slot and meeting; the previous
+        slot and meeting must not be reactivated. Allow at most two candidate-requested reschedules,
+        requested at least 24 hours before the current
         meeting start. The new common slot must be within the stage range. Coordinate provider update, increment
         the counter and append history only after success. Reject stale or conflicting requests with 409; failed
         provider updates return 503 without falsely confirming a change.
@@ -5075,7 +6117,7 @@ paths:
         - Feedback
       description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
         through the resource relationship chain.
-      x-implementation-status: planned
+      x-implementation-status: implemented
       x-erd-entities:
         - PIPELINE_EXECUTIONS
       security:
@@ -5106,7 +6148,7 @@ paths:
         through the resource relationship chain. Replace the draft, mark it human-authored and clear approval.
         Reject edits after release; new feedback must exclude test questions, keys, thresholds and other candidates'
         information.
-      x-implementation-status: planned
+      x-implementation-status: implemented
       x-erd-entities:
         - PIPELINE_EXECUTIONS
       security:
@@ -5150,15 +6192,24 @@ paths:
       operationId: approveAndReleaseRejectionFeedback
       tags:
         - Feedback
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain. Apply configured feedback mode and content checks. Record approval/release
-        time, label AI provenance, and notify the candidate. Releasing already released content returns the current
-        representation without duplicate notices. Private interview notes are never copied into feedback.
-      x-implementation-status: planned
+      description: An owning-company Hiring Manager can approve a reviewed draft. Returns a conflict if the draft changed.
+        A matching retry returns the existing released feedback. Private interview notes remain confidential.
+      x-implementation-status: implemented
       x-erd-entities:
         - PIPELINE_EXECUTIONS
       security:
         - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expectedRevision]
+              properties:
+                expectedRevision:
+                  type: string
+                  pattern: '^[a-f0-9]{32}$'
       responses:
         '200':
           description: Approve and release rejection feedback.
@@ -5224,7 +6275,7 @@ paths:
         - Offers
       description: Candidates see only their offers; company Hiring Managers see offers for their own postings.
         Interviewer accounts cannot use this collection.
-      x-implementation-status: planned
+      x-implementation-status: implemented
       x-erd-entities:
         - OFFERS
       security:
@@ -5277,7 +6328,7 @@ paths:
         - Offers
       description: Only the owning candidate or owning company Hiring Manager may read this history. Preserve
         accepted, declined, expired and withdrawn rows.
-      x-implementation-status: planned
+      x-implementation-status: implemented
       x-erd-entities:
         - OFFERS
       security:
@@ -5313,7 +6364,7 @@ paths:
         unless explicit confirmation is supplied; record capacity confirmation if it is. If capacity is unavailable
         return 503. Atomically create the pending offer and set application status. Notifications never roll
         back a recorded offer.
-      x-implementation-status: planned
+      x-implementation-status: implemented
       x-erd-entities:
         - OFFERS
         - APPLICATIONS
@@ -5370,7 +6421,7 @@ paths:
       tags:
         - Offers
       description: Only the owning candidate or owning company Hiring Manager may read the offer.
-      x-implementation-status: planned
+      x-implementation-status: implemented
       x-erd-entities:
         - OFFERS
       security:
@@ -5406,7 +6457,7 @@ paths:
         response/time and synchronize application status. At or after the deadline, expire the offer and reject
         with 409. Repeating the same recorded response returns the existing offer; an opposite response conflicts.
         Notifications do not undo the response.
-      x-implementation-status: planned
+      x-implementation-status: implemented
       x-erd-entities:
         - OFFERS
         - APPLICATIONS
@@ -5537,8 +6588,8 @@ paths:
       operationId: listCompanyRegistrationRequests
       tags:
         - Administration
-      description: System administrator only. Never include submitted credential material.
-      x-implementation-status: planned
+      description: System administrator only. Defaults to pending requests with oldest submissions first.
+        Excludes submitted credential material.
       x-erd-entities:
         - AUTH_COMPANY_REGISTRATION_REQUESTS
       security:
@@ -5549,9 +6600,10 @@ paths:
         - name: status
           in: query
           required: false
-          description: Filter by review status.
+          description: Filter by review status. Defaults to pending_review.
           schema:
             type: string
+            default: pending_review
             enum:
               - pending_review
               - approved
@@ -5581,7 +6633,6 @@ paths:
       tags:
         - Administration
       description: System administrator only.
-      x-implementation-status: planned
       x-erd-entities:
         - AUTH_COMPANY_REGISTRATION_REQUESTS
       security:
@@ -5608,13 +6659,14 @@ paths:
     parameters:
       - $ref: '#/components/parameters/RequestId'
     post:
-      summary: Approve or reject a company registration request
+      summary: Review a company registration request
       operationId: reviewCompanyRegistrationRequest
       tags:
         - Administration
-      description: System administrator only. Atomically review a pending request; approval provisions the company
-        through AUTH. Reject conflicting repeat reviews with 409 and never expose credential fields.
-      x-implementation-status: planned
+      description: System administrator only. Records the review and queues email to the requester atomically.
+        Approval creates a company account eligible for sign-in with MFA. Requesting more information
+        leaves the request pending. An identical retry by the same reviewer returns the existing result.
+        Conflicting reviews of a finalized request return 409.
       x-erd-entities:
         - AUTH_COMPANY_REGISTRATION_REQUESTS
         - COMPANIES
@@ -5631,7 +6683,7 @@ paths:
               reason: Registry and representative identity verified.
       responses:
         '200':
-          description: Approve or reject a company registration request.
+          description: Recorded review and queued requester notification.
           content:
             application/json:
               schema:
@@ -5658,7 +6710,7 @@ paths:
       tags:
         - Administration
       description: System administrator only. Account type selects the underlying account table.
-      x-implementation-status: planned
+      x-implementation-status: implemented
       x-erd-entities:
         - CANDIDATES
         - COMPANIES
@@ -5668,6 +6720,11 @@ paths:
       parameters:
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Offset'
+        - name: search
+          in: query
+          description: Filter by a case-insensitive substring of the account name or email.
+          schema:
+            type: string
         - name: accountType
           in: query
           required: true
@@ -5693,6 +6750,61 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalServerError'
+    post:
+      summary: Create an account pending email activation
+      operationId: createManagedAccount
+      tags:
+        - Administration
+      description: System administrator only. Record the action and email an activation code to the account address.
+        The recipient chooses a password on redemption. Interviewers require an approved company association.
+        Direct company provisioning uses email activation and company MFA.
+      x-implementation-status: implemented
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [accountType, name, email]
+              properties:
+                accountType:
+                  type: string
+                  enum: [candidate, interviewer, company]
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                email:
+                  type: string
+                  format: email
+                companyId:
+                  type: string
+                  format: uuid
+                  description: Required for interviewer accounts. Omit for candidates and companies.
+      responses:
+        '201':
+          description: Account created pending activation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManagedAccount'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
 
   /v1/admin/accounts/{accountType}/{accountId}:
     parameters:
@@ -5704,7 +6816,7 @@ paths:
       tags:
         - Administration
       description: System administrator only.
-      x-implementation-status: planned
+      x-implementation-status: implemented
       x-erd-entities:
         - CANDIDATES
         - COMPANIES
@@ -5739,9 +6851,14 @@ paths:
       tags:
         - Administration
       description: System administrator only. Audit the action through AUTH. Company bans archive its published
-        postings; resolving a ban resumes only postings archived because of that ban. Deletion/deactivation revoke
-        sessions and respect retention policy. This is not an arbitrary table update.
-      x-implementation-status: planned
+        postings and pause their active applications and assessment clocks. Resolving a ban restores only postings
+        archived because of that ban, resumes their applications, and preserves remaining assessment time. Interviews
+        requiring rescheduling cannot use the prior slot or meeting link. Restored postings past their application
+        deadline remain closed to new applications. Deletion and deactivation revoke sessions and respect retention
+        policy. Resetting credentials sends a one-time code to the account email. The current password remains valid
+        until redemption. If an administrator-created account still awaits activation, this action sends a replacement
+        activation code.
+      x-implementation-status: implemented
       x-erd-entities:
         - CANDIDATES
         - COMPANIES
@@ -5777,6 +6894,40 @@ paths:
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          description: The credential code could not be sent.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+
+  /v1/admin/reports/job-postings:
+    get:
+      summary: Count job postings by status
+      operationId: getAdministrativeJobPostingReport
+      tags: [Administration]
+      description: System administrator only. Aggregates non-deleted postings across all companies by stored status. Postings with no stored status count as drafts.
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Posting counts from a single database snapshot.
+          headers:
+            Cache-Control:
+              description: Prevents caching the administrative report.
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdministrativeJobPostingReport'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -5999,7 +7150,7 @@ paths:
                   type: string
       responses:
         '200':
-          description: Execution output, completion status, and peak memory usage when reported by the sandbox. Failed programs include diagnostics in stdout.
+          description: Execution output and completion status. Failed programs include diagnostics in stdout.
           content:
             application/json:
               schema:
@@ -6007,19 +7158,22 @@ paths:
                 required:
                 - stdout
                 - succeeded
+                - runtimeMs
                 - peakMemoryBytes
                 properties:
                   stdout:
                     type: string
                   succeeded:
                     type: boolean
-                  peakMemoryBytes:
-                    type:
-                    - integer
-                    - 'null'
-                    format: int64
+                  runtimeMs:
+                    type: [integer, 'null']
                     minimum: 0
-                    description: Peak memory consumed by this run in bytes; null if the sandbox does not report memory usage.
+                    description: Elapsed execution time measured by the sandbox and rounded to the nearest millisecond.
+                      Excludes queueing and polling. Null when no measurement is available.
+                  peakMemoryBytes:
+                    type: [integer, 'null']
+                    minimum: 0
+                    description: Peak memory measured by the sandbox, in bytes. Null when unavailable.
         '409':
           $ref: '#/components/responses/Conflict'
         '429':
@@ -6037,6 +7191,14 @@ components:
 
 
   parameters:
+    JobPostingTaxonomyKind:
+      name: kind
+      in: path
+      required: true
+      schema:
+        type: string
+        enum: [job-grades, job-types]
+
     JobPostingId:
       name: id
       in: path
@@ -6796,9 +7958,14 @@ components:
           type: string
           minLength: 1
           maxLength: 100
+        requesterName:
+          type: string
+          maxLength: 200
+          description: Optional name of the person submitting the registration request.
         email:
           type: string
           format: email
+          description: Email address of the person submitting the registration request.
         password:
           type: string
           format: password
@@ -6896,6 +8063,7 @@ components:
             - candidate
             - interviewer
             - company_representative
+            - system_admin
 
     Session:
       type: object
@@ -6989,6 +8157,28 @@ components:
               format: date-time
       unevaluatedProperties: false
 
+
+    SharedCandidateProfile:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+        biography:
+          type: string
+        yearsOfExperience:
+          type: integer
+          minimum: 0
+        githubProfile:
+          type: string
+          format: uri
+        linkedinProfile:
+          type: string
+          format: uri
+        portfolioLink:
+          type: string
+          format: uri
 
     # Company and interviewer profiles
     CompanyProfile:
@@ -7248,6 +8438,41 @@ components:
               description:
                 type: [string, 'null']
 
+    JobPostingTaxonomyValue:
+      type: object
+      additionalProperties: false
+      required: [id, code, label]
+      properties:
+        id: {type: string, format: uuid}
+        code: {type: string}
+        label: {type: string}
+        retiredAt: {type: string, format: date-time}
+
+    JobPostingTaxonomyValueList:
+      type: object
+      additionalProperties: false
+      required: [values]
+      properties:
+        values:
+          type: array
+          items:
+            $ref: '#/components/schemas/JobPostingTaxonomyValue'
+
+    CreateJobPostingTaxonomyValue:
+      type: object
+      additionalProperties: false
+      required: [code, label]
+      properties:
+        code: {type: string, minLength: 1, maxLength: 128}
+        label: {type: string, minLength: 1, maxLength: 128}
+
+    RenameJobPostingTaxonomyValue:
+      type: object
+      additionalProperties: false
+      required: [label]
+      properties:
+        label: {type: string, minLength: 1, maxLength: 128}
+
     JobPostingRequest:
       type: object
       additionalProperties: false
@@ -7265,13 +8490,11 @@ components:
         seniority_level:
           type: string
           minLength: 1
+          description: Active grade code from GET /v1/job-posting-taxonomies/job-grades. Updates may retain the previously stored value.
         employment_type:
           type: string
-          enum:
-            - "on-site full-time"
-            - "on-site part-time"
-            - "remote full-time"
-            - "remote part-time"
+          minLength: 1
+          description: Active type code from GET /v1/job-posting-taxonomies/job-types. Updates may retain the previously stored value.
         location:
           type: [string, 'null']
         salary_min:
@@ -7358,11 +8581,6 @@ components:
           type: string
         employment_type:
           type: string
-          enum:
-            - "on-site full-time"
-            - "on-site part-time"
-            - "remote full-time"
-            - "remote part-time"
         location:
           type: [string, 'null']
         salary_min:
@@ -7513,6 +8731,7 @@ components:
       required:
         - id
         - company_id
+        - company_name
         - title
         - description
         - language
@@ -7542,6 +8761,11 @@ components:
         company_id:
           type: string
           format: uuid
+        company_name:
+          type: string
+        applications_full:
+          type: boolean
+          description: Present and true when a saved posting remains visible but has reached its application limit.
         title:
           type: string
         description:
@@ -7601,6 +8825,15 @@ components:
           type: string
           format: uri-reference
           description: Application submission path under /v1/jobs/{id}/apply.
+
+    AdminPostingList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/JobPosting'
 
     PostingErrorResponse:
       type: object
@@ -8964,6 +10197,7 @@ components:
           type: string
           enum:
             - active
+            - suspended
             - completed
             - rejected
             - withdrawn
@@ -9352,6 +10586,10 @@ components:
       type: object
       additionalProperties: false
       properties:
+        rejectionExecutionId:
+          type: [string, "null"]
+          format: uuid
+          description: Execution ID used to review a historical finalist rejection.
         applicationId:
           type: string
           format: uuid
@@ -9972,6 +11210,7 @@ components:
           type: string
           enum:
             - pending_confirmation
+            - reschedule_required
             - confirmed
             - completed
             - cancelled
@@ -10218,6 +11457,9 @@ components:
       type: object
       additionalProperties: false
       properties:
+        revision:
+          type: string
+          description: Opaque revision for approving a rejection-feedback draft.
         feedback:
           type:
             - string
@@ -10387,6 +11629,8 @@ components:
           type: string
         registrationNumber:
           type: string
+        requesterName:
+          type: string
         email:
           type: string
           format: email
@@ -10426,9 +11670,12 @@ components:
           enum:
             - approve
             - reject
+            - request_more_info
         reason:
           type: string
           minLength: 1
+          maxLength: 2000
+          description: Reviewer message sent to the requester by email.
       required:
         - decision
         - reason
@@ -10482,6 +11729,10 @@ components:
           type:
             - boolean
             - 'null'
+        companyBanAvailable:
+          type: boolean
+          default: false
+          description: Advertised for companies when posting lifecycle effects are configured and company ban and reinstatement are available.
         banReason:
           type:
             - string
@@ -10503,6 +11754,24 @@ components:
         - email
       description: Administrator-only account projection. Company legal name maps to name; fields not applicable
         to the account type are null or omitted. No credentials or MFA secrets are exposed.
+
+    AdministrativeJobPostingReport:
+      type: object
+      additionalProperties: false
+      required: [countsByStatus]
+      properties:
+        countsByStatus:
+          description: Counts keyed by posting status. Draft, published, and archived keys are present even when their counts are zero. Other stored statuses appear if present.
+          type: object
+          required: [draft, published, archived]
+          additionalProperties:
+            type: integer
+            format: int64
+            minimum: 0
+          example:
+            draft: 12
+            published: 8
+            archived: 3
 
     ManagedAccountPage:
       type: object
@@ -10530,6 +11799,7 @@ components:
             - deactivate
             - reactivate
             - delete
+            - reset_credentials
         reason:
           type: string
           minLength: 1

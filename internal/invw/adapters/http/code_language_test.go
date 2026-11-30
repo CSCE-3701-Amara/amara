@@ -10,8 +10,8 @@ import (
 
 type languageRunner struct{}
 
-func (languageRunner) Run(context.Context, string, string, string) (domain.CodeExecutionResult, error) {
-	return domain.CodeExecutionResult{Succeeded: true}, nil
+func (languageRunner) RunGradingCase(context.Context, string, string, string) (domain.CodeGradingResult, error) {
+	return domain.CodeGradingResult{Succeeded: true}, nil
 }
 func (languageRunner) SupportedLanguages() []string { return []string{"go", "python"} }
 

@@ -8,6 +8,7 @@ import "time"
 type FeedPosting struct {
 	ID                  string
 	CompanyID           string
+	CompanyName         string
 	Title               string
 	Description         *string
 	Language            *string
@@ -22,6 +23,7 @@ type FeedPosting struct {
 	ApplicationOpening  *time.Time
 	ApplicationDeadline *time.Time
 	MaxApplications     *int32
+	ApplicationsFull    bool
 	Status              string
 	LastAutosavedAt     *time.Time
 	PublishedAt         time.Time
