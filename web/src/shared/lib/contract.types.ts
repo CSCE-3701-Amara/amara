@@ -75,6 +75,7 @@ export type ManagedAccount = {
   companyId?: string | null;
   approved?: boolean | null;
   banned?: boolean | null;
+  companyBanAvailable?: boolean;
   banReason?: string | null;
   deactivatedAt?: string | null;
   deletedAt?: string | null;

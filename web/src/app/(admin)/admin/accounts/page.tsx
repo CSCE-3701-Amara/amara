@@ -1,9 +1,9 @@
 import { Suspense } from "react";
-import { Administration } from "@/features/management/components/admin";
+import { AccountManagement } from "@/features/management/components/account-management";
 export default function Page() {
   return (
     <Suspense fallback={<p>Loading workspace…</p>}>
-      <Administration accounts />
+      <AccountManagement />
     </Suspense>
   );
 }
