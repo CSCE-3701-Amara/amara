@@ -257,6 +257,9 @@ func run() error {
 		postingListHandler.RegisterRoutes,
 		postingReportHandler.RegisterRoutes,
 		applicationHandler.RegisterRoutes,
+		func(group *gin.RouterGroup) {
+			jobhttp.RegisterPostingApplicationRoutes(group, applicationRepo, authhttp.AuthenticatedAuth(authRepo))
+		},
 		moduleHandler.RegisterRoutes,
 		assessmentHandler.RegisterRoutes,
 		taxonomyHandler.RegisterRoutes,

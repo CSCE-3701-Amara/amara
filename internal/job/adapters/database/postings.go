@@ -152,15 +152,31 @@ func (r *PostingManagementRepository) Update(ctx context.Context, companyID, id 
 	defer func() { _ = tx.Rollback(ctx) }()
 	var previous domain.Posting
 	err = tx.QueryRow(ctx, `
-		SELECT COALESCE(seniority_level, ''), COALESCE(employment_type, '')
+		SELECT COALESCE(seniority_level, ''), COALESCE(employment_type, ''), minimum_years_of_experience
 		FROM job_postings
 		WHERE id = $1::uuid AND company_id = $2::uuid AND deleted_at IS NULL
-		FOR UPDATE`, id, companyID).Scan(&previous.SeniorityLevel, &previous.EmploymentType)
+		FOR UPDATE`, id, companyID).Scan(&previous.SeniorityLevel, &previous.EmploymentType, &previous.MinimumYearsOfExperience)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Posting{}, domain.ErrPostingNotFound
 	}
 	if err != nil {
 		return domain.Posting{}, fmt.Errorf("lock posting taxonomy values: %w", err)
+	}
+	// Nil and zero both disable screening and represent the same rule.
+	threshold := func(value *int32) int32 {
+		if value == nil {
+			return 0
+		}
+		return *value
+	}
+	if threshold(previous.MinimumYearsOfExperience) != threshold(p.MinimumYearsOfExperience) {
+		var hasApplications bool
+		if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM applications WHERE posting_id = $1::uuid)", id).Scan(&hasApplications); err != nil {
+			return domain.Posting{}, fmt.Errorf("check existing applications: %w", err)
+		}
+		if hasApplications {
+			return domain.Posting{}, domain.ErrExperienceThresholdLocked
+		}
 	}
 	if err := applyPostingTaxonomies(ctx, tx, &p, previous); err != nil {
 		return domain.Posting{}, err

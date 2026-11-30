@@ -225,6 +225,26 @@ test("application history reads the camelCase data envelope and private details"
   await expect(page.getByText("Thank you for applying.")).toBeVisible();
 });
 
+test("hiring managers can filter posting applications and read failed screening criteria", async ({ page }) => {
+  await page.route(`**/v1/jobs/${jobId}/applications?*`, (route) => {
+    const filtered = new URL(route.request().url()).searchParams.get("screenedOut") === "true";
+    return route.fulfill({
+      json: {
+        data: filtered ? [{
+          application: { id: applicationId, referenceNumber: 41, status: "screened_out", screenedOut: true, identityHidden: true },
+          screeningSummary: "This role requires at least 3 years of experience.",
+        }] : [],
+        pagination: { limit: 20, offset: 0, total: filtered ? 1 : 0 },
+      },
+    });
+  });
+  await page.goto(`/employer/jobs/${jobId}/applications`);
+  await page.getByRole("checkbox", { name: "Screened-out applications only" }).check();
+  await expect(page.getByRole("row", { name: /Candidate 41/ })).toContainText(
+    "This role requires at least 3 years of experience.",
+  );
+});
+
 test("posting writes use backend field names and lifecycle deletion accepts 204", async ({
   page,
 }) => {

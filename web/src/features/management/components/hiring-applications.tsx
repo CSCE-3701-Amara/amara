@@ -36,6 +36,7 @@ export function HiringApplications({
   const params = useSearchParams();
   const [selected, setSelected] = useState<string[]>([]);
   const [showRejected, setShowRejected] = useState(false);
+  const [screenedOutOnly, setScreenedOutOnly] = useState(false);
   // The comparison page is its own route, so the finalists chosen elsewhere
   // arrive in its URL (at most four, matching the comparison layout).
   const compared =
@@ -50,7 +51,7 @@ export function HiringApplications({
   );
   const list = useApiResource<ManagedApplicationPage>(
     view === "applications"
-      ? `/v1/jobs/${resourceId(id)}/applications?limit=20&offset=${offset}`
+      ? `/v1/jobs/${resourceId(id)}/applications?limit=20&offset=${offset}${screenedOutOnly ? "&screenedOut=true" : ""}`
       : null,
   );
   const finalists = useApiResource<FinalistPage>(
@@ -129,7 +130,7 @@ export function HiringApplications({
             : undefined
         }
       />
-      {view !== "finalists" && <UnavailableNotice>
+      {view !== "finalists" && view !== "applications" && <UnavailableNotice>
         {view === "dashboard"
           ? "Offer counts are not available yet. Select a stage to review its candidates."
           : "This hiring view is not available yet. Recorded data can’t be changed. Identity stays hidden until the server authorizes its release."}
@@ -139,6 +140,15 @@ export function HiringApplications({
         error={error}
         retry={() => resources.forEach((r) => r.reload())}
       />
+      {view === "applications" && (
+        <label className={e.check}>
+          <input type="checkbox" checked={screenedOutOnly} onChange={(event) => {
+            setOffset(0);
+            setScreenedOutOnly(event.target.checked);
+          }} />
+          Screened-out applications only
+        </label>
+      )}
       <div className={e.tableWrap}>
         {view === "applications" && (
           <table className={e.table}>
@@ -160,7 +170,7 @@ export function HiringApplications({
                         `Candidate ${row.anonymousIdentifier || row.application.referenceNumber}`}
                     </Link>
                   </td>
-                  <td>{row.screeningSummary || row.application.status}</td>
+                  <td>{row.application.screenedOut && <strong>Screened out. </strong>}{row.screeningSummary || row.application.status}</td>
                   <td>
                     <Link
                       href={`/employer/applications/${resourceId(row.application.id)}/scorecard`}

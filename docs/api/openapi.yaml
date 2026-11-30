@@ -3548,11 +3548,9 @@ paths:
       operationId: listJobApplications
       tags:
         - Applications
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain. Apply pipeline anonymity before identity reveal. Omit candidate
-        identity/contact/profile links until reveal; never include private interviewer notes or other candidates'
-        data in candidate responses.
-      x-implementation-status: planned
+      description: The owning company's hiring manager can review saved screening outcomes. The list uses
+        application reference numbers and omits candidate identity and profile data.
+      x-implementation-status: implemented
       x-erd-entities:
         - APPLICATIONS
         - PIPELINE_EXECUTIONS
@@ -8228,7 +8226,7 @@ components:
           type: [integer, 'null']
           format: int32
           minimum: 0
-          description: Minimum years of experience for admission. Null and zero disable the experience check.
+          description: Minimum years of experience for admission. Null and zero disable the check. The screening rule locks after the first application.
         id:
           type: string
         company_id:
@@ -8278,7 +8276,7 @@ components:
           type: [integer, 'null']
           format: int32
           minimum: 0
-          description: Minimum years of experience for admission. Null and zero disable the experience check.
+          description: Minimum years of experience for admission. Null and zero disable the check. The screening rule locks after the first application.
         title:
           type: string
         description:
@@ -8380,7 +8378,7 @@ components:
           type: [integer, 'null']
           format: int32
           minimum: 0
-          description: Minimum years of experience for admission. Null and zero disable the experience check.
+          description: Minimum years of experience for admission. Null and zero disable the check. The screening rule locks after the first application.
         title:
           type: string
           minLength: 1
@@ -8450,6 +8448,7 @@ components:
         requirement_type:
           type: string
           enum: [must_have, nice_to_have]
+          description: Free text is for manual review. Legacy must_have input is saved as nice_to_have.
 
     JobPostingAmaraInput:
       type: object
@@ -8470,7 +8469,7 @@ components:
           type: [integer, 'null']
           format: int32
           minimum: 0
-          description: Minimum years of experience for admission. Null and zero disable the experience check.
+          description: Minimum years of experience for admission. Null and zero disable the check. The screening rule locks after the first application.
         id:
           type: string
           format: uuid
@@ -8667,7 +8666,7 @@ components:
           type: [integer, 'null']
           format: int32
           minimum: 0
-          description: Minimum years of experience for admission. Null and zero disable the experience check.
+          description: Minimum years of experience for admission. Null and zero disable the check. The screening rule locks after the first application.
         id:
           type: string
           format: uuid

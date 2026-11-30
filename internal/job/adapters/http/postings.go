@@ -297,6 +297,8 @@ func writePostingError(c *gin.Context, err error) {
 		status, code, message = http.StatusNotFound, "company_not_found", "The posting's company was not found."
 	case errors.Is(err, domain.ErrPostingNotFound):
 		status, code, message = http.StatusNotFound, "posting_not_found", "The job posting was not found."
+	case errors.Is(err, domain.ErrExperienceThresholdLocked):
+		status, code, message = http.StatusConflict, "experience_threshold_locked", err.Error()
 	case errors.Is(err, domain.ErrInvalidTransition):
 		status, code, message = http.StatusConflict, "invalid_posting_transition", err.Error()
 	}

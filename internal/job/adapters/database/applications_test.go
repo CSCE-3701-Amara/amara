@@ -1,6 +1,7 @@
 package database
 
 import (
+	"encoding/json"
 	"errors"
 	"strconv"
 	"sync"
@@ -104,11 +105,20 @@ func TestAdmissionScreensByExperienceInsteadOfAmaratPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	config, err := NewPostingManagementRepository(pool).Get(ctx, company, posting)
+	manager := NewPostingManagementRepository(pool)
+	config, err := manager.Get(ctx, company, posting)
 	if err != nil || config.MinimumYearsOfExperience == nil || *config.MinimumYearsOfExperience != 3 {
 		t.Fatalf("posting configuration: %+v, %v", config, err)
 	}
 	repo := NewApplicationRepository(pool)
+	legacy := domain.Posting{Requirements: []domain.Requirement{{Text: "Minimum five years of experience", Type: "must_have"}}}.Normalized()
+	if legacy.Requirements[0].Type != "nice_to_have" {
+		t.Fatal("legacy text must be retained for manual review")
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO job_posting_requirements (id, posting_id, requirement_text, requirement_type)
+		VALUES (gen_random_uuid(), $1::uuid, $2, $3)`, noMinimum, legacy.Requirements[0].Text, legacy.Requirements[0].Type); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct{ posting, candidate, status string }{
 		{posting, qualified, domain.ApplicationAdmitted},
 		{posting, inexperienced, domain.ApplicationScreenedOut},
@@ -121,5 +131,37 @@ func TestAdmissionScreensByExperienceInsteadOfAmaratPostgres(t *testing.T) {
 			(len(got.FailedScreeningCriteria) > 0) != screenedOut || len(got.FailedAmarat) != 0 {
 			t.Fatalf("application for %s: %+v, %v; want %s", tc.candidate, got, err, tc.status)
 		}
+	}
+	five := int32(5)
+	config.Title, config.SeniorityLevel, config.EmploymentType = "Updated role", "junior", "remote full-time"
+	if _, err := manager.Update(ctx, company, posting, config); err != nil {
+		t.Fatalf("unrelated edit should succeed: %v", err)
+	}
+	for _, change := range []*int32{nil, &five} {
+		config.MinimumYearsOfExperience = change
+		if _, err := manager.Update(ctx, company, posting, config); !errors.Is(err, domain.ErrExperienceThresholdLocked) {
+			t.Fatalf("changing the threshold should fail: %v", err)
+		}
+	}
+	config.MinimumYearsOfExperience = &five
+	if _, err := manager.Update(ctx, company, noMinimum, config); !errors.Is(err, domain.ErrExperienceThresholdLocked) {
+		t.Fatalf("adding a threshold after an application should fail: %v", err)
+	}
+	screenedOut := true
+	page, err := repo.ListForPosting(ctx, company, posting, "", &screenedOut, 1, 0)
+	var result struct {
+		Data []struct {
+			ScreeningSummary string
+			Application      struct{ ScreenedOut, IdentityHidden bool }
+		}
+		Pagination struct{ Total int }
+	}
+	if err != nil || json.Unmarshal(page, &result) != nil || result.Pagination.Total != 2 ||
+		len(result.Data) != 1 || result.Data[0].ScreeningSummary == "" ||
+		!result.Data[0].Application.ScreenedOut || !result.Data[0].Application.IdentityHidden {
+		t.Fatalf("company screening results: %s, %v", page, err)
+	}
+	if _, err := repo.ListForPosting(ctx, qualified, posting, "", &screenedOut, 20, 0); !errors.Is(err, domain.ErrPostingNotFound) {
+		t.Fatalf("cross-company screening results: %v", err)
 	}
 }

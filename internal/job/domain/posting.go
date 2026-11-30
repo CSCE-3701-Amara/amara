@@ -15,6 +15,8 @@ const (
 
 var ErrPostingNotFound = errors.New("job posting not found")
 var ErrPostingCompanyNotFound = errors.New("posting company not found")
+var ErrExperienceThresholdLocked = errors.New("minimum years of experience cannot be changed after the first application")
+
 var ErrInvalidPosting = errors.New("invalid job posting")
 var ErrInvalidTransition = errors.New("invalid job posting state transition")
 
@@ -68,6 +70,10 @@ func (p Posting) Normalized() Posting {
 	for i := range p.Requirements {
 		p.Requirements[i].Text = strings.TrimSpace(p.Requirements[i].Text)
 		p.Requirements[i].Type = strings.ToLower(strings.TrimSpace(p.Requirements[i].Type))
+		// Older clients can still submit free text under the legacy type.
+		if p.Requirements[i].Type == "must_have" {
+			p.Requirements[i].Type = "nice_to_have"
+		}
 	}
 	for i := range p.Amarat {
 		p.Amarat[i].Title = strings.TrimSpace(p.Amarat[i].Title)
@@ -114,8 +120,8 @@ func (p Posting) ValidateForSave() error {
 		if p.Requirements[i].Text == "" {
 			return fmt.Errorf("%w: requirement text is required", ErrInvalidPosting)
 		}
-		if p.Requirements[i].Type != "must_have" && p.Requirements[i].Type != "nice_to_have" {
-			return fmt.Errorf("%w: requirement_type must be must_have or nice_to_have", ErrInvalidPosting)
+		if p.Requirements[i].Type != "nice_to_have" {
+			return fmt.Errorf("%w: free-text requirements must use nice_to_have", ErrInvalidPosting)
 		}
 	}
 	seen := make(map[string]struct{}, len(p.Amarat))

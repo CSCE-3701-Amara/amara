@@ -91,10 +91,6 @@ function PostingForm({
       application_opening: date("application_opening"),
       application_deadline: date("application_deadline"),
       requirements: [
-        ...lines("must_have").map((value) => ({
-          text: value,
-          requirement_type: "must_have" as const,
-        })),
         ...lines("nice_to_have").map((value) => ({
           text: value,
           requirement_type: "nice_to_have" as const,
@@ -268,6 +264,7 @@ function PostingForm({
           />
         </label>
       </div>
+      <p>The minimum years of experience is the automatic Must-have criterion. It locks after the first application.</p>
       <label className={s.check}>
         <input
           name="salary_visible"
@@ -286,21 +283,10 @@ function PostingForm({
       </label>
       <div className={e.grid}>
         <label className={e.field}>
-          Must-have requirements, one per line
-          <textarea
-            name="must_have"
-            defaultValue={initial?.requirements
-              .filter((item) => item.requirement_type === "must_have")
-              .map((item) => item.text)
-              .join("\n")}
-          />
-        </label>
-        <label className={e.field}>
-          Nice-to-have requirements, one per line
+          Additional criteria for manual review, one per line
           <textarea
             name="nice_to_have"
             defaultValue={initial?.requirements
-              .filter((item) => item.requirement_type === "nice_to_have")
               .map((item) => item.text)
               .join("\n")}
           />

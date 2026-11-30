@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -16,6 +17,38 @@ type ApplicationRepository struct{ pool *pgxpool.Pool }
 
 func NewApplicationRepository(pool *pgxpool.Pool) *ApplicationRepository {
 	return &ApplicationRepository{pool: pool}
+}
+
+// ListForPosting returns screening results for a posting owned by the company.
+func (r *ApplicationRepository) ListForPosting(ctx context.Context, companyID, postingID, status string, screenedOut *bool, limit, offset int) (json.RawMessage, error) {
+	var page json.RawMessage
+	err := r.pool.QueryRow(ctx, `
+		WITH owned AS (
+			SELECT id FROM job_postings WHERE id = $1::uuid AND company_id = $2::uuid AND deleted_at IS NULL
+		), results AS (
+			SELECT a.id, a.created_at, jsonb_build_object(
+				'application', jsonb_build_object('id', a.id, 'postingId', a.posting_id,
+					'referenceNumber', a.reference_number, 'status', COALESCE(a.status, 'submitted'),
+					'screenedOut', COALESCE(a.screened_out, false), 'identityHidden', true),
+				'screeningSummary', CASE
+					WHEN cardinality(a.failed_screening_criteria) > 0 THEN array_to_string(a.failed_screening_criteria, ' ')
+					WHEN cardinality(a.failed_amarat) > 0 THEN 'Previous Amarat screening: ' || array_to_string(a.failed_amarat, ', ')
+					ELSE NULL END
+			) AS entry
+			FROM owned p JOIN applications a ON a.posting_id = p.id
+			WHERE ($3 = '' OR COALESCE(a.status, 'submitted') = $3)
+			  AND ($4::boolean IS NULL OR COALESCE(a.screened_out, false) = $4)
+		), page AS (
+			SELECT * FROM results ORDER BY created_at DESC NULLS LAST, id DESC LIMIT $5 OFFSET $6
+		)
+		SELECT jsonb_build_object(
+			'data', (SELECT COALESCE(jsonb_agg(entry ORDER BY created_at DESC NULLS LAST, id DESC), '[]') FROM page),
+			'pagination', jsonb_build_object('limit', $5::integer, 'offset', $6::bigint, 'total', (SELECT count(*) FROM results))
+		) FROM owned`, postingID, companyID, status, screenedOut, limit, offset).Scan(&page)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, domain.ErrPostingNotFound
+	}
+	return page, err
 }
 
 func (r *ApplicationRepository) Apply(ctx context.Context, postingID, candidateID string) (domain.Application, error) {
