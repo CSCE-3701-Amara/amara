@@ -324,7 +324,11 @@ export function AccountManagement() {
             </div>
             <dl className={e.grid}>
               <div><dt>Account type</dt><dd>{account.accountType}</dd></div>
-              {account.companyId && <div><dt>Company ID</dt><dd>{account.companyId}</dd></div>}
+              {account.accountType === "company" ? (
+                <div><dt>Company ID</dt><dd>{account.id}</dd></div>
+              ) : account.companyId ? (
+                <div><dt>Company ID</dt><dd>{account.companyId}</dd></div>
+              ) : null}
               {account.approved !== undefined && account.approved !== null && <div><dt>Company approval</dt><dd>{account.approved ? "Approved" : "Not approved"}</dd></div>}
               {account.banReason && <div className={e.full}><dt>Ban reason</dt><dd>{account.banReason}</dd></div>}
             </dl>

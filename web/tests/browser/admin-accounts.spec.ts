@@ -52,6 +52,9 @@ test("admin can search, inspect, and ban an account with an audited reason", asy
   await page.getByRole("button", { name: "Amina Foods" }).click();
   await expect(page.getByText("amina@example.com").last()).toBeVisible();
   await expect(page.getByText("Company approval")).toBeVisible();
+  await expect(
+    page.getByText("Company ID").locator("..").getByText(account.id, { exact: true }),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Ban account" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Decision reason").fill("Verified fraudulent listing");
