@@ -26,15 +26,33 @@ func (h *ProfileHandler) createCandidateShare(c *gin.Context) {
 		return
 	}
 	token, err := h.service.CreateCandidateShare(c.Request.Context(), identity.AccountID)
-	if errors.Is(err, domain.ErrAccountInactive) {
-		writeProblem(c.Writer, http.StatusForbidden, "profile_inactive", "Only active candidate profiles can be shared.")
-		return
-	}
 	if err != nil {
-		writeProfileError(c.Writer, err)
+		writeCandidateSharingError(c.Writer, err)
 		return
 	}
 	writeJSON(c.Writer, http.StatusOK, gin.H{"token": token})
+}
+
+func (h *ProfileHandler) stopCandidateSharing(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	identity, ok := Identity(c)
+	if !ok {
+		writeProblem(c.Writer, http.StatusInternalServerError, "internal_error", "An internal server error occurred.")
+		return
+	}
+	if err := h.service.StopCandidateSharing(c.Request.Context(), identity.AccountID); err != nil {
+		writeCandidateSharingError(c.Writer, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func writeCandidateSharingError(w http.ResponseWriter, err error) {
+	if errors.Is(err, domain.ErrAccountInactive) {
+		writeProblem(w, http.StatusForbidden, "profile_inactive", "Only active candidate profiles can manage sharing.")
+		return
+	}
+	writeProfileError(w, err)
 }
 
 func (h *ProfileHandler) getSharedCandidate(c *gin.Context) {

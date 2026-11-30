@@ -70,23 +70,28 @@ func TestCandidateProfileSharingRoutesPostgres(t *testing.T) {
 		}
 		return rec
 	}
-	const createPath = "/v1/candidates/me/share"
+	const sharePath = "/v1/candidates/me/share"
 	const readPath = "/v1/candidates/shared/"
-	request(http.MethodPost, createPath, "", http.StatusUnauthorized)
+	request(http.MethodPost, sharePath, "", http.StatusUnauthorized)
 	request(http.MethodGet, readPath+id, "", http.StatusNotFound)
 	request(http.MethodGet, readPath+"invalid-token", "", http.StatusNotFound)
 
-	rec := request(http.MethodPost, createPath, sessionToken, http.StatusOK)
-	var share struct{ Token string }
-	if err := json.Unmarshal(rec.Body.Bytes(), &share); err != nil || share.Token == "" || share.Token == id {
-		t.Fatalf("expected an independent share token, got %q (%v)", share.Token, err)
+	createShare := func() string {
+		t.Helper()
+		rec := request(http.MethodPost, sharePath, sessionToken, http.StatusOK)
+		var share struct{ Token string }
+		if err := json.Unmarshal(rec.Body.Bytes(), &share); err != nil || share.Token == "" || share.Token == id {
+			t.Fatalf("expected an independent share token, got %q (%v)", share.Token, err)
+		}
+		return share.Token
 	}
-	retry := request(http.MethodPost, createPath, sessionToken, http.StatusOK)
-	if retry.Body.String() != rec.Body.String() {
-		t.Fatalf("repeated sharing changed the token")
+	token := createShare()
+	if retry := createShare(); retry != token {
+		t.Fatal("repeated sharing changed the token")
 	}
 
-	public := request(http.MethodGet, readPath+share.Token, "", http.StatusOK)
+	request(http.MethodDelete, sharePath, "", http.StatusUnauthorized)
+	public := request(http.MethodGet, readPath+token, "", http.StatusOK)
 	if public.Header().Get("Cache-Control") != "no-store" || public.Header().Get("X-Robots-Tag") != "noindex, nofollow" {
 		t.Fatalf("unexpected share headers: %v", public.Header())
 	}
@@ -99,9 +104,26 @@ func TestCandidateProfileSharingRoutesPostgres(t *testing.T) {
 		t.Fatalf("unexpected public profile: %s (%v)", public.Body, err)
 	}
 
+	request(http.MethodDelete, sharePath, sessionToken, http.StatusNoContent)
+	request(http.MethodDelete, sharePath, sessionToken, http.StatusNoContent)
+	request(http.MethodGet, readPath+token, "", http.StatusNotFound)
+	newToken := createShare()
+	if newToken == token {
+		t.Fatal("creating a new share reused the revoked token")
+	}
+	request(http.MethodGet, readPath+token, "", http.StatusNotFound)
+	request(http.MethodGet, readPath+newToken, "", http.StatusOK)
+
 	if _, err := pool.Exec(ctx, "UPDATE candidates SET deactivated_at = now() WHERE id = $1::uuid", id); err != nil {
 		t.Fatal(err)
 	}
-	request(http.MethodPost, createPath, sessionToken, http.StatusUnauthorized)
-	request(http.MethodGet, readPath+share.Token, "", http.StatusNotFound)
+	inactive := request(http.MethodPost, sharePath, sessionToken, http.StatusUnauthorized)
+	var response struct {
+		Error struct{ Code string }
+	}
+	if err := json.Unmarshal(inactive.Body.Bytes(), &response); err != nil || response.Error.Code != "authentication_required" {
+		t.Fatalf("unexpected inactive profile response: %s (%v)", inactive.Body, err)
+	}
+	request(http.MethodDelete, sharePath, sessionToken, http.StatusUnauthorized)
+	request(http.MethodGet, readPath+newToken, "", http.StatusNotFound)
 }

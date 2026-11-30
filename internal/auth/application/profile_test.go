@@ -19,6 +19,10 @@ func (r *profileRepository) CreateCandidateProfileShare(context.Context, string)
 	return "", r.err
 }
 
+func (r *profileRepository) StopCandidateProfileSharing(context.Context, string) error {
+	return r.err
+}
+
 func (r *profileRepository) GetSharedCandidateProfile(context.Context, string) (domain.SharedCandidateProfile, error) {
 	return domain.SharedCandidateProfile{}, r.err
 }

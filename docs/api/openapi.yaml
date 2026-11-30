@@ -533,6 +533,25 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+    delete:
+      summary: Stop sharing the authenticated candidate profile
+      operationId: stopCandidateProfileSharing
+      tags:
+        - Auth
+      description: Invalidates the current link and QR code. Creating a share again issues a new token.
+      x-implementation-status: implemented
+      security:
+        - SessionCookie: []
+      responses:
+        '204':
+          description: No share is active for this candidate.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /v1/candidates/shared/{token}:
     get:
       summary: View a shared candidate profile

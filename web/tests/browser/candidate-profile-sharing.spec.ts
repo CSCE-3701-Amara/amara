@@ -10,7 +10,7 @@ const profile = {
   githubProfile: "https://github.com/mona",
 };
 
-test("candidate retries sharing, copies the link, and displays its QR code", async ({
+test("candidate retries sharing, copies the link, displays its QR code, and stops sharing", async ({
   page,
   context,
   baseURL,
@@ -22,6 +22,9 @@ test("candidate retries sharing, copies the link, and displays its QR code", asy
   );
   let attempts = 0;
   await page.route("**/v1/candidates/me/share", (route) => {
+    if (route.request().method() === "DELETE") {
+      return route.fulfill({ status: 204 });
+    }
     expect(route.request().method()).toBe("POST");
     attempts++;
     if (attempts === 1) {
@@ -32,8 +35,10 @@ test("candidate retries sharing, copies the link, and displays its QR code", asy
     }
     if (attempts === 4) {
       return route.fulfill({
-        status: 403,
-        json: { detail: "Only active candidate profiles can be shared." },
+        status: 401,
+        json: {
+          error: { code: "authentication_required", message: "Authentication is required." },
+        },
       });
     }
     return route.fulfill({ json: { token } });
@@ -61,10 +66,14 @@ test("candidate retries sharing, copies the link, and displays its QR code", asy
   await expect(sharing.getByRole("img", { name: "Shared profile QR code" })).toBeVisible();
   await expect(shareLink).toHaveValue(url);
 
+  await sharing.getByRole("button", { name: "Stop sharing" }).click();
+  await expect(sharing.getByRole("status")).toContainText("Sharing stopped.");
+  await expect(shareLink).toHaveCount(0);
+  await expect(sharing.getByRole("img", { name: "Shared profile QR code" })).toHaveCount(0);
+
   await sharing.getByRole("button", { name: "Create link" }).click();
-  await expect(sharing.getByRole("alert")).toContainText(
-    "Only active candidate profiles can be shared.",
-  );
+  await expect(sharing.getByRole("alert")).toContainText("Authentication is required.");
+  await expect(sharing.getByRole("link", { name: "Sign in again" })).toHaveAttribute("href", "/login");
   await expect(shareLink).toHaveCount(0);
 });
 

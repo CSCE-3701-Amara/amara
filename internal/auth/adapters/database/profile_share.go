@@ -25,6 +25,21 @@ func (r *ProfileRepository) CreateCandidateProfileShare(ctx context.Context, id 
 	return token, nil
 }
 
+func (r *ProfileRepository) StopCandidateProfileSharing(ctx context.Context, id string) error {
+	accountID, err := parseUUID(id)
+	if err != nil {
+		return domain.ErrProfileNotFound
+	}
+	count, err := r.queries.StopCandidateProfileSharing(ctx, accountID)
+	if err != nil {
+		return fmt.Errorf("stop candidate profile sharing: %w", err)
+	}
+	if count == 0 {
+		return domain.ErrAccountInactive
+	}
+	return nil
+}
+
 func (r *ProfileRepository) GetSharedCandidateProfile(ctx context.Context, token string) (domain.SharedCandidateProfile, error) {
 	shareToken, err := parseUUID(token)
 	if err != nil {

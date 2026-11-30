@@ -18,6 +18,7 @@ import (
 type profileQueries interface {
 	GetCandidateProfile(context.Context, pgtype.UUID) (sqlc.GetCandidateProfileRow, error)
 	CreateCandidateProfileShare(context.Context, pgtype.UUID) (string, error)
+	StopCandidateProfileSharing(context.Context, pgtype.UUID) (int64, error)
 	GetSharedCandidateProfile(context.Context, pgtype.UUID) (sqlc.GetSharedCandidateProfileRow, error)
 	GetCompanyProfile(context.Context, sqlc.GetCompanyProfileParams) (sqlc.GetCompanyProfileRow, error)
 	GetPublicCompanyProfile(context.Context, pgtype.UUID) (sqlc.GetPublicCompanyProfileRow, error)

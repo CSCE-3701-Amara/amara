@@ -41,6 +41,10 @@ func (f *fakeProfileQueries) CreateCandidateProfileShare(context.Context, pgtype
 	return "", f.candidateGetErr
 }
 
+func (f *fakeProfileQueries) StopCandidateProfileSharing(context.Context, pgtype.UUID) (int64, error) {
+	return 0, f.candidateGetErr
+}
+
 func (f *fakeProfileQueries) GetSharedCandidateProfile(context.Context, pgtype.UUID) (sqlc.GetSharedCandidateProfileRow, error) {
 	return sqlc.GetSharedCandidateProfileRow{}, f.candidateGetErr
 }

@@ -8,33 +8,42 @@ import { ApiFeedback, workspaceStyles as s } from "@/shared/ui/workspace";
 import styles from "./profile-sharing.module.css";
 
 type ShareMode = "link" | "qr";
+type ShareAction = ShareMode | "stop";
+const sharePath = "/v1/candidates/me/share";
 
 export function ProfileSharing() {
   const linkInput = useRef<HTMLInputElement>(null);
   const [share, setShare] = useState<{ mode: ShareMode; url: string }>();
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<{ mode: ShareMode; error: Error }>();
+  const [pending, setPending] = useState<ShareAction>();
+  const [failure, setFailure] = useState<{ action: ShareAction; error: Error }>();
   const [copyStatus, setCopyStatus] = useState("");
+  const [stopped, setStopped] = useState(false);
 
-  async function createShare(mode: ShareMode) {
-    setBusy(true);
+  async function changeShare(action: ShareAction) {
+    setPending(action);
     setShare(undefined);
     setFailure(undefined);
     setCopyStatus("");
+    setStopped(false);
     try {
-      const { token } = await apiRequest<{ token: string }>(
-        "/v1/candidates/me/share",
-        { method: "POST" },
-      );
+      if (action === "stop") {
+        await apiRequest<void>(sharePath, { method: "DELETE" });
+        setStopped(true);
+        return;
+      }
+
+      const { token } = await apiRequest<{ token: string }>(sharePath, {
+        method: "POST",
+      });
       const url = new URL(
         `/shared/candidates/${resourceId(token)}`,
         window.location.origin,
       ).href;
-      setShare({ mode, url });
+      setShare({ mode: action, url });
     } catch (cause) {
-      setFailure({ mode, error: toError(cause) });
+      setFailure({ action, error: toError(cause) });
     } finally {
-      setBusy(false);
+      setPending(undefined);
     }
   }
 
@@ -52,32 +61,44 @@ export function ProfileSharing() {
   return (
     <details className={styles.sharing}>
       <summary>Share profile</summary>
-      <div className={styles.options} aria-busy={busy}>
+      <div className={styles.options} aria-busy={!!pending}>
         <p>
           Anyone with the link can see your name, biography, years of experience,
-          and professional links while your profile is active.
+          and professional links while your profile is active. Stopping sharing
+          invalidates your current link and QR code.
         </p>
         <div className={s.actions}>
           <button
             type="button"
-            disabled={busy}
-            onClick={() => void createShare("link")}
+            disabled={!!pending}
+            onClick={() => void changeShare("link")}
           >
             Create link
           </button>
           <button
             type="button"
-            disabled={busy}
-            onClick={() => void createShare("qr")}
+            disabled={!!pending}
+            onClick={() => void changeShare("qr")}
           >
             Create QR code
           </button>
+          <button
+            type="button"
+            disabled={!!pending}
+            onClick={() => void changeShare("stop")}
+          >
+            Stop sharing
+          </button>
         </div>
-        {busy && <p role="status">Creating your profile share…</p>}
+        {pending && (
+          <p role="status">
+            {pending === "stop" ? "Stopping sharing…" : "Creating your profile share…"}
+          </p>
+        )}
         {failure && (
           <ApiFeedback
             error={failure.error}
-            retry={() => void createShare(failure.mode)}
+            retry={() => void changeShare(failure.action)}
           />
         )}
         {share && (
@@ -102,6 +123,9 @@ export function ProfileSharing() {
             </div>
             {copyStatus && <p role="status">{copyStatus}</p>}
           </div>
+        )}
+        {stopped && (
+          <p role="status">Sharing stopped. The previous link and QR code no longer work.</p>
         )}
       </div>
     </details>

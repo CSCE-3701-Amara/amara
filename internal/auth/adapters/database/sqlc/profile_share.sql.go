@@ -61,3 +61,21 @@ func (q *Queries) GetSharedCandidateProfile(ctx context.Context, token pgtype.UU
 	)
 	return i, err
 }
+
+const stopCandidateProfileSharing = `-- name: StopCandidateProfileSharing :execrows
+UPDATE candidates
+SET profile_share_token = NULL
+WHERE id = $1::uuid
+  AND account_status = 'active'
+  AND COALESCE(banned, FALSE) = FALSE
+  AND deleted_at IS NULL
+  AND deactivated_at IS NULL
+`
+
+func (q *Queries) StopCandidateProfileSharing(ctx context.Context, id pgtype.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, stopCandidateProfileSharing, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
