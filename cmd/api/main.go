@@ -187,6 +187,7 @@ func run() error {
 		candidateAuth,
 	)
 	pipelineHandler := invwhttp.NewPipelineHandler(invwdatabase.NewPipelineRepository(dbSvc.Pool()), authRepo)
+	offerHandler := invwhttp.NewOfferHandler(invwdatabase.NewOfferRepository(dbSvc.Pool()), authRepo)
 	moduleHandler := invwhttp.NewModuleHandler(invwdatabase.NewModuleRepository(dbSvc.Pool()), authRepo)
 	assessmentHandler := invwhttp.NewAssessmentHandler(invwdatabase.NewAssessmentRepository(dbSvc.Pool()), authRepo)
 	if baseURL := strings.TrimSpace(os.Getenv("JUDGE0_URL")); baseURL != "" {
@@ -235,6 +236,7 @@ func run() error {
 		trackingHandler.RegisterRoutes,
 		credentialHandler.RegisterRoutes,
 		pipelineHandler.RegisterRoutes,
+		offerHandler.RegisterRoutes,
 		pipelineProgressHandler.RegisterRoutes,
 	)
 	if err != nil {

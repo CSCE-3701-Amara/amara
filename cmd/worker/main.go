@@ -66,6 +66,7 @@ func run() error {
 		defer grading.Wait()
 	}
 
+	offers := invwdatabase.NewOfferRepository(dbSvc.Pool())
 	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()
 	for {
@@ -74,6 +75,9 @@ func run() error {
 		}
 		if err := invwdatabase.ReconcileAdvancement(ctx, dbSvc.Pool()); err != nil && ctx.Err() == nil {
 			logger.Error("stage advancement sweep failed", "error", err)
+		}
+		if err := offers.ExpireDue(ctx); err != nil && ctx.Err() == nil {
+			logger.Error("offer expiry sweep failed", "error", err)
 		}
 		select {
 		case <-ctx.Done():
