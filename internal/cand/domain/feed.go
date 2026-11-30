@@ -8,6 +8,7 @@ import "time"
 type FeedPosting struct {
 	ID                  string
 	CompanyID           string
+	CompanyName         string
 	Title               string
 	Description         *string
 	Language            *string

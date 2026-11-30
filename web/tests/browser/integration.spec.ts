@@ -115,6 +115,7 @@ test("feed filters use handler query names and cursor pagination preserves filte
   await page
     .getByRole("searchbox", { name: "Search job titles" })
     .fill("C++ & React");
+  await page.getByLabel("Company", { exact: true }).fill("Cairo Labs");
   await page.getByLabel("Employment type").selectOption("remote full-time");
   await page.getByRole("button", { name: "Search jobs", exact: true }).click();
   await expect.poll(() => queries.at(-1)?.get("title")).toBe("C++ & React");
@@ -125,7 +126,11 @@ test("feed filters use handler query names and cursor pagination preserves filte
     .getByRole("button", { name: "Load more opportunities", exact: true })
     .click();
   await expect.poll(() => queries.at(-1)?.get("cursor")).toBe(cursor);
+  expect(queries.at(-1)?.get("company")).toBe("Cairo Labs");
   expect(queries.at(-1)?.get("employment_type")).toBe("remote full-time");
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await expect.poll(() => queries.at(-1)?.toString()).toBe("limit=20");
+  await expect(page.getByLabel("Company", { exact: true })).toHaveValue("");
 });
 
 test("apply displays backend rejection and only reports submission after success", async ({

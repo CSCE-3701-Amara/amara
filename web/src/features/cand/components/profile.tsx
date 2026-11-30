@@ -2,6 +2,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
+import { CandidateCredentials } from "./credentials";
 import { useApiResource } from "@/shared/lib/use-api-resource";
 import { useProfileUpdate } from "@/shared/lib/use-profile-update";
 import { ApiFeedback, BusyState } from "@/shared/ui/workspace";
@@ -13,7 +14,7 @@ import {
 } from "@/shared/ui/product-ui";
 import { workspaceStyles as s } from "@/shared/ui/workspace";
 import styles from "./candidate.module.css";
-interface CandidateProfile {
+export interface CandidateProfile {
   id?: string;
   name?: string;
   email?: string;
@@ -321,19 +322,10 @@ function CandidateProfileForm({
           <section className={`${styles.panel} ${styles.earned}`}>
             <h2>Earned amarat</h2>
             <p>Your verified awards and credentials</p>
-            {current.loading ? (
-              <p>Loading awards…</p>
-            ) : current.error ? (
-              <p>Your awards couldn’t be loaded.</p>
-            ) : current.data?.amarat?.length ? (
-              <ul>
-                {current.data.amarat.map((title) => (
-                  <li key={title}>{title}</li>
-                ))}
-              </ul>
-            ) : (
-              <p>No awards yet.</p>
-            )}
+            <Link href="/candidate/profile/resume" className={s.button}>
+              View dynamic resume
+            </Link>
+            <CandidateCredentials />
           </section>
         </>
       )}

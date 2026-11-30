@@ -13,7 +13,7 @@ import {
 import { ProductHeading, StatusBadge } from "@/shared/ui/product-ui";
 import type { ApplicationSubmission } from "@/features/job/types/job.types";
 import type { FeedJob, FeedPage } from "../types/cand.types";
-import { employmentLabel, salaryLabel } from "./job-feed";
+import { employmentLabel, salaryLabel } from "./job-card";
 import styles from "./candidate.module.css";
 /** Resolve candidate details through the authenticated feed, never the company-only posting read. */
 export function PostingDetail({ id }: { id: string }) {

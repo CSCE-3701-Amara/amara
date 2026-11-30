@@ -77,4 +77,4 @@ export interface PipelineStage {
 export type ModuleSummary = Pick<
   AssessmentModule,
   "id" | "name" | "description" | "type" | "published"
->;
+> & { amaratTitles?: string[] };

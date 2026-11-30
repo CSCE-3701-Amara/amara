@@ -82,16 +82,21 @@ func (r *ModuleRepository) Delete(ctx context.Context, company, id string) error
 }
 
 type ModuleSummary struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Type        string `json:"type"`
-	Published   bool   `json:"published"`
+	ID           string   `json:"id"`
+	Name         string   `json:"name"`
+	Description  string   `json:"description"`
+	Type         string   `json:"type"`
+	Published    bool     `json:"published"`
+	AmaratTitles []string `json:"amaratTitles,omitempty"`
 }
 
 func (r *ModuleRepository) List(ctx context.Context, company string, library bool) ([]ModuleSummary, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT id::text, name, COALESCE(description, ''), type, published FROM modules
+		SELECT id::text, name, COALESCE(description, ''), type, published,
+			ARRAY(SELECT award->>'name' FROM jsonb_array_elements(
+				COALESCE(NULLIF(authoring_definition->'amarat','null'::jsonb),'[]'::jsonb)) award
+				WHERE award->>'name' <> '')
+		FROM modules
 		WHERE authoring_definition IS NOT NULL AND
 			(($2 AND published) OR (NOT $2 AND company_id = $1::text::uuid))
 		ORDER BY name, id`, company, library)
@@ -102,7 +107,7 @@ func (r *ModuleRepository) List(ctx context.Context, company string, library boo
 	items := make([]ModuleSummary, 0)
 	for rows.Next() {
 		var item ModuleSummary
-		if err := rows.Scan(&item.ID, &item.Name, &item.Description, &item.Type, &item.Published); err != nil {
+		if err := rows.Scan(&item.ID, &item.Name, &item.Description, &item.Type, &item.Published, &item.AmaratTitles); err != nil {
 			return nil, err
 		}
 		items = append(items, item)
