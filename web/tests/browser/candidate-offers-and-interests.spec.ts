@@ -1,5 +1,33 @@
 import { expect, test } from "@playwright/test";
-import { ids, posting, productFixtures } from "./support/product-fixtures";
+import { ids, offer, posting, productFixtures } from "./support/product-fixtures";
+
+test("candidate confirms offer acceptance and sees the accepted status", async ({ page }) => {
+  await productFixtures(page);
+  const offerPath = `/v1/offers/${offer.id}`;
+  const offerView = `/candidate/offers/${offer.id}`;
+  let current = { ...offer, responseDeadline: "2099-01-01T00:00:00Z" };
+  const submitted: unknown[] = [];
+  await page.route(`**${offerPath}`, (route) => route.fulfill({ json: current }));
+  await page.route(`**${offerPath}/response`, async (route) => {
+    submitted.push({ method: route.request().method(), body: route.request().postDataJSON() });
+    current = { ...current, status: "accepted" };
+    await route.fulfill({ json: { ...current, response: "accepted" } });
+  });
+
+  await page.goto(offerView);
+  await expect(page.getByText("pending", { exact: true })).toBeVisible();
+  const acceptButton = page.getByRole("button", { name: "Accept offer", exact: true });
+  await acceptButton.click();
+  const confirmation = page.getByRole("dialog", { name: "Accept this offer?" });
+  await expect(confirmation).toBeVisible();
+  expect(submitted).toEqual([]);
+  await confirmation.getByRole("button", { name: "Accept offer", exact: true }).click();
+  await expect(confirmation).toHaveCount(0);
+  await expect(page.getByText("accepted", { exact: true })).toBeVisible();
+  expect(submitted).toEqual([{ method: "POST", body: { response: "accepted" } }]);
+  await expect(acceptButton).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Decline offer", exact: true })).toBeDisabled();
+});
 
 test("candidate saves a posting, opens its details, and follows its company", async ({ page }) => {
   await productFixtures(page);

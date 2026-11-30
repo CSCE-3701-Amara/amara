@@ -1,0 +1,218 @@
+package http
+
+import (
+	"errors"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	authhttp "github.com/CSCE-3701-Amara/amara/internal/auth/adapters/http"
+	authdomain "github.com/CSCE-3701-Amara/amara/internal/auth/domain"
+	authports "github.com/CSCE-3701-Amara/amara/internal/auth/ports"
+	"github.com/CSCE-3701-Amara/amara/internal/invw/adapters/database"
+	"github.com/CSCE-3701-Amara/amara/internal/invw/domain"
+)
+
+type OfferHandler struct {
+	repo     *database.OfferRepository
+	sessions authports.SessionValidator
+}
+
+func NewOfferHandler(repo *database.OfferRepository, sessions authports.SessionValidator) *OfferHandler {
+	return &OfferHandler{repo: repo, sessions: sessions}
+}
+
+func (h *OfferHandler) RegisterRoutes(v1 *gin.RouterGroup) {
+	actor := authhttp.AuthenticatedAuth(h.sessions)
+	candidate := authhttp.CandidateAuthWithErrorWriter(h.sessions, writeError)
+	company := authhttp.CompanyAuth(h.sessions, writeError)
+	v1.GET("/offers", actor, h.list)
+	v1.GET("/offers/:offerId", actor, h.get)
+	v1.POST("/offers/:offerId/response", candidate, h.respond)
+	v1.GET("/applications/:application_id/offers", actor, h.list)
+	v1.POST("/applications/:application_id/offers", company, h.create)
+	v1.GET("/jobs/:id/finalists", company, h.listFinalists)
+}
+
+func offerViewer(c *gin.Context) (domain.OfferViewer, bool) {
+	identity, _ := authhttp.Identity(c)
+	switch identity.AccountType {
+	case authdomain.AccountTypeCandidate:
+		if identity.AccountID != "" {
+			return domain.OfferViewer{CandidateID: identity.AccountID}, true
+		}
+	case authdomain.AccountTypeCompany:
+		if identity.CompanyID != "" {
+			return domain.OfferViewer{CompanyID: identity.CompanyID}, true
+		}
+	}
+	writeError(c, http.StatusForbidden, "forbidden", "This account cannot access offers.")
+	return domain.OfferViewer{}, false
+}
+
+func (h *OfferHandler) list(c *gin.Context) {
+	viewer, ok := offerViewer(c)
+	if !ok {
+		return
+	}
+	query := domain.OfferQuery{ApplicationID: c.Param("application_id"), Status: c.Query("status")}
+	if query.ApplicationID == "" {
+		query.ApplicationID = c.Query("applicationId")
+	}
+	if query.ApplicationID != "" {
+		ids := []string{query.ApplicationID}
+		if !normalizeIDs(ids) {
+			writeError(c, http.StatusBadRequest, "invalid_application_id", "Application ID must be a UUID.")
+			return
+		}
+		query.ApplicationID = ids[0]
+	}
+	query.Limit, query.Offset, ok = offerPageBounds(c)
+	if !ok {
+		return
+	}
+	switch query.Status {
+	case "", "pending", "accepted", "declined", "expired", "withdrawn":
+	default:
+		writeError(c, http.StatusBadRequest, "invalid_offer_status", "Unknown offer status.")
+		return
+	}
+	items, total, err := h.repo.List(c.Request.Context(), viewer, query)
+	writeOfferResult(c, http.StatusOK, gin.H{
+		"data": items, "pagination": gin.H{"limit": query.Limit, "offset": query.Offset, "total": total},
+	}, err)
+}
+
+func (h *OfferHandler) listFinalists(c *gin.Context) {
+	viewer, ok := offerViewer(c)
+	if !ok {
+		return
+	}
+	postingID, ok := offerResourceID(c, "id")
+	if !ok {
+		return
+	}
+	limit, offset, ok := offerPageBounds(c)
+	if !ok {
+		return
+	}
+	page, err := h.repo.ListFinalists(c.Request.Context(), viewer.CompanyID, postingID, limit, offset)
+	if errors.Is(err, domain.ErrOfferNotFound) {
+		writeError(c, http.StatusNotFound, "posting_not_found", "The job posting was not found.")
+		return
+	}
+	writeOfferResult(c, http.StatusOK, page, err)
+}
+
+func offerPageBounds(c *gin.Context) (int, int, bool) {
+	limit, err := strconv.Atoi(c.DefaultQuery("limit", "20"))
+	if err != nil || limit < 1 || limit > 100 {
+		writeError(c, http.StatusBadRequest, "invalid_limit", "Limit must be between 1 and 100.")
+		return 0, 0, false
+	}
+	offset, err := strconv.Atoi(c.DefaultQuery("offset", "0"))
+	if err != nil || offset < 0 {
+		writeError(c, http.StatusBadRequest, "invalid_offset", "Offset must be a nonnegative integer.")
+		return 0, 0, false
+	}
+	return limit, offset, true
+}
+
+func (h *OfferHandler) get(c *gin.Context) {
+	viewer, ok := offerViewer(c)
+	if !ok {
+		return
+	}
+	id, ok := offerResourceID(c, "offerId")
+	if !ok {
+		return
+	}
+	offer, err := h.repo.Get(c.Request.Context(), viewer, id)
+	writeOfferResult(c, http.StatusOK, offer, err)
+}
+
+func (h *OfferHandler) respond(c *gin.Context) {
+	id, ok := offerResourceID(c, "offerId")
+	if !ok {
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10)
+	var request struct {
+		Response string `json:"response"`
+	}
+	if err := c.ShouldBindJSON(&request); err != nil {
+		writeError(c, http.StatusBadRequest, "invalid_offer_response", "An offer response is required.")
+		return
+	}
+	if request.Response != "accepted" && request.Response != "declined" {
+		writeError(c, http.StatusUnprocessableEntity, "invalid_offer_response", "Response must be accepted or declined.")
+		return
+	}
+	identity, _ := authhttp.Identity(c)
+	offer, err := h.repo.Respond(c.Request.Context(), identity.AccountID, id, request.Response)
+	writeOfferResult(c, http.StatusOK, offer, err)
+}
+
+func (h *OfferHandler) create(c *gin.Context) {
+	viewer, ok := offerViewer(c)
+	if !ok {
+		return
+	}
+	id, ok := offerResourceID(c, "application_id")
+	if !ok {
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10)
+	var request domain.OfferCreate
+	if err := c.ShouldBindJSON(&request); err != nil {
+		writeError(c, http.StatusBadRequest, "invalid_offer", "An offer request is required.")
+		return
+	}
+	request.CompensationSummary = strings.TrimSpace(request.CompensationSummary)
+	date, dateErr := time.Parse(time.DateOnly, request.ProposedStartDate)
+	if request.CompensationSummary == "" || dateErr != nil || date.Year() < 1 || request.ResponseDeadline.IsZero() {
+		writeError(c, http.StatusUnprocessableEntity, "invalid_offer", "A compensation summary, proposed start date, and response deadline are required.")
+		return
+	}
+	offer, err := h.repo.Create(c.Request.Context(), viewer.CompanyID, id, request)
+	if err == nil {
+		c.Header("Location", "/v1/offers/"+offer.ID)
+	}
+	writeOfferResult(c, http.StatusCreated, offer, err)
+}
+
+func offerResourceID(c *gin.Context, param string) (string, bool) {
+	ids := []string{c.Param(param)}
+	if !normalizeIDs(ids) {
+		writeError(c, http.StatusBadRequest, "invalid_resource_id", "The resource ID must be a UUID.")
+		return "", false
+	}
+	return ids[0], true
+}
+
+func writeOfferResult(c *gin.Context, status int, result any, err error) {
+	c.Header("Cache-Control", "no-store")
+	switch {
+	case err == nil:
+		c.JSON(status, result)
+	case errors.Is(err, domain.ErrOfferNotFound):
+		writeError(c, http.StatusNotFound, "offer_not_found", err.Error())
+	case errors.Is(err, domain.ErrOfferExpired):
+		writeError(c, http.StatusConflict, "offer_expired", err.Error())
+	case errors.Is(err, domain.ErrOfferConflict):
+		writeError(c, http.StatusConflict, "offer_conflict", err.Error())
+	case errors.Is(err, domain.ErrOfferCapacityExceeded):
+		writeError(c, http.StatusConflict, "offer_capacity_exceeded", err.Error())
+	case errors.Is(err, domain.ErrOfferCapacityUnavailable):
+		writeError(c, http.StatusServiceUnavailable, "offer_capacity_unavailable", err.Error())
+	case errors.Is(err, domain.ErrOfferDeadlineInvalid):
+		writeError(c, http.StatusUnprocessableEntity, "invalid_offer_deadline", err.Error())
+	default:
+		slog.ErrorContext(c.Request.Context(), "offer request failed", "error", err)
+		writeError(c, http.StatusInternalServerError, "offer_unavailable", "The offer request could not be completed.")
+	}
+}
