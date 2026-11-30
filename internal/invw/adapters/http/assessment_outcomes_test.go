@@ -596,7 +596,7 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 		case <-time.After(10 * time.Millisecond):
 		}
 	}
-	score := 80
+	score = 80
 	lateEvidence := []database.QuestionEvidence{{Score: &score}}
 	if err := pool.QueryRow(ctx, `SELECT md5($1::text||':1:1')::uuid::text`, finalAttempt).
 		Scan(&lateEvidence[0].QuestionID); err != nil {
