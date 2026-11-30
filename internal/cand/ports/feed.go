@@ -11,6 +11,7 @@ import (
 // candidate-facing feed query.
 type JobFeedQuery struct {
 	Title            string
+	Company          string
 	Language         string
 	Currency         string
 	SeniorityLevel   string
@@ -23,8 +24,6 @@ type JobFeedQuery struct {
 	AfterPostingID   string
 }
 
-// JobFeedResult includes at most Limit postings and indicates whether one more
-// row existed when the repository queried the database.
 type JobFeedResult struct {
 	Postings []domain.FeedPosting
 	HasMore  bool

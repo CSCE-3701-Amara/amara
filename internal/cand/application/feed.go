@@ -14,6 +14,7 @@ import (
 // FeedFilter contains optional filters accepted by the candidate job feed.
 type FeedFilter struct {
 	Title          string
+	Company        string
 	Language       string
 	Currency       string
 	SeniorityLevel string
@@ -29,6 +30,7 @@ type FeedFilter struct {
 type FeedJob struct {
 	ID                  string     `json:"id"`
 	CompanyID           string     `json:"company_id"`
+	CompanyName         string     `json:"company_name"`
 	Title               string     `json:"title"`
 	Description         *string    `json:"description"`
 	Language            *string    `json:"language"`
@@ -85,7 +87,8 @@ func (s *JobFeed) List(ctx context.Context, filter FeedFilter) (FeedPage, error)
 	}
 
 	query := ports.JobFeedQuery{
-		Title: strings.TrimSpace(filter.Title), Language: strings.TrimSpace(filter.Language),
+		Title: strings.TrimSpace(filter.Title), Company: strings.TrimSpace(filter.Company),
+		Language: strings.TrimSpace(filter.Language),
 		Currency: strings.TrimSpace(filter.Currency), SeniorityLevel: strings.TrimSpace(filter.SeniorityLevel),
 		EmploymentType: strings.TrimSpace(filter.EmploymentType), Location: strings.TrimSpace(filter.Location),
 		SalaryMin: filter.SalaryMin, SalaryMax: filter.SalaryMax, Limit: limit,
@@ -130,7 +133,7 @@ func mapFeedPosting(posting domain.FeedPosting) FeedJob {
 		posting.SalaryMin, posting.SalaryMax = nil, nil
 	}
 	return FeedJob{
-		ID: posting.ID, CompanyID: posting.CompanyID, Title: posting.Title,
+		ID: posting.ID, CompanyID: posting.CompanyID, CompanyName: posting.CompanyName, Title: posting.Title,
 		Description: posting.Description, Language: posting.Language, Currency: posting.Currency,
 		SeniorityLevel: posting.SeniorityLevel, EmploymentType: posting.EmploymentType,
 		Location: posting.Location, SalaryMin: posting.SalaryMin, SalaryMax: posting.SalaryMax,
@@ -139,7 +142,8 @@ func mapFeedPosting(posting domain.FeedPosting) FeedJob {
 		MaxApplications: posting.MaxApplications, Status: posting.Status,
 		LastAutosavedAt: posting.LastAutosavedAt, PublishedAt: posting.PublishedAt,
 		ArchivedAt: posting.ArchivedAt, CreatedAt: posting.CreatedAt, UpdatedAt: posting.UpdatedAt,
-		DeletedAt: posting.DeletedAt, ApplicationURL: "/v1/jobs/" + posting.ID + "/apply",
+		DeletedAt: posting.DeletedAt,
+		ApplicationURL: "/v1/jobs/" + posting.ID + "/apply",
 	}
 }
 
