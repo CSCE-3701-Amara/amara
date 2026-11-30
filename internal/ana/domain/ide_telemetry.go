@@ -6,7 +6,7 @@ import (
 )
 
 const (
-	TelemetryNoticeVersion = 1
+	TelemetryNoticeVersion = 2
 	MaxTelemetryBatch      = 32
 )
 

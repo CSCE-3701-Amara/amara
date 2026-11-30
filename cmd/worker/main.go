@@ -102,6 +102,9 @@ func run() error {
 				nextTelemetryPurge = now.Add(time.Hour)
 			}
 		}
+		if err := telemetry.EvaluatePendingIntegrity(ctx, 32); err != nil && ctx.Err() == nil {
+			logger.Error("assessment integrity sweep failed", "error", err)
+		}
 		if err := invwdatabase.SpawnAssessmentInstances(ctx, dbSvc.Pool()); err != nil && ctx.Err() == nil {
 			logger.Error("assessment instance sweep failed", "error", err)
 		}

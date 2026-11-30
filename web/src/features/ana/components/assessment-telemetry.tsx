@@ -14,14 +14,20 @@ const intervalMs = 400;
 const batchSize = 32;
 const queueSize = 1024;
 
+function isCodingEditor(target: EventTarget): boolean {
+  return target instanceof HTMLTextAreaElement && target.hasAttribute("data-ide-telemetry");
+}
+
 export function AssessmentTelemetry({
   attemptId,
   children,
 }: {
-  attemptId: string;
+  attemptId?: string;
   children: ReactNode;
 }) {
-  const path = `/v1/assessment-attempts/${resourceId(attemptId)}/ide-telemetry`;
+  const path = attemptId
+    ? `/v1/assessment-attempts/${resourceId(attemptId)}/ide-telemetry`
+    : null;
   const [consent, setConsent] = useState<Consent>();
   const [paused, setPaused] = useState(false);
   const [changing, setChanging] = useState(false);
@@ -30,6 +36,7 @@ export function AssessmentTelemetry({
   const enabled = consent?.enabled === true && !paused;
 
   useEffect(() => {
+    if (!path) return;
     const controller = new AbortController();
     apiRequest<Consent>(`${path}/consent`, { signal: controller.signal })
       .then(setConsent)
@@ -44,7 +51,7 @@ export function AssessmentTelemetry({
   }, [path]);
 
   async function changeConsent(enabled: boolean) {
-    if (!consent || changing) return;
+    if (!path || !consent || changing) return;
     setChanging(true);
     setError("");
     if (!enabled) {
@@ -78,7 +85,7 @@ export function AssessmentTelemetry({
   );
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!path || !enabled) return;
 
     const hasFocus = () =>
       document.visibilityState === "visible" && document.hasFocus();
@@ -98,10 +105,10 @@ export function AssessmentTelemetry({
       window.removeEventListener("blur", update);
       document.removeEventListener("visibilitychange", update);
     };
-  }, [enabled, record]);
+  }, [enabled, path, record]);
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!path || !enabled) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     let delay = intervalMs;
@@ -145,15 +152,19 @@ export function AssessmentTelemetry({
     };
   }, [enabled, path]);
 
+  if (!path) return <div>{children}</div>;
+
   return (
-    <>
+    <div>
       <fieldset>
         <legend>Optional assessment telemetry</legend>
         <p>
           With your permission, Amara records interaction timestamps, paste sizes,
           and when this assessment loses or regains focus. This never includes
           the keys you pressed, pasted text, or other sites you visit. Interaction
-          records expire after seven days. You can continue without sharing.
+          records expire after seven days. The hiring team may review patterns
+          of large pastes and focus changes. You can continue without sharing,
+          and the telemetry score never changes your hiring status automatically.
         </p>
         {consent && (
           <button
@@ -169,14 +180,15 @@ export function AssessmentTelemetry({
       <div
         onKeyDownCapture={(event) => {
           if (
-            event.target instanceof HTMLTextAreaElement &&
+            isCodingEditor(event.target) &&
             event.nativeEvent.isTrusted &&
             !event.nativeEvent.isComposing &&
             !event.repeat &&
             !event.altKey &&
             !event.ctrlKey &&
             !event.metaKey &&
-            (event.key.length === 1 || ["Backspace", "Delete", "Enter"].includes(event.key))
+            (event.key.length === 1 ||
+              ["Backspace", "Delete", "Enter"].includes(event.key))
           ) {
             record({ kind: "keystroke" });
           }
@@ -184,18 +196,24 @@ export function AssessmentTelemetry({
         onPasteCapture={(event) => {
           if (
             !enabled ||
-            !(event.target instanceof HTMLTextAreaElement) ||
+            !isCodingEditor(event.target) ||
             !event.nativeEvent.isTrusted
-          ) return;
+          ) {
+            return;
+          }
 
-          const pasteSize = Math.min(event.clipboardData.getData("text/plain").length, 65536);
+          const pasteSize = Math.min(
+            event.clipboardData.getData("text/plain").length,
+            65536,
+          );
           if (pasteSize > 0) record({ kind: "paste", pasteSize });
         }}
         onInput={(event) => {
           // One event per composition or direct edit, without reading editor contents.
           const input = event.nativeEvent as InputEvent;
           if (
-            event.target instanceof HTMLTextAreaElement &&
+            isCodingEditor(event.target) &&
+            input.isTrusted &&
             input.inputType === "insertCompositionText"
           ) {
             record({ kind: "keystroke" });
@@ -204,6 +222,6 @@ export function AssessmentTelemetry({
       >
         {children}
       </div>
-    </>
+    </div>
   );
 }

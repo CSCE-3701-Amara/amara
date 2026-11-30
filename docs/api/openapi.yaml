@@ -4896,6 +4896,57 @@ paths:
         '409':
           $ref: '#/components/responses/Conflict'
 
+  /v1/assessment-integrity-reviews:
+    get:
+      summary: List integrity reviews for the authenticated company
+      operationId: listAssessmentIntegrityReviews
+      description: Returns up to 100 submitted attempts with scores above 70, pending reviews first.
+      tags: [Assessments]
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Company-scoped reviews with minimized evidence.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [attemptId, score, evidence, reviewedAt]
+                  properties:
+                    attemptId: { type: string, format: uuid }
+                    score: { type: integer, minimum: 71, maximum: 100 }
+                    reviewedAt: { type: string, format: date-time, nullable: true }
+                    evidence:
+                      type: array
+                      items:
+                        type: object
+                        required: [kind, occurredAt]
+                        properties:
+                          kind: { type: string, enum: [paste, focus_loss] }
+                          occurredAt: { type: string, format: date-time }
+                          pasteSize: { type: integer, minimum: 250, maximum: 65536 }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/assessment-integrity-reviews/{attemptId}/review:
+    parameters:
+      - $ref: '#/components/parameters/AttemptId'
+    post:
+      summary: Mark an assessment integrity review as complete
+      operationId: markAssessmentIntegrityReviewed
+      tags: [Assessments]
+      security:
+        - SessionCookie: []
+      responses:
+        '204':
+          description: Review recorded without changing hiring status.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   /v1/assessment-attempts/{attemptId}/submissions:
     parameters:
       - $ref: '#/components/parameters/AttemptId'

@@ -546,7 +546,14 @@ export function CandidateAssessment({
               active={attemptData?.status === "in_progress"}
             />
           </aside>
-          <div>
+          <AssessmentTelemetry
+            key={attemptData?.id}
+            attemptId={
+              canEdit && questions.some((question) => question.responseFormat === "code")
+                ? attemptData?.id
+                : undefined
+            }
+          >
             {questions.length === 0 ? (
               <section className={styles.panel}>
                 <h2>Questions aren’t available yet</h2>
@@ -652,7 +659,7 @@ export function CandidateAssessment({
               Save progress to store your edited answers. Submission saves
               current edits before locking the attempt.
             </p>
-          </div>
+          </AssessmentTelemetry>
         </div>
       )}
       <div className={s.actions}>
