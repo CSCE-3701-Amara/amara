@@ -158,6 +158,16 @@ export function AssessmentTelemetry({
             record({ kind: "keystroke" });
           }
         }}
+        onPasteCapture={(event) => {
+          if (
+            !enabled ||
+            !(event.target instanceof HTMLTextAreaElement) ||
+            !event.nativeEvent.isTrusted
+          ) return;
+
+          const pasteSize = Math.min(event.clipboardData.getData("text/plain").length, 65536);
+          if (pasteSize > 0) record({ kind: "paste", pasteSize });
+        }}
         onInput={(event) => {
           // One event per composition or direct edit, without reading editor contents.
           const input = event.nativeEvent as InputEvent;
