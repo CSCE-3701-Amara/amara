@@ -433,6 +433,10 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 	stageState(3, "passed")
 	stageState(5, "locked")
 	manualPath := "/stage-executions/" + stageState(2, "held") + "/decisions"
+	// An attempt keeps its award even if the stage configuration changes.
+	exec(`UPDATE test_configurations
+		SET configuration = configuration #- '{definition,amarat}'
+		WHERE stage_id = '00000000-0000-0000-0000-000000000012'`)
 	reject := `{"decision":"reject","decisionType":"manual","reason":"reviewed","expectedStatus":"held"}`
 	type response struct {
 		code int
@@ -460,7 +464,9 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 	request(http.MethodPost, manualPath, "company", reject, http.StatusConflict)
 	var awards int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM candidate_amarat
-		WHERE amara_title='Communication' AND score IS NULL`).Scan(&awards); err != nil || awards != 1 {
+		WHERE amara_title='Communication' AND score IS NULL
+		AND cand_id='00000000-0000-0000-0000-000000000001'
+		AND module_id='00000000-0000-0000-0000-000000000020'`).Scan(&awards); err != nil || awards != 1 {
 		t.Fatalf("scoreless award count = %d: %v", awards, err)
 	}
 	request(http.MethodPost, manualPath, "company",

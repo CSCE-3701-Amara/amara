@@ -174,6 +174,10 @@ func (d Definition) ValidatePublication(problems []LibraryProblem) error {
 			return errors.New("minimum tests passed exceeds the module test count")
 		}
 	}
+	if d.Type == Behavioral {
+		// These awards are earned by passing manual review of the assessment.
+		return nil
+	}
 	return mappings.validateUsed(d.Amarat)
 }
 

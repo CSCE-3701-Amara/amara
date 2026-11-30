@@ -13,7 +13,7 @@ import {
 } from "@/shared/ui/product-ui";
 import { workspaceStyles as s } from "@/shared/ui/workspace";
 import styles from "./candidate.module.css";
-interface CandidateProfile {
+export interface CandidateProfile {
   id?: string;
   name?: string;
   email?: string;
@@ -321,6 +321,9 @@ function CandidateProfileForm({
           <section className={`${styles.panel} ${styles.earned}`}>
             <h2>Earned amarat</h2>
             <p>Your verified awards and credentials</p>
+            <Link href="/candidate/profile/resume" className={s.button}>
+              View dynamic resume
+            </Link>
             {current.loading ? (
               <p>Loading awards…</p>
             ) : current.error ? (
