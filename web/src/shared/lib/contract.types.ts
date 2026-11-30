@@ -54,6 +54,7 @@ export type CompanyRegistrationReview = {
   id: string;
   companyName: string;
   registrationNumber: string;
+  requesterName?: string;
   email: string;
   status: "pending_review" | "approved" | "rejected";
   createdAt: string;

@@ -5679,8 +5679,8 @@ paths:
       operationId: listCompanyRegistrationRequests
       tags:
         - Administration
-      description: System administrator only. Never include submitted credential material.
-      x-implementation-status: planned
+      description: System administrator only. Defaults to pending requests with oldest submissions first.
+        Excludes submitted credential material.
       x-erd-entities:
         - AUTH_COMPANY_REGISTRATION_REQUESTS
       security:
@@ -5691,9 +5691,10 @@ paths:
         - name: status
           in: query
           required: false
-          description: Filter by review status.
+          description: Filter by review status. Defaults to pending_review.
           schema:
             type: string
+            default: pending_review
             enum:
               - pending_review
               - approved
@@ -5723,7 +5724,6 @@ paths:
       tags:
         - Administration
       description: System administrator only.
-      x-implementation-status: planned
       x-erd-entities:
         - AUTH_COMPANY_REGISTRATION_REQUESTS
       security:
@@ -5750,13 +5750,14 @@ paths:
     parameters:
       - $ref: '#/components/parameters/RequestId'
     post:
-      summary: Approve or reject a company registration request
+      summary: Review a company registration request
       operationId: reviewCompanyRegistrationRequest
       tags:
         - Administration
-      description: System administrator only. Atomically review a pending request; approval provisions the company
-        through AUTH. Reject conflicting repeat reviews with 409 and never expose credential fields.
-      x-implementation-status: planned
+      description: System administrator only. Records the review and queues email to the requester atomically.
+        Approval creates a company account eligible for sign-in with MFA. Requesting more information
+        leaves the request pending. An identical retry by the same reviewer returns the existing result.
+        Conflicting reviews of a finalized request return 409.
       x-erd-entities:
         - AUTH_COMPANY_REGISTRATION_REQUESTS
         - COMPANIES
@@ -5773,7 +5774,7 @@ paths:
               reason: Registry and representative identity verified.
       responses:
         '200':
-          description: Approve or reject a company registration request.
+          description: Recorded review and queued requester notification.
           content:
             application/json:
               schema:
@@ -10633,9 +10634,12 @@ components:
           enum:
             - approve
             - reject
+            - request_more_info
         reason:
           type: string
           minLength: 1
+          maxLength: 2000
+          description: Reviewer message sent to the requester by email.
       required:
         - decision
         - reason
