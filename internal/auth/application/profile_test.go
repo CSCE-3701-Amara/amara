@@ -15,6 +15,14 @@ type profileRepository struct {
 	err             error
 }
 
+func (r *profileRepository) CreateCandidateProfileShare(context.Context, string) (string, error) {
+	return "", r.err
+}
+
+func (r *profileRepository) GetSharedCandidateProfile(context.Context, string) (domain.SharedCandidateProfile, error) {
+	return domain.SharedCandidateProfile{}, r.err
+}
+
 func (r *profileRepository) GetCandidateProfile(context.Context, string) (domain.CandidateProfile, error) {
 	return domain.CandidateProfile{Name: "Mona"}, r.err
 }

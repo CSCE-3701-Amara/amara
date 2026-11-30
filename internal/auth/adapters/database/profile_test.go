@@ -37,6 +37,14 @@ type fakeProfileQueries struct {
 	interviewerErr    error
 }
 
+func (f *fakeProfileQueries) CreateCandidateProfileShare(context.Context, pgtype.UUID) (string, error) {
+	return "", f.candidateGetErr
+}
+
+func (f *fakeProfileQueries) GetSharedCandidateProfile(context.Context, pgtype.UUID) (sqlc.GetSharedCandidateProfileRow, error) {
+	return sqlc.GetSharedCandidateProfileRow{}, f.candidateGetErr
+}
+
 func (f *fakeProfileQueries) GetCandidateProfile(_ context.Context, _ pgtype.UUID) (sqlc.GetCandidateProfileRow, error) {
 	return f.candidateGet, f.candidateGetErr
 }

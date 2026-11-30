@@ -34,6 +34,8 @@ func NewProfileHandler(service *application.ProfileService, validator ports.Sess
 func (h *ProfileHandler) RegisterRoutes(group *gin.RouterGroup) {
 	group.GET("/companies/me", CompanyAuth(h.validator, writeSessionError), h.getOwnCompany)
 	group.GET("/candidates/me", CandidateAuth(h.validator), h.getOwnCandidate)
+	group.POST("/candidates/me/share", CandidateAuth(h.validator), h.createCandidateShare)
+	group.GET("/candidates/shared/:token", h.getSharedCandidate)
 	group.PATCH("/candidates/me", CandidateAuth(h.validator), h.updateCandidate)
 	group.PATCH("/companies/me", CompanyAuth(h.validator, writeSessionError), h.updateCompany)
 	group.GET("/companies/me/interviewers", CompanyAuth(h.validator, writeSessionError), h.listCompanyInterviewers)

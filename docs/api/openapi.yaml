@@ -503,6 +503,64 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /v1/candidates/me/share:
+    post:
+      summary: Create a candidate profile share
+      operationId: createCandidateProfileShare
+      tags:
+        - Auth
+      description: Returns the active candidate's reusable share token for a link or QR code.
+      x-implementation-status: implemented
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: The share token for the authenticated candidate.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [token]
+                properties:
+                  token:
+                    type: string
+                    format: uuid
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/candidates/shared/{token}:
+    get:
+      summary: View a shared candidate profile
+      operationId: getSharedCandidateProfile
+      tags:
+        - Auth
+      description: Returns the shared professional details while the candidate profile is active.
+      x-implementation-status: implemented
+      security: []
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The candidate details available via the shared link.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SharedCandidateProfile'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /v1/candidates/me/applications:
     get:
       summary: List candidate application history
@@ -8067,6 +8125,28 @@ components:
               format: date-time
       unevaluatedProperties: false
 
+
+    SharedCandidateProfile:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+        biography:
+          type: string
+        yearsOfExperience:
+          type: integer
+          minimum: 0
+        githubProfile:
+          type: string
+          format: uri
+        linkedinProfile:
+          type: string
+          format: uri
+        portfolioLink:
+          type: string
+          format: uri
 
     # Company and interviewer profiles
     CompanyProfile:
