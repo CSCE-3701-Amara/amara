@@ -141,7 +141,7 @@ func issueManagedCredentialChallenge(ctx context.Context, tx pgx.Tx, adminID, ac
 		VALUES ($1::uuid, $2::uuid, $3, $4, $5)`, adminID, accountID, string(accountType), action, reason); err != nil {
 		return domain.ManagedAccount{}, err
 	}
-	account, err := scanManagedAccount(tx.QueryRow(ctx, "SELECT "+managedAccountColumns+" FROM "+source+" WHERE id = $1::uuid", accountID), accountType)
+	account, err := r.scanManagedAccount(tx.QueryRow(ctx, "SELECT "+managedAccountColumns+" FROM "+source+" WHERE id = $1::uuid", accountID), accountType)
 	if err != nil {
 		return account, err
 	}
