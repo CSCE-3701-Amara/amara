@@ -2,6 +2,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
+import { ProfileSharing } from "./profile-sharing";
 import { CandidateCredentials } from "./credentials";
 import type { OfferPage } from "../types/product.types";
 import { useApiResource } from "@/shared/lib/use-api-resource";
@@ -298,6 +299,7 @@ function CandidateProfileForm({
                 {profile?.biography ||
                   "Your biography will appear here when profile information is available."}
               </p>
+              {profile && <ProfileSharing />}
             </section>
             <aside className={`${styles.panel} ${styles.contactPanel}`}>
               <h2>Contact and links</h2>
