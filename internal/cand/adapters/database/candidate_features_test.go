@@ -16,6 +16,33 @@ const (
 	featureApplication = "00000000-0000-0000-0000-000000000130"
 )
 
+func TestCandidateCredentialsReadPersistedOwnerAwardsPostgres(t *testing.T) {
+	pool := testutil.Postgres(t)
+	ctx := t.Context()
+	if _, err := pool.Exec(ctx, candidateFeatureFixture+
+		`
+		INSERT INTO candidate_amarat (cand_id, amara_title, company_id, definition_snapshot, level, definition_version, awarded_at)
+		VALUES ('00000000-0000-0000-0000-000000000101', 'Legacy award', NULL, NULL, NULL, NULL, now() - interval '1 day'),
+		       ('00000000-0000-0000-0000-000000000101', 'Modern award', '00000000-0000-0000-0000-000000000110',
+		        '{"crest":"shield","domain":"Backend"}', 'Advanced', 3, now()),
+		       ('00000000-0000-0000-0000-000000000102', 'Private award', NULL, NULL, NULL, NULL, now());
+	`); err != nil {
+		t.Fatal(err)
+	}
+	credentials, err := NewCredentialRepository(pool).List(ctx, featureCandidate)
+	if err != nil || len(credentials) != 2 {
+		t.Fatalf("credentials = %+v, %v", credentials, err)
+	}
+	modern, legacy := credentials[0], credentials[1]
+	if modern.Name != "Modern award" || modern.Crest != "shield" || modern.Skill != "Backend" ||
+		modern.Level != "Advanced" || modern.Issuer != "Example Labs" || modern.DefinitionVersion == nil || *modern.DefinitionVersion != 3 {
+		t.Errorf("modern credential = %+v", modern)
+	}
+	if legacy.Name != "Legacy award" || legacy.Skill != "Legacy award" || legacy.DefinitionVersion != nil {
+		t.Errorf("legacy credential = %+v", legacy)
+	}
+}
+
 const candidateFeatureFixture = `
 	INSERT INTO candidates (id, name, email, password_hash, salt, created_at)
 	VALUES ('00000000-0000-0000-0000-000000000101', 'Owner', 'owner@example.test', '', '', now()),
