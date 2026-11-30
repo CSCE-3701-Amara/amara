@@ -153,6 +153,11 @@ attempt, rounded to the nearest whole percent. A sandbox runtime crash sets
 that analytical score to 0% and records the question, test-case position, and
 sandbox status for review. The scorecard adds no advancement or rejection rule.
 Attempts graded before this migration receive a scorecard if later regraded.
+The worker also stores the slowest measured case runtime, peak measured memory,
+the static complexity estimate for each answer, and timeout or runtime status by
+case. It preserves measurements from failed executions and represents missing
+measurements as unknown. Source, inputs, and sandbox output are excluded from
+analytics records.
 
 For mixed attempts that require human scores, the company submits evidence for
 all non-code questions to the assessment evaluation endpoint. The worker then

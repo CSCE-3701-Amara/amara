@@ -18,6 +18,12 @@ type CodeRunner interface {
 	RunGradingCase(ctx context.Context, language, source, input string) (invwdomain.CodeGradingResult, error)
 }
 
+type submittedCodeAnalytics struct {
+	Scorecard anadomain.TechnicalScorecard
+	Execution anadomain.ExecutionMetrics
+	Lease     time.Time
+}
+
 type codeGradingQuestion struct {
 	Legacy   bool
 	ID       string
@@ -134,7 +140,7 @@ func (r *AssessmentRepository) GradeNextCodeAttempt(ctx context.Context, runner 
 		return false, err
 	}
 
-	var scorecard anadomain.TechnicalScorecard
+	var analytics submittedCodeAnalytics
 	hasNonCodeEvidence := len(evidence) > 0
 	for _, q := range questions {
 		if q.Question.Format != "code" && hasNonCodeEvidence {
@@ -142,12 +148,18 @@ func (r *AssessmentRepository) GradeNextCodeAttempt(ctx context.Context, runner 
 		}
 		item := QuestionEvidence{QuestionID: q.ID}
 		if q.Question.Format == "code" {
+			metrics := anadomain.QuestionExecutionMetrics{
+				QuestionID:         q.ID,
+				ComplexityEstimate: "Unknown",
+				Cases:              []anadomain.CaseExecutionMetrics{},
+			}
 			passed, total := 0, len(q.Question.TestCases)
 			weighted, totalWeight := 0.0, 0.0
 			for _, test := range q.Question.TestCases {
 				totalWeight += float64(test.Weight)
 			}
 			if strings.TrimSpace(q.Response.Code) != "" {
+				metrics.ComplexityEstimate = invwdomain.EstimateTimeComplexity(q.Response.Language, q.Response.Code)
 				for index, test := range q.Question.TestCases {
 					// Renew before starting a case if the lease may expire during it.
 					if time.Until(lease) < time.Minute {
@@ -167,8 +179,12 @@ func (r *AssessmentRepository) GradeNextCodeAttempt(ctx context.Context, runner 
 						return true, fmt.Errorf("grade attempt %s, question %s: %w", attempt, q.ID, err)
 					}
 					item.TestCaseRuntimesMs = append(item.TestCaseRuntimesMs, result.RuntimeMs)
+					metrics.Cases = append(metrics.Cases, anadomain.CaseExecutionMetrics{
+						RuntimeMs: result.RuntimeMs, PeakMemoryBytes: result.PeakMemoryBytes,
+						TimedOut: result.TimedOut, RuntimeErrorStatus: result.RuntimeErrorStatus,
+					})
 					if result.RuntimeErrorStatus != 0 {
-						scorecard.RuntimeFailures = append(scorecard.RuntimeFailures, anadomain.RuntimeFailure{
+						analytics.Scorecard.RuntimeFailures = append(analytics.Scorecard.RuntimeFailures, anadomain.RuntimeFailure{
 							QuestionID: q.ID, CaseNumber: index + 1, SandboxStatus: result.RuntimeErrorStatus,
 						})
 					}
@@ -178,9 +194,10 @@ func (r *AssessmentRepository) GradeNextCodeAttempt(ctx context.Context, runner 
 					}
 				}
 			}
+			analytics.Execution = append(analytics.Execution, metrics)
 			item.PassedCases, item.TotalCases = &passed, &total
-			scorecard.PassedCases += passed
-			scorecard.TotalCases += total
+			analytics.Scorecard.PassedCases += passed
+			analytics.Scorecard.TotalCases += total
 			if q.Legacy && totalWeight > 0 {
 				score := int(math.Round(100 * weighted / totalWeight))
 				item.Score = &score
@@ -188,7 +205,8 @@ func (r *AssessmentRepository) GradeNextCodeAttempt(ctx context.Context, runner 
 		}
 		evidence = append(evidence, item)
 	}
-	if err := r.finalizeEvidence(ctx, attempt, "", evidence, &scorecard, lease); err != nil {
+	analytics.Lease = lease
+	if err := r.finalizeEvidence(ctx, attempt, "", evidence, &analytics); err != nil {
 		return true, fmt.Errorf("finalize code grading for attempt %s: %w", attempt, err)
 	}
 	return true, nil
