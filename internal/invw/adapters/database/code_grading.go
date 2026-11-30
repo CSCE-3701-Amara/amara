@@ -14,7 +14,7 @@ import (
 )
 
 type CodeRunner interface {
-	Run(ctx context.Context, language, source, input string) (stdout string, succeeded bool, err error)
+	Run(ctx context.Context, language, source, input string) (domain.CodeExecutionResult, error)
 }
 
 type codeGradingQuestion struct {
@@ -160,11 +160,11 @@ func (r *AssessmentRepository) GradeNextCodeAttempt(ctx context.Context, runner 
 							return true, fmt.Errorf("renew code grading lease for attempt %s: %w", attempt, err)
 						}
 					}
-					output, succeeded, err := runner.Run(ctx, q.Response.Language, q.Response.Code, test.Input)
+					output, err := runner.Run(ctx, q.Response.Language, q.Response.Code, test.Input)
 					if err != nil {
 						return true, fmt.Errorf("grade attempt %s, question %s: %w", attempt, q.ID, err)
 					}
-					if succeeded && normalizeCodeOutput(output) == normalizeCodeOutput(test.ExpectedOutput) {
+					if output.Succeeded && normalizeCodeOutput(output.Stdout) == normalizeCodeOutput(test.ExpectedOutput) {
 						passed++
 						weighted += float64(test.Weight)
 					}
@@ -173,6 +173,9 @@ func (r *AssessmentRepository) GradeNextCodeAttempt(ctx context.Context, runner 
 			item.PassedCases, item.TotalCases = &passed, &total
 			if q.Legacy && totalWeight > 0 {
 				score := int(math.Round(100 * weighted / totalWeight))
+				item.Score = &score
+			} else if total > 0 {
+				score := int(math.Round(100 * float64(passed) / float64(total)))
 				item.Score = &score
 			}
 		}
