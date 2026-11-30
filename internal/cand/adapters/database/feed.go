@@ -38,10 +38,21 @@ func (r *JobFeedRepository) ListPublished(ctx context.Context, filter ports.JobF
 		return ports.JobFeedResult{}, fmt.Errorf("candidate feed database is not configured")
 	}
 	args := []any{}
-	where := []string{visiblePosting, postingHasCapacity}
+	where := []string{visiblePosting}
+	if filter.Interest != ports.FeedSaved {
+		where = append(where, postingHasCapacity)
+	}
 	add := func(expression string, value any) {
 		args = append(args, value)
 		where = append(where, fmt.Sprintf(expression, len(args)))
+	}
+	switch filter.Interest {
+	case ports.FeedSaved:
+		add(`EXISTS (SELECT 1 FROM candidate_saved_postings saved
+			WHERE saved.candidate_id = $%d AND saved.posting_id = job_postings.id)`, filter.CandidateID)
+	case ports.FeedFollowing:
+		add(`EXISTS (SELECT 1 FROM candidate_company_follows follows
+			WHERE follows.candidate_id = $%d AND follows.company_id = job_postings.company_id)`, filter.CandidateID)
 	}
 	if filter.Title != "" {
 		// Match the search text literally: "%" and "_" are not wildcards here.
@@ -80,11 +91,15 @@ func (r *JobFeedRepository) ListPublished(ctx context.Context, filter ports.JobF
 		where = append(where, fmt.Sprintf("(published_at, id) < ($%d, $%d)", len(args)-1, len(args)))
 	}
 	args = append(args, filter.Limit+1)
+	full := "FALSE"
+	if filter.Interest == ports.FeedSaved {
+		full = "NOT " + postingHasCapacity
+	}
 	query := `SELECT id, company_id,
 		(SELECT ` + feedCompanyName + ` FROM companies c WHERE c.id = job_postings.company_id),
 		title, description, language, currency, seniority_level, employment_type, location,
 		salary_min, salary_max, salary_visible, open_positions, application_opening, application_deadline,
-		max_applications, status, last_autosaved_at, published_at, archived_at, created_at, updated_at, deleted_at
+		max_applications, ` + full + `, status, last_autosaved_at, published_at, archived_at, created_at, updated_at, deleted_at
 	FROM job_postings WHERE ` + strings.Join(where, " AND ") + fmt.Sprintf(" ORDER BY published_at DESC, id DESC LIMIT $%d", len(args))
 	rows, err := r.pool.Query(ctx, query, args...)
 	if err != nil {
@@ -100,7 +115,7 @@ func (r *JobFeedRepository) ListPublished(ctx context.Context, filter ports.JobF
 			&posting.Language, &posting.Currency, &posting.SeniorityLevel, &posting.EmploymentType,
 			&posting.Location, &posting.SalaryMin, &posting.SalaryMax, &posting.SalaryVisible,
 			&posting.OpenPositions, &posting.ApplicationOpening, &posting.ApplicationDeadline,
-			&posting.MaxApplications, &posting.Status, &posting.LastAutosavedAt, &posting.PublishedAt,
+			&posting.MaxApplications, &posting.ApplicationsFull, &posting.Status, &posting.LastAutosavedAt, &posting.PublishedAt,
 			&posting.ArchivedAt, &posting.CreatedAt, &posting.UpdatedAt, &posting.DeletedAt,
 		); err != nil {
 			return ports.JobFeedResult{}, fmt.Errorf("scan candidate job feed row: %w", err)

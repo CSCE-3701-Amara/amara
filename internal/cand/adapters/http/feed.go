@@ -8,6 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/CSCE-3701-Amara/amara/internal/cand/application"
+	"github.com/CSCE-3701-Amara/amara/internal/cand/ports"
 )
 
 // JobFeedHandler adapts the candidate feed service to HTTP. CandidateAuth must
@@ -33,6 +34,10 @@ func (h *JobFeedHandler) RegisterRoutes(group *gin.RouterGroup) {
 }
 
 func (h *JobFeedHandler) getFeed(c *gin.Context) {
+	writeFeed(c, h.feed, "", ports.FeedAll)
+}
+
+func writeFeed(c *gin.Context, feed *application.JobFeed, candidateID string, interest ports.FeedInterest) {
 	filter := application.FeedFilter{
 		Title: c.Query("title"), Company: c.Query("company"),
 		Language: c.Query("language"), Currency: c.Query("currency"),
@@ -65,7 +70,7 @@ func (h *JobFeedHandler) getFeed(c *gin.Context) {
 		n := int32(value)
 		filter.SalaryMax = &n
 	}
-	page, err := h.feed.List(c.Request.Context(), filter)
+	page, err := feed.ListInterests(c.Request.Context(), filter, candidateID, interest)
 	if err != nil {
 		if strings.HasPrefix(err.Error(), "limit must be between") || strings.HasPrefix(err.Error(), "invalid cursor") {
 			c.JSON(http.StatusBadRequest, gin.H{"error": gin.H{"code": "invalid_feed_query", "message": err.Error()}})

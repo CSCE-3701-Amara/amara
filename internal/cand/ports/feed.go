@@ -10,6 +10,8 @@ import (
 // JobFeedQuery contains validated filters and a decoded cursor for the
 // candidate-facing feed query.
 type JobFeedQuery struct {
+	CandidateID      string
+	Interest         FeedInterest
 	Title            string
 	Company          string
 	Language         string
@@ -24,6 +26,16 @@ type JobFeedQuery struct {
 	AfterPostingID   string
 }
 
+type FeedInterest int
+
+const (
+	FeedAll FeedInterest = iota
+	FeedSaved
+	FeedFollowing
+)
+
+// JobFeedResult includes at most Limit postings and indicates whether one more
+// row existed when the repository queried the database.
 type JobFeedResult struct {
 	Postings []domain.FeedPosting
 	HasMore  bool

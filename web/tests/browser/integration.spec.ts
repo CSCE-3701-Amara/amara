@@ -139,6 +139,9 @@ test("apply displays backend rejection and only reports submission after success
   await page.route("**/v1/jobs/feed*", (route) =>
     route.fulfill({ json: { items: [job] } }),
   );
+  await page.route("**/v1/candidate/job-interests", (route) =>
+    route.fulfill({ json: { saved_posting_ids: [], followed_company_ids: [] } }),
+  );
   let calls = 0;
   await page.route(`**/v1/jobs/${jobId}/apply`, (route) => {
     expect(route.request().method()).toBe("POST");

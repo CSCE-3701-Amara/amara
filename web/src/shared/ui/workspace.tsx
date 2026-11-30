@@ -22,6 +22,8 @@ const destinations: Record<
     ["/candidate/offers", "Offers"],
     ["/candidate/profile", "Profile"],
     ["/candidate/dashboard", "Feed"],
+    ["/candidate/jobs/saved", "Saved jobs"],
+    ["/candidate/jobs/following", "Followed companies"],
   ],
   company: [
     ["/employer/jobs", "Job postings"],
