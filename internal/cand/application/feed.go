@@ -142,7 +142,7 @@ func mapFeedPosting(posting domain.FeedPosting) FeedJob {
 		MaxApplications: posting.MaxApplications, Status: posting.Status,
 		LastAutosavedAt: posting.LastAutosavedAt, PublishedAt: posting.PublishedAt,
 		ArchivedAt: posting.ArchivedAt, CreatedAt: posting.CreatedAt, UpdatedAt: posting.UpdatedAt,
-		DeletedAt: posting.DeletedAt,
+		DeletedAt:      posting.DeletedAt,
 		ApplicationURL: "/v1/jobs/" + posting.ID + "/apply",
 	}
 }

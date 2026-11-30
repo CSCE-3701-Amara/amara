@@ -58,7 +58,7 @@ func TestJobFeedListAppliesFiltersAndMapsPosting(t *testing.T) {
 	posting := domain.FeedPosting{
 		ID: "4ce85a22-78c1-48bb-bbf6-1b2e06f6ad17", CompanyID: "1a1a77b2-32ed-45db-a437-7f66271e78af",
 		CompanyName: "Cairo Labs",
-		Title: "Backend Engineer", Description: &description, Language: &language, Currency: &currency,
+		Title:       "Backend Engineer", Description: &description, Language: &language, Currency: &currency,
 		SeniorityLevel: &seniority, EmploymentType: &employment, Location: &location,
 		SalaryMin: &minSalary, SalaryMax: &maxSalary, SalaryVisible: &salaryVisible,
 		OpenPositions: &positions, ApplicationDeadline: &deadline, MaxApplications: &maxApplications,
@@ -103,7 +103,7 @@ func TestJobFeedListAppliesFiltersAndMapsPosting(t *testing.T) {
 	wantItem := FeedJob{
 		ID: posting.ID, CompanyID: posting.CompanyID, Title: posting.Title, Description: posting.Description,
 		CompanyName: posting.CompanyName,
-		Language: posting.Language, Currency: posting.Currency, SeniorityLevel: posting.SeniorityLevel,
+		Language:    posting.Language, Currency: posting.Currency, SeniorityLevel: posting.SeniorityLevel,
 		EmploymentType: posting.EmploymentType, Location: posting.Location, SalaryMin: posting.SalaryMin,
 		SalaryMax: posting.SalaryMax, SalaryVisible: posting.SalaryVisible, OpenPositions: posting.OpenPositions,
 		ApplicationDeadline: posting.ApplicationDeadline, MaxApplications: posting.MaxApplications,
