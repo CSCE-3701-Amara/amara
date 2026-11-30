@@ -3,7 +3,7 @@ import { toError } from "@/shared/lib/errors";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { ApiError, apiRequest, queryString } from "@/shared/lib/api-client";
+import { ApiError, apiRequest, queryString, resourceId } from "@/shared/lib/api-client";
 import { applyToPosting } from "@/features/job/api/job.api";
 import {
   ApiFeedback,
@@ -14,13 +14,15 @@ import { ProductHeading, StatusBadge } from "@/shared/ui/product-ui";
 import type { ApplicationSubmission } from "@/features/job/types/job.types";
 import type { FeedJob, FeedPage } from "../types/cand.types";
 import { employmentLabel, salaryLabel } from "./job-card";
+import { JobInterestActions } from "./job-interest-actions";
 import styles from "./candidate.module.css";
 /** Resolve candidate details through the authenticated feed, never the company-only posting read. */
 export function PostingDetail({ id }: { id: string }) {
   const params = useSearchParams();
   const title = params.get("title") || "";
+  const feed = params.get("source") === "saved" ? "saved" : "feed";
   const [revision, setRevision] = useState(0);
-  const key = `${id}:${title}:${revision}`;
+  const key = `${id}:${title}:${feed}:${revision}`;
   const [result, setResult] = useState<{
     key: string;
     job?: FeedJob;
@@ -38,7 +40,7 @@ export function PostingDetail({ id }: { id: string }) {
         const seen = new Set<string>();
         do {
           const page = await apiRequest<FeedPage>(
-            `/v1/jobs/feed${queryString({ title, limit: 100, cursor })}`,
+            `/v1/jobs/${feed}${queryString({ title, limit: 100, cursor })}`,
             { signal: request.signal },
           );
           const job = page.items.find((item) => item.id === id);
@@ -62,7 +64,7 @@ export function PostingDetail({ id }: { id: string }) {
     }
     void load();
     return () => request.abort();
-  }, [id, title, key]);
+  }, [id, title, feed, key]);
   const current = result?.key === key ? result : undefined;
   const job = current?.job;
   async function apply() {
@@ -81,7 +83,6 @@ export function PostingDetail({ id }: { id: string }) {
   }
   return (
     <section data-figma-node="384:641">
-      <Link href="/candidate/dashboard">‹ Back to opportunities</Link>
       {!job && <h1>Opportunity details</h1>}
       <BusyState loading={!current} />
       <ApiFeedback
@@ -96,6 +97,7 @@ export function PostingDetail({ id }: { id: string }) {
               .filter(Boolean)
               .join(" · ")}
           />
+          <Link href={`/candidate/companies/${resourceId(job.company_id)}`}>Company profile</Link>
           <p className={s.muted}>
             {[
               employmentLabel(job.employment_type),
@@ -128,6 +130,11 @@ export function PostingDetail({ id }: { id: string }) {
                   ? `Apply by ${new Date(job.application_deadline).toLocaleString()}`
                   : "Applications are reviewed on a rolling basis."}
               </p>
+              <JobInterestActions
+                key={job.id}
+                postingId={job.id}
+                companyId={job.company_id}
+              />
               <ApiFeedback error={applyError} />
               {application ? (
                 <div className={s.success} role="status">
@@ -153,6 +160,8 @@ export function PostingDetail({ id }: { id: string }) {
                     View my applications
                   </Link>
                 </div>
+              ) : job.applications_full ? (
+                <p>This posting has reached its application limit.</p>
               ) : (
                 <button
                   className={s.primary}

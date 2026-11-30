@@ -169,8 +169,11 @@ func run() error {
 	candidateAuth := authhttp.CandidateAuth(authRepo)
 	applicationHandler := jobhttp.NewApplicationHandler(applicationService, candidateAuth)
 	feedRepo := canddatabase.NewJobFeedRepository(dbSvc.Pool())
-	feedHandler := candhttp.NewJobFeedHandler(
-		candapplication.NewJobFeed(feedRepo, jobLifecycle),
+	feed := candapplication.NewJobFeed(feedRepo, jobLifecycle)
+	feedHandler := candhttp.NewJobFeedHandler(feed, candidateAuth)
+	jobInterestRepo := canddatabase.NewJobInterestRepository(dbSvc.Pool())
+	jobInterestHandler := candhttp.NewJobInterestHandler(
+		candapplication.NewJobInterests(jobInterestRepo), feed,
 		candidateAuth,
 	)
 	assessmentProgressRepo := canddatabase.NewAssessmentProgressRepository(dbSvc.Pool())
@@ -220,6 +223,7 @@ func run() error {
 		accountActionHandler.RegisterRoutes,
 		profileHandler.RegisterRoutes,
 		feedHandler.RegisterRoutes,
+		jobInterestHandler.RegisterRoutes,
 		assessmentProgressHandler.RegisterRoutes,
 		assessmentResultHandler.RegisterRoutes,
 		postingHandler.RegisterRoutes,

@@ -52,6 +52,7 @@ type FeedJob struct {
 	CreatedAt           *time.Time `json:"created_at"`
 	UpdatedAt           *time.Time `json:"updated_at"`
 	DeletedAt           *time.Time `json:"deleted_at"`
+	ApplicationsFull    bool       `json:"applications_full,omitempty"`
 	ApplicationURL      string     `json:"application_url"`
 }
 
@@ -75,6 +76,14 @@ func NewJobFeed(repository ports.JobFeedRepository, archiver jobapplication.Expi
 // List returns published postings ordered by PublishedAt DESC and ID DESC.
 // Cursor values use RFC3339Nano and the posting UUID separated by a pipe.
 func (s *JobFeed) List(ctx context.Context, filter FeedFilter) (FeedPage, error) {
+	return s.list(ctx, filter, "", ports.FeedAll)
+}
+
+func (s *JobFeed) ListInterests(ctx context.Context, filter FeedFilter, candidateID string, interest ports.FeedInterest) (FeedPage, error) {
+	return s.list(ctx, filter, candidateID, interest)
+}
+
+func (s *JobFeed) list(ctx context.Context, filter FeedFilter, candidateID string, interest ports.FeedInterest) (FeedPage, error) {
 	if s == nil || s.repository == nil || s.archiver == nil {
 		return FeedPage{}, fmt.Errorf("job feed dependencies are not configured")
 	}
@@ -87,6 +96,7 @@ func (s *JobFeed) List(ctx context.Context, filter FeedFilter) (FeedPage, error)
 	}
 
 	query := ports.JobFeedQuery{
+		CandidateID: candidateID, Interest: interest,
 		Title: strings.TrimSpace(filter.Title), Company: strings.TrimSpace(filter.Company),
 		Language: strings.TrimSpace(filter.Language),
 		Currency: strings.TrimSpace(filter.Currency), SeniorityLevel: strings.TrimSpace(filter.SeniorityLevel),
@@ -142,7 +152,7 @@ func mapFeedPosting(posting domain.FeedPosting) FeedJob {
 		MaxApplications: posting.MaxApplications, Status: posting.Status,
 		LastAutosavedAt: posting.LastAutosavedAt, PublishedAt: posting.PublishedAt,
 		ArchivedAt: posting.ArchivedAt, CreatedAt: posting.CreatedAt, UpdatedAt: posting.UpdatedAt,
-		DeletedAt: posting.DeletedAt,
+		DeletedAt: posting.DeletedAt, ApplicationsFull: posting.ApplicationsFull,
 		ApplicationURL: "/v1/jobs/" + posting.ID + "/apply",
 	}
 }

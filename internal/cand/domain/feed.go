@@ -23,6 +23,7 @@ type FeedPosting struct {
 	ApplicationOpening  *time.Time
 	ApplicationDeadline *time.Time
 	MaxApplications     *int32
+	ApplicationsFull    bool
 	Status              string
 	LastAutosavedAt     *time.Time
 	PublishedAt         time.Time

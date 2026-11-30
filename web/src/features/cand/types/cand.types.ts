@@ -13,6 +13,7 @@ export interface FeedFilters {
   cursor?: string;
 }
 export interface FeedJob {
+  applications_full?: boolean;
   company_name?: string;
   id: string;
   company_id: string;
