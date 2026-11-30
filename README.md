@@ -229,7 +229,8 @@ same credentials with the MFA code delivered to that email.
 ## Assessment IDE telemetry
 
 Candidates can opt in separately for each active coding attempt. The service
-accepts only event timestamps, event kinds, and paste sizes. It associates
+accepts only event timestamps, event kinds, and paste sizes. Paste sizes are
+measured in UTF-16 code units and capped at 65,536. It associates
 events with the authenticated candidate's attempt. The browser retains pending
 events in memory during a connection interruption and retries while the
 workspace is open. Disabling telemetry deletes stored events for that attempt.
