@@ -8,17 +8,18 @@ import (
 var ErrManagedAccountNotFound = errors.New("managed account not found")
 
 type ManagedAccount struct {
-	ID            string      `json:"id"`
-	AccountType   AccountType `json:"accountType"`
-	Name          string      `json:"name"`
-	Email         string      `json:"email"`
-	AccountStatus *string     `json:"accountStatus"`
-	CompanyID     *string     `json:"companyId"`
-	Approved      *bool       `json:"approved"`
-	Banned        *bool       `json:"banned"`
-	BanReason     *string     `json:"banReason"`
-	DeactivatedAt *time.Time  `json:"deactivatedAt"`
-	DeletedAt     *time.Time  `json:"deletedAt"`
+	ID                  string      `json:"id"`
+	AccountType         AccountType `json:"accountType"`
+	Name                string      `json:"name"`
+	Email               string      `json:"email"`
+	AccountStatus       *string     `json:"accountStatus"`
+	CompanyID           *string     `json:"companyId"`
+	Approved            *bool       `json:"approved"`
+	Banned              *bool       `json:"banned"`
+	CompanyBanAvailable bool        `json:"companyBanAvailable,omitempty"`
+	BanReason           *string     `json:"banReason"`
+	DeactivatedAt       *time.Time  `json:"deactivatedAt"`
+	DeletedAt           *time.Time  `json:"deletedAt"`
 }
 
 func IsManagedAccountType(accountType AccountType) bool {
