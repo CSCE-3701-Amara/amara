@@ -168,6 +168,10 @@ export async function productFixtures(page: Page) {
         items: [{ ...posting, company_name: "Acme Corp", status: "published" }],
         next_cursor: "",
       };
+    else if (p === "/v1/job-posting-taxonomies/job-grades")
+      body = { values: [{ id: ids.job, code: "junior", label: "Junior" }] };
+    else if (p === "/v1/job-posting-taxonomies/job-types")
+      body = { values: [{ id: ids.module, code: "remote full-time", label: "Remote full-time" }] };
     else if (p === "/v1/jobs")
       body = {
         items:

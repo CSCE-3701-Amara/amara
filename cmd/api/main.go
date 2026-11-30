@@ -205,6 +205,9 @@ func run() error {
 		assessmentHandler.ConfigureRunner(runner)
 	}
 
+	taxonomyService := jobapplication.NewTaxonomies(jobdatabase.NewTaxonomyRepository(dbSvc.Pool()))
+	taxonomyHandler := jobhttp.NewTaxonomyHandler(taxonomyService, authhttp.SystemAdminAuth(authRepo))
+
 	trackingRepo := canddatabase.NewApplicationTrackingRepository(dbSvc.Pool())
 	trackingHandler := candhttp.NewApplicationTrackingHandler(trackingRepo, authRepo)
 
@@ -241,6 +244,7 @@ func run() error {
 		applicationHandler.RegisterRoutes,
 		moduleHandler.RegisterRoutes,
 		assessmentHandler.RegisterRoutes,
+		taxonomyHandler.RegisterRoutes,
 		trackingHandler.RegisterRoutes,
 		pipelineHandler.RegisterRoutes,
 		pipelineProgressHandler.RegisterRoutes,

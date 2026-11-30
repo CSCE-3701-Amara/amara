@@ -66,6 +66,9 @@ func (r *PostingManagementRepository) Create(ctx context.Context, companyID stri
 		return domain.Posting{}, fmt.Errorf("begin posting creation: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := applyPostingTaxonomies(ctx, tx, &p, domain.Posting{}); err != nil {
+		return domain.Posting{}, err
+	}
 	row, err := scanPosting(tx.QueryRow(ctx, `INSERT INTO job_postings
 		(id, company_id, title, description, language, currency, seniority_level, employment_type,
 		 location, salary_min, salary_max, salary_visible, open_positions, application_opening,
@@ -73,7 +76,7 @@ func (r *PostingManagementRepository) Create(ctx context.Context, companyID stri
 		VALUES (gen_random_uuid(), $1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, 'draft', now(), now())
 		RETURNING `+postingColumns,
 		companyID, strings.TrimSpace(p.Title), p.Description, p.Language, p.Currency,
-		strings.TrimSpace(p.SeniorityLevel), p.EmploymentType, p.Location, p.SalaryMin,
+		p.SeniorityLevel, p.EmploymentType, p.Location, p.SalaryMin,
 		p.SalaryMax, p.SalaryVisible, p.OpenPositions, p.ApplicationOpening,
 		p.ApplicationDeadline, p.MaxApplications, p.FinalistTarget))
 	if err != nil {
@@ -143,6 +146,21 @@ func (r *PostingManagementRepository) Update(ctx context.Context, companyID, id 
 		return domain.Posting{}, fmt.Errorf("begin posting update: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	var previous domain.Posting
+	err = tx.QueryRow(ctx, `
+		SELECT COALESCE(seniority_level, ''), COALESCE(employment_type, '')
+		FROM job_postings
+		WHERE id = $1::uuid AND company_id = $2::uuid AND deleted_at IS NULL
+		FOR UPDATE`, id, companyID).Scan(&previous.SeniorityLevel, &previous.EmploymentType)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.Posting{}, domain.ErrPostingNotFound
+	}
+	if err != nil {
+		return domain.Posting{}, fmt.Errorf("lock posting taxonomy values: %w", err)
+	}
+	if err := applyPostingTaxonomies(ctx, tx, &p, previous); err != nil {
+		return domain.Posting{}, err
+	}
 	_, err = scanPosting(tx.QueryRow(ctx, `UPDATE job_postings SET title=$3, description=$4, language=$5,
 		currency=$6, seniority_level=$7, employment_type=$8, location=$9, salary_min=$10,
 		salary_max=$11, salary_visible=$12, open_positions=$13, application_opening=$14,
@@ -150,7 +168,7 @@ func (r *PostingManagementRepository) Update(ctx context.Context, companyID, id 
 		WHERE id=$1::uuid AND company_id=$2::uuid AND deleted_at IS NULL
 		RETURNING `+postingColumns,
 		id, companyID, strings.TrimSpace(p.Title), p.Description, p.Language, p.Currency,
-		strings.TrimSpace(p.SeniorityLevel), p.EmploymentType, p.Location, p.SalaryMin,
+		p.SeniorityLevel, p.EmploymentType, p.Location, p.SalaryMin,
 		p.SalaryMax, p.SalaryVisible, p.OpenPositions, p.ApplicationOpening,
 		p.ApplicationDeadline, p.MaxApplications, p.FinalistTarget))
 	if errors.Is(err, pgx.ErrNoRows) {
