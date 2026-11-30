@@ -38,6 +38,8 @@ func (h *AssessmentHandler) RegisterRoutes(v1 *gin.RouterGroup) {
 	v1.PUT("/pipeline-stages/:stageId/threshold", company, h.stageThreshold(true))
 	candidate := authhttp.CandidateAuthWithErrorWriter(h.sessions, writeError)
 	v1.POST("/assessment-attempts/:attemptId/run", candidate, h.runCode)
+	v1.PUT("/assessment-attempts/:attemptId/recordings/:questionId", candidate, h.saveRecording)
+	v1.GET("/assessment-recordings/:recordingId", authhttp.AuthenticatedAuth(h.sessions), h.recording)
 	v1.GET("/execution-languages", candidate, func(c *gin.Context) {
 		names := []string{}
 		if provider, ok := h.runner.(interface{ SupportedLanguages() []string }); ok {

@@ -1,12 +1,14 @@
 package http
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -182,6 +184,51 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 	}
 	for _, stage := range []int{2, 4, 5} {
 		path, _, question := start(stage)
+		if stage == 4 {
+
+			content := bytes.Repeat([]byte("recording"), (11<<20)/9)
+			upload := func(data []byte, size int) *httptest.ResponseRecorder {
+				t.Helper()
+				req := httptest.NewRequest(http.MethodPut, "/v1"+path+"/recordings/"+question, bytes.NewReader(data))
+				req.Header.Set("Content-Type", "video/webm")
+				req.Header.Set("X-Recording-Size", strconv.Itoa(size))
+				req.AddCookie(&http.Cookie{Name: "amara_session", Value: "candidate"})
+				res := httptest.NewRecorder()
+				router.ServeHTTP(res, req)
+				return res
+			}
+			res := upload(content, len(content))
+			if res.Code != http.StatusOK {
+				t.Fatalf("upload: %d %s", res.Code, res.Body.String())
+			}
+			var result struct {
+				VideoURL string `json:"videoUrl"`
+			}
+			if err := json.Unmarshal(res.Body.Bytes(), &result); err != nil {
+				t.Fatal(err)
+			}
+			if res := upload([]byte("partial"), 100); res.Code != http.StatusBadRequest {
+				t.Fatalf("partial upload: %d", res.Code)
+			}
+			oversized := bytes.Repeat([]byte("x"), (25<<20)+1)
+			if res := upload(oversized, len(oversized)); res.Code != http.StatusBadRequest {
+				t.Fatalf("oversized upload: %d", res.Code)
+			}
+			req := httptest.NewRequest(http.MethodGet, result.VideoURL, nil)
+			req.AddCookie(&http.Cookie{Name: "amara_session", Value: "candidate"})
+			download := httptest.NewRecorder()
+			router.ServeHTTP(download, req)
+			if download.Code != http.StatusOK || !bytes.Equal(download.Body.Bytes(), content) {
+				t.Fatalf("recording changed after partial upload: %d", download.Code)
+			}
+			req = httptest.NewRequest(http.MethodGet, result.VideoURL, nil)
+			req.AddCookie(&http.Cookie{Name: "amara_session", Value: "other-candidate"})
+			download = httptest.NewRecorder()
+			router.ServeHTTP(download, req)
+			if download.Code != http.StatusNotFound {
+				t.Fatalf("recording leaked: %d", download.Code)
+			}
+		}
 		answer := `{"response":"example"}`
 		if stage != 2 {
 			answer = `{"response":{"videoUrl":"https://example.test/recording"}}`

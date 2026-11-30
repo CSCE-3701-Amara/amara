@@ -8,6 +8,7 @@ const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
   partialPrefetching: true,
+  experimental: { proxyClientMaxBodySize: "25mb" },
   async rewrites() {
     const apiOrigin = (
       process.env.API_URL ||

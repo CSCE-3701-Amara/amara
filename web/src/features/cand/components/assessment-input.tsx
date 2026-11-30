@@ -10,15 +10,39 @@ export function QuestionInput({
   onChange,
   disabled,
   questionId,
+  attemptId,
+  onVideoSaved,
+  onVideoUploading,
+  onVideoUnsavedChange,
 }: {
   question: CandidateQuestion;
   value: string | number[];
   onChange: (value: string | number[]) => void;
   disabled: boolean;
   questionId: string;
+  attemptId?: string;
+  onVideoSaved?: () => void;
+  onVideoUploading?: (busy: boolean) => void;
+  onVideoUnsavedChange?: (unsaved: boolean) => void;
 }) {
   if (question.responseFormat === "video")
-    return <VideoAnswer key={question.id} disabled={disabled} />;
+    return (
+      <VideoAnswer
+        key={question.id}
+        disabled={disabled}
+        attemptId={attemptId}
+        questionId={question.id}
+        savedUrl={
+          typeof value === "string" &&
+          value.startsWith("/v1/assessment-recordings/")
+            ? value
+            : undefined
+        }
+        onSaved={onVideoSaved}
+        onUploading={onVideoUploading}
+        onUnsavedChange={onVideoUnsavedChange}
+      />
+    );
   if (question.responseFormat === "multiple_choice")
     return (
       <fieldset className={styles.choiceGroup}>

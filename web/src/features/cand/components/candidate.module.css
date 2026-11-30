@@ -892,3 +892,10 @@
     padding-top: 16px;
   }
 }
+
+.assessmentGrid .problemList button[aria-pressed="true"] {
+  border-color: #ed9b53;
+  background: #fff0df;
+  box-shadow: inset 3px 0 var(--orange);
+}
+.questionPanel[hidden] { display: none; }
