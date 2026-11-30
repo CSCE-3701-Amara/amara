@@ -3,17 +3,19 @@ package database
 import (
 	"context"
 	"encoding/json"
-	"github.com/CSCE-3701-Amara/amara/internal/testutil"
 	"testing"
+
+	"github.com/CSCE-3701-Amara/amara/internal/invw/domain"
+	"github.com/CSCE-3701-Amara/amara/internal/testutil"
 )
 
 type weightedRunner struct{}
 
-func (weightedRunner) Run(_ context.Context, _, _, input string) (string, bool, error) {
+func (weightedRunner) Run(_ context.Context, _, _, input string) (domain.CodeExecutionResult, error) {
 	if input == "heavy" {
-		return "yes", true, nil
+		return domain.CodeExecutionResult{Stdout: "yes", Succeeded: true}, nil
 	}
-	return "no", true, nil
+	return domain.CodeExecutionResult{Stdout: "no", Succeeded: true}, nil
 }
 func TestLegacyWeightedGradingAndRecoveryPostgres(t *testing.T) {
 	pool := testutil.Postgres(t)

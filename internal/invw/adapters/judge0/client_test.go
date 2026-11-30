@@ -39,7 +39,7 @@ func TestRun(t *testing.T) {
 					}
 					fmt.Fprint(w, "{\"token\":\"run-1\"}")
 				case r.Method == http.MethodGet && r.URL.Path == "/submissions/run-1":
-					fmt.Fprintf(w, "{\"status\":{\"id\":%d},\"stdout\":\"b3V0cHV0Cg==\",\"compile_output\":\"c3ludGF4IGVycm9y\"}", tc.status)
+					fmt.Fprintf(w, "{\"status\":{\"id\":%d},\"stdout\":\"b3V0cHV0Cg==\",\"compile_output\":\"c3ludGF4IGVycm9y\",\"memory\":12}", tc.status)
 				default:
 					http.NotFound(w, r)
 				}
@@ -50,12 +50,15 @@ func TestRun(t *testing.T) {
 				t.Fatal(err)
 			}
 			client.http.Transport = server.Client().Transport
-			output, succeeded, err := client.Run(t.Context(), "python", "print()", "input")
-			if tc.status == 6 && output != "output\nsyntax error" {
-				t.Fatalf("compile diagnostics lost: %q", output)
+			result, err := client.Run(t.Context(), "python", "print()", "input")
+			if tc.status == 6 && result.Stdout != "output\nsyntax error" {
+				t.Fatalf("compile diagnostics lost: %q", result.Stdout)
 			}
-			if succeeded != tc.succeeded || (err != nil) != tc.wantError || (succeeded && output != "output\n") {
-				t.Fatalf("Run = %q, %v, %v", output, succeeded, err)
+			if result.Succeeded != tc.succeeded || (err != nil) != tc.wantError || (result.Succeeded && result.Stdout != "output\n") {
+				t.Fatalf("Run = %+v, %v", result, err)
+			}
+			if tc.status != 13 && (result.PeakMemoryBytes == nil || *result.PeakMemoryBytes != 12*1024) {
+				t.Fatalf("peak memory = %v, want %d bytes", result.PeakMemoryBytes, 12*1024)
 			}
 		})
 	}
@@ -99,12 +102,12 @@ func TestDockerDevelopmentSandbox(t *testing.T) {
 		{"python", "import socket\ntry: socket.create_connection(('1.1.1.1',80),timeout=1); print('network enabled')\nexcept OSError: print('network blocked')", "", "network blocked\n", true},
 	} {
 		t.Run(tc.language+tc.source, func(t *testing.T) {
-			out, success, err := client.Run(t.Context(), tc.language, tc.source, tc.input)
-			if strings.Contains(tc.source, "candidate error") && !strings.Contains(out, "candidate error") {
-				t.Fatalf("runtime diagnostic missing: %q", out)
+			result, err := client.Run(t.Context(), tc.language, tc.source, tc.input)
+			if strings.Contains(tc.source, "candidate error") && !strings.Contains(result.Stdout, "candidate error") {
+				t.Fatalf("runtime diagnostic missing: %q", result.Stdout)
 			}
-			if err != nil || success != tc.success || (success && out != tc.want) {
-				t.Fatalf("output=%q success=%v error=%v", out, success, err)
+			if err != nil || result.Succeeded != tc.success || (result.Succeeded && result.Stdout != tc.want) {
+				t.Fatalf("output=%q success=%v error=%v", result.Stdout, result.Succeeded, err)
 			}
 		})
 	}
