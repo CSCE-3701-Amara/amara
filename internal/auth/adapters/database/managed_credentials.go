@@ -76,7 +76,7 @@ func (r *RegistrationRepository) CreateManagedAccount(ctx context.Context, admin
 	default:
 		return account, domain.ErrInvalidRegistration
 	}
-	account, err = issueManagedCredentialChallenge(ctx, tx, adminID, accountID, input.AccountType, "create", "Administrator-created account", true, challenge)
+	account, err = r.issueManagedCredentialChallenge(ctx, tx, adminID, accountID, input.AccountType, "create", "Administrator-created account", true, challenge)
 	if err != nil {
 		return account, err
 	}
@@ -114,14 +114,14 @@ func (r *RegistrationRepository) IssueManagedCredentialReset(ctx context.Context
 	)`, string(accountType), accountID).Scan(&activation); err != nil {
 		return account, err
 	}
-	account, err = issueManagedCredentialChallenge(ctx, tx, adminID, accountID, accountType, "reset_credentials", reason, activation, challenge)
+	account, err = r.issueManagedCredentialChallenge(ctx, tx, adminID, accountID, accountType, "reset_credentials", reason, activation, challenge)
 	if err != nil {
 		return account, err
 	}
 	return account, tx.Commit(ctx)
 }
 
-func issueManagedCredentialChallenge(ctx context.Context, tx pgx.Tx, adminID, accountID string, accountType domain.AccountType, action, reason string, activation bool, challenge ports.ManagedCredentialChallenge) (domain.ManagedAccount, error) {
+func (r *RegistrationRepository) issueManagedCredentialChallenge(ctx context.Context, tx pgx.Tx, adminID, accountID string, accountType domain.AccountType, action, reason string, activation bool, challenge ports.ManagedCredentialChallenge) (domain.ManagedAccount, error) {
 	source, err := managedAccountSource(accountType)
 	if err != nil {
 		return domain.ManagedAccount{}, err
@@ -141,7 +141,7 @@ func issueManagedCredentialChallenge(ctx context.Context, tx pgx.Tx, adminID, ac
 		VALUES ($1::uuid, $2::uuid, $3, $4, $5)`, adminID, accountID, string(accountType), action, reason); err != nil {
 		return domain.ManagedAccount{}, err
 	}
-	account, err := scanManagedAccount(tx.QueryRow(ctx, "SELECT "+managedAccountColumns+" FROM "+source+" WHERE id = $1::uuid", accountID), accountType)
+	account, err := r.scanManagedAccount(tx.QueryRow(ctx, "SELECT "+managedAccountColumns+" FROM "+source+" WHERE id = $1::uuid", accountID), accountType)
 	if err != nil {
 		return account, err
 	}

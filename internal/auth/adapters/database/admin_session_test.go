@@ -99,12 +99,14 @@ func TestAdminManagedAccountsPostgres(t *testing.T) {
 	if _, err := repo.AdministerAccount(ctx, adminID, targetToken, domain.AccountTypeCandidate, targetID, domain.ManagedAccountBan, "fixture"); !errors.Is(err, domain.ErrInvalidSession) {
 		t.Fatalf("non-admin token applied admin action: %v", err)
 	}
-	if _, err := repo.AdministerAccount(ctx, adminID, adminToken, domain.AccountTypeCompany, companyID, domain.ManagedAccountBan, "fixture"); !errors.Is(err, domain.ErrCompanyBanUnavailable) {
-		t.Fatalf("ban company without JOB callback = %v", err)
+	for _, action := range []domain.ManagedAccountAction{domain.ManagedAccountBan, domain.ManagedAccountUnban} {
+		if _, err := repo.AdministerAccount(ctx, adminID, adminToken, domain.AccountTypeCompany, companyID, action, "fixture"); !errors.Is(err, domain.ErrCompanyBanUnavailable) {
+			t.Fatalf("%s company without JOB callback = %v", action, err)
+		}
 	}
 	company, err := repo.GetManagedAccount(ctx, domain.AccountTypeCompany, companyID)
-	if err != nil || company.Banned == nil || *company.Banned {
-		t.Fatalf("unavailable company ban changed account: %+v %v", company, err)
+	if err != nil || company.Banned == nil || *company.Banned || company.CompanyBanAvailable {
+		t.Fatalf("unavailable company ban changed account or advertised the action: %+v %v", company, err)
 	}
 	account, err := repo.AdministerAccount(ctx, adminID, adminToken, domain.AccountTypeCandidate, targetID, domain.ManagedAccountBan, "fixture")
 	if err != nil || account.Banned == nil || !*account.Banned {
