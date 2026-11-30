@@ -144,6 +144,20 @@ export function AssessmentTelemetry({
         {error && <p role="status">{error}</p>}
       </fieldset>
       <div
+        onKeyDownCapture={(event) => {
+          if (
+            event.target instanceof HTMLTextAreaElement &&
+            event.nativeEvent.isTrusted &&
+            !event.nativeEvent.isComposing &&
+            !event.repeat &&
+            !event.altKey &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            (event.key.length === 1 || ["Backspace", "Delete", "Enter"].includes(event.key))
+          ) {
+            record({ kind: "keystroke" });
+          }
+        }}
         onInput={(event) => {
           // One event per composition or direct edit, without reading editor contents.
           const input = event.nativeEvent as InputEvent;
