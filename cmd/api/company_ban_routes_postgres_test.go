@@ -24,8 +24,8 @@ func TestManagedCompanyBanRoutesApplyProductionPostingEffectsPostgres(t *testing
 		VALUES (gen_random_uuid()::text || '@example.test', '', '') RETURNING id::text`).Scan(&adminID); err != nil {
 		t.Fatal(err)
 	}
-	if err := pool.QueryRow(ctx, `INSERT INTO companies (email, password_hash, salt, legal_name, approved)
-		VALUES ($1, '', '', 'Ban route fixture', true) RETURNING id::text`, adminID+"@example.test").Scan(&companyID); err != nil {
+	if err := pool.QueryRow(ctx, `INSERT INTO companies (id, email, password_hash, salt, legal_name, approved)
+		VALUES (gen_random_uuid(), $1, '', '', 'Ban route fixture', true) RETURNING id::text`, adminID+"@example.test").Scan(&companyID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO job_postings (id, company_id, title, status, application_deadline)
