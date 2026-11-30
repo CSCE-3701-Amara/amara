@@ -79,6 +79,29 @@ export function AssessmentTelemetry({
 
   useEffect(() => {
     if (!enabled) return;
+
+    const hasFocus = () =>
+      document.visibilityState === "visible" && document.hasFocus();
+    let focused = hasFocus();
+    const update = () => {
+      const next = hasFocus();
+      if (next === focused) return;
+      focused = next;
+      record({ kind: focused ? "focus_return" : "focus_loss" });
+    };
+
+    window.addEventListener("focus", update);
+    window.addEventListener("blur", update);
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      window.removeEventListener("focus", update);
+      window.removeEventListener("blur", update);
+      document.removeEventListener("visibilitychange", update);
+    };
+  }, [enabled, record]);
+
+  useEffect(() => {
+    if (!enabled) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     let delay = intervalMs;
