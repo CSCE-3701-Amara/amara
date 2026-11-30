@@ -19,18 +19,21 @@ export function CodeRunner({
   const [output, setOutput] = useState("");
   const [runtimeMs, setRuntimeMs] = useState<number | null>(null);
   const [peakMemoryBytes, setPeakMemoryBytes] = useState<number | null>(null);
+  const [complexityEstimate, setComplexityEstimate] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   async function run() {
     if (busy) return;
     setBusy(true);
     setRuntimeMs(null);
     setPeakMemoryBytes(null);
+    setComplexityEstimate(null);
     try {
       const r = await apiRequest<{
         stdout: string;
         succeeded: boolean;
         runtimeMs: number | null;
         peakMemoryBytes: number | null;
+        complexityEstimate: string;
       }>(
         `/v1/assessment-attempts/${resourceId(attemptId)}/run`,
         { method: "POST", body: { questionId, source, language, stdin } },
@@ -41,6 +44,7 @@ export function CodeRunner({
       );
       setRuntimeMs(r.runtimeMs ?? null);
       setPeakMemoryBytes(r.peakMemoryBytes ?? null);
+      setComplexityEstimate(r.complexityEstimate ?? null);
     } catch (e) {
       setOutput(e instanceof Error ? e.message : "Execution failed");
     } finally {
@@ -67,6 +71,10 @@ export function CodeRunner({
       {peakMemoryBytes !== null && (
         <p>Peak memory usage: {formatMemory(peakMemoryBytes)}</p>
       )}
+      {complexityEstimate !== null && (
+        <p>Estimated time complexity: {complexityEstimate}</p>
+      )}
+      <p>Complexity is a static approximation.</p>
       <p>Runs use your input. Saving and submitting are separate actions.</p>
     </section>
   );

@@ -119,6 +119,7 @@ for (const variant of ["/coding", ""]) {
             succeeded: true,
             runtimeMs: 0,
             peakMemoryBytes: 2 * 1024 * 1024,
+            complexityEstimate: "O(n)",
           }, });
       },
     );
@@ -139,6 +140,7 @@ for (const variant of ["/coding", ""]) {
     ).toBeVisible();
     await expect(page.getByText("Runtime: 0 ms", { exact: true })).toBeVisible();
     await expect(page.getByText("Peak memory usage: 2.00 MiB")).toBeVisible();
+    await expect(page.getByText("Estimated time complexity: O(n)")).toBeVisible();
     expect(body).toMatchObject({
       source: "print(input())",
       language: "python",
