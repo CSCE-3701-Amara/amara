@@ -246,3 +246,9 @@ paste follows within 30 seconds after focus returns, capped at 40. At most
 one focus bonus applies to each absence. Scores above 70 require manual
 review and attach paste sizes and corroborating focus-loss timestamps. The
 score is a review signal and does not change an application's hiring status.
+
+With the integrity review workflow enabled, candidates see a new notice and
+must opt in before their interactions are evaluated. Company reviewers see
+only submitted attempts that belong to their company and exceed the review
+threshold. Raw events and derived review evidence expire within the same
+seven-day window. Withdrawing consent deletes both.

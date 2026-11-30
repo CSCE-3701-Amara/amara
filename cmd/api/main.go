@@ -262,7 +262,9 @@ func run() error {
 		moduleHandler.RegisterRoutes,
 		assessmentHandler.RegisterRoutes,
 		func(group *gin.RouterGroup) {
-			anahttp.RegisterIDETelemetry(group, anadatabase.NewIDETelemetry(dbSvc.Pool()), authRepo)
+			telemetry := anadatabase.NewIDETelemetry(dbSvc.Pool())
+			anahttp.RegisterIDETelemetry(group, telemetry, authRepo)
+			anahttp.RegisterIntegrityReviews(group, telemetry, authRepo)
 		},
 		taxonomyHandler.RegisterRoutes,
 		trackingHandler.RegisterRoutes,
