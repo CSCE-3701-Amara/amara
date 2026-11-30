@@ -16,7 +16,8 @@ import { ApiFeedback, BusyState } from "@/shared/ui/workspace";
 
 export function FeedbackAuthor({ id }: { id: string }) {
   const params = useSearchParams();
-  const [dialog, setDialog] = useState<string | null>(null);
+  const [reviewedRevision, setReviewedRevision] = useState<string>();
+  const [edited, setEdited] = useState<{ revision?: string; text: string }>();
   const [preview, setPreview] = useState(false);
   const [saveError, setSaveError] = useState<Error>();
   const [saving, setSaving] = useState(false);
@@ -24,6 +25,7 @@ export function FeedbackAuthor({ id }: { id: string }) {
   const rejection = params.get("state") === "rejection";
   const path = `/v1/${rejection ? "pipeline-executions" : "stage-executions"}/${resourceId(id)}/${rejection ? "rejection-feedback" : "feedback"}`;
   const record = useApiResource<FeedbackView>(path);
+  const dirty = edited !== undefined && edited.revision === record.data?.revision && edited.text !== (record.data?.feedback || "");
   return (
     <>
       <ProductHeading
@@ -44,7 +46,8 @@ export function FeedbackAuthor({ id }: { id: string }) {
           Candidate feedback
           <textarea
             ref={draft}
-            key={record.data?.feedback || "empty"}
+            key={record.data?.revision || record.data?.feedback || "empty"}
+            onChange={(event) => setEdited({ revision: record.data?.revision, text: event.target.value })}
             name="feedback"
             defaultValue={record.data?.feedback || ""}
             maxLength={5000}
@@ -77,6 +80,7 @@ export function FeedbackAuthor({ id }: { id: string }) {
           setSaving(true);
           try {
             await apiRequest<FeedbackView>(path, { method: "PUT", body: { feedback: draft.current?.value.trim() } });
+            setEdited(undefined);
             record.reload();
           } catch (error) {
             setSaveError(toError(error));
@@ -87,7 +91,7 @@ export function FeedbackAuthor({ id }: { id: string }) {
         <button onClick={() => setPreview(!preview)} aria-expanded={preview}>
           Preview candidate view
         </button>
-        <button className={e.primary} disabled={!rejection || !record.data?.feedback || !!record.data.releasedAt || saving} onClick={() => setDialog("release")}>
+        <button className={e.primary} disabled={!rejection || !record.data?.feedback || !!record.data.releasedAt || saving || dirty || !record.data.revision} onClick={() => setReviewedRevision(record.data?.revision)}>
           Approve and release
         </button>
       </div>
@@ -101,17 +105,17 @@ export function FeedbackAuthor({ id }: { id: string }) {
         </section>
       )}
       <WorkspaceFooter />
-      {dialog && (
+      {reviewedRevision && (
         <ConfirmDialog
           title="Release candidate feedback?"
           description="Only approved candidate-facing feedback is released. Private scorecard notes remain confidential."
           confirmLabel="Approve and release"
           intent="success"
           onConfirm={async () => {
-            await apiRequest<FeedbackView>(`${path}/release`, { method: "POST" });
+            await apiRequest<FeedbackView>(`${path}/release`, { method: "POST", body: { expectedRevision: reviewedRevision } });
             record.reload();
           }}
-          onClose={() => setDialog(null)}
+          onClose={() => setReviewedRevision(undefined)}
         />
       )}
     </>

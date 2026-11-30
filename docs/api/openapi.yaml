@@ -3843,6 +3843,10 @@ paths:
       parameters:
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Offset'
+        - name: rejected
+          in: query
+          description: List historically rejected finalists with links to their feedback drafts.
+          schema: {type: boolean}
         - name: stageId
           in: query
           required: false
@@ -6109,15 +6113,24 @@ paths:
       operationId: approveAndReleaseRejectionFeedback
       tags:
         - Feedback
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain. Apply configured feedback mode and content checks. Record approval/release
-        time, label AI provenance, and notify the candidate. Releasing already released content returns the current
-        representation without duplicate notices. Private interview notes are never copied into feedback.
+      description: An owning-company Hiring Manager can approve a reviewed draft. Returns a conflict if the draft changed.
+        A matching retry returns the existing released feedback. Private interview notes remain confidential.
       x-implementation-status: implemented
       x-erd-entities:
         - PIPELINE_EXECUTIONS
       security:
         - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expectedRevision]
+              properties:
+                expectedRevision:
+                  type: string
+                  pattern: '^[a-f0-9]{32}$'
       responses:
         '200':
           description: Approve and release rejection feedback.
@@ -10461,6 +10474,10 @@ components:
       type: object
       additionalProperties: false
       properties:
+        rejectionExecutionId:
+          type: [string, "null"]
+          format: uuid
+          description: Execution ID used to review a historical finalist rejection.
         applicationId:
           type: string
           format: uuid
@@ -11328,6 +11345,9 @@ components:
       type: object
       additionalProperties: false
       properties:
+        revision:
+          type: string
+          description: Opaque revision for approving a rejection-feedback draft.
         feedback:
           type:
             - string

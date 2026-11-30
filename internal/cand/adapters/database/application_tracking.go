@@ -28,6 +28,10 @@ const trackingColumns = `
 		WHEN a.withdrawn_at IS NOT NULL THEN 'withdrawn'
 		WHEN a.screened_out IS TRUE THEN 'screened_out'
 		WHEN a.company_ban_suspended_at IS NOT NULL THEN 'suspended'
+		WHEN a.status = 'offer_pending' AND EXISTS (
+			SELECT 1 FROM offers o WHERE o.application_id = a.id AND o.status = 'pending'
+			AND o.response_deadline <= now()
+		) THEN 'offer_expired'
 		WHEN a.status IN ('offer_pending', 'offer_accepted', 'offer_declined', 'offer_expired') THEN a.status
 		WHEN a.final_decision IS FALSE THEN 'rejected'
 		WHEN a.final_decision IS TRUE THEN 'completed'

@@ -73,6 +73,30 @@ func TestFinalistRejectionPreservesReasonAndPublishesOnlyReviewedFeedbackPostgre
 		detail.FinalDecision == nil || *detail.FinalDecision || detail.FinalFeedback != nil || detail.RejectionFeedback != nil {
 		t.Fatalf("candidate projection before release: %+v, %v", detail, err)
 	}
+	if _, err := pool.Exec(ctx, `
+		WITH republished AS (
+			INSERT INTO pipeline_versions (id, pipeline_id, version_number)
+			SELECT gen_random_uuid(), pipeline_id, version_number + 1 FROM pipeline_versions WHERE id = $1::uuid
+			RETURNING id, pipeline_id
+		)
+		UPDATE pipelines p SET published_version_id = republished.id
+		FROM republished WHERE p.id = republished.pipeline_id
+	`, pipeline.VersionID); err != nil {
+		t.Fatal(err)
+	}
+	page, err := offers.ListFinalists(ctx, company, posting, 20, 0, true)
+	var rejectedPage struct {
+		Data []struct {
+			RejectionExecutionID string `json:"rejectionExecutionId"`
+		}
+	}
+	if err != nil || json.Unmarshal(page, &rejectedPage) != nil || len(rejectedPage.Data) != 1 ||
+		rejectedPage.Data[0].RejectionExecutionID != executionID {
+		t.Fatalf("historical rejection list: %s, %v", page, err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE pipelines SET published_version_id = $1::uuid", pipeline.VersionID); err != nil {
+		t.Fatal(err)
+	}
 	feedback := NewAssessmentRepository(pool)
 	rawDashboard, err := feedback.PipelineDashboard(ctx, posting, company)
 	var dashboard struct {
@@ -90,10 +114,11 @@ func TestFinalistRejectionPreservesReasonAndPublishesOnlyReviewedFeedbackPostgre
 		t.Fatalf("persisted dashboard link after rejection: %s, %v", rawDashboard, err)
 	}
 	draft := summary
-	if _, err := feedback.RejectionFeedback(ctx, company, executionID, &draft, false); err != nil {
+	saved, err := feedback.RejectionFeedback(ctx, company, executionID, &draft, nil)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := feedback.RejectionFeedback(ctx, company, executionID, nil, true); err != nil {
+	if _, err := feedback.RejectionFeedback(ctx, company, executionID, nil, &saved.Revision); err != nil {
 		t.Fatal(err)
 	}
 	detail, err := tracking.Get(ctx, candidate, application)

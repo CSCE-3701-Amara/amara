@@ -32,6 +32,18 @@ func (h *AssessmentHandler) rejectionFeedback(c *gin.Context) {
 		body.Feedback = strings.TrimSpace(body.Feedback)
 		draft = &body.Feedback
 	}
-	result, err := h.repo.RejectionFeedback(c.Request.Context(), identity.CompanyID, id, draft, c.Request.Method == http.MethodPost)
+	var revision *string
+	if c.Request.Method == http.MethodPost {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1024)
+		var body struct {
+			ExpectedRevision string `json:"expectedRevision" binding:"required,len=32,hexadecimal"`
+		}
+		if c.ShouldBindJSON(&body) != nil {
+			writeError(c, http.StatusBadRequest, "invalid_feedback_revision", "The reviewed feedback revision is required.")
+			return
+		}
+		revision = &body.ExpectedRevision
+	}
+	result, err := h.repo.RejectionFeedback(c.Request.Context(), identity.CompanyID, id, draft, revision)
 	writeAssessment(c, result, err)
 }

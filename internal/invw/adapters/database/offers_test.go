@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	canddatabase "github.com/CSCE-3701-Amara/amara/internal/cand/adapters/database"
+	canddomain "github.com/CSCE-3701-Amara/amara/internal/cand/domain"
 	"github.com/CSCE-3701-Amara/amara/internal/invw/domain"
 	"github.com/CSCE-3701-Amara/amara/internal/testutil"
 )
@@ -50,7 +52,7 @@ func TestOfferOwnershipCapacityAndTransitionsPostgres(t *testing.T) {
 		ProposedStartDate:   time.Now().AddDate(0, 1, 0).Format(time.DateOnly),
 		ResponseDeadline:    time.Now().Add(time.Hour),
 	}
-	page, err := repo.ListFinalists(ctx, issuer, posting, 10, 0)
+	page, err := repo.ListFinalists(ctx, issuer, posting, 10, 0, false)
 	if err != nil {
 		t.Fatalf("list finalists: %v", err)
 	}
@@ -68,7 +70,7 @@ func TestOfferOwnershipCapacityAndTransitionsPostgres(t *testing.T) {
 			t.Fatalf("unexpected finalist card: %+v", finalist)
 		}
 	}
-	if _, err := repo.ListFinalists(ctx, other, posting, 10, 0); !errors.Is(err, domain.ErrOfferNotFound) {
+	if _, err := repo.ListFinalists(ctx, other, posting, 10, 0, false); !errors.Is(err, domain.ErrOfferNotFound) {
 		t.Fatalf("cross-company finalists: %v", err)
 	}
 
@@ -116,6 +118,16 @@ func TestOfferOwnershipCapacityAndTransitionsPostgres(t *testing.T) {
 	if expired, err := repo.Get(ctx, domain.OfferViewer{CandidateID: other}, expiring.ID); err != nil || expired.Status != "expired" {
 		t.Fatalf("past-deadline offer = %+v, %v", expired, err)
 	}
+	tracking := canddatabase.NewApplicationTrackingRepository(pool)
+	detail, err := tracking.Get(ctx, other, second)
+	if err != nil || detail.Status != "offer_expired" || !detail.Closed {
+		t.Fatalf("application detail before expiry sweep: %+v, %v", detail, err)
+	}
+	history, err := tracking.List(ctx, other, canddomain.ApplicationFilter{Limit: 10, Status: "offer_expired"})
+	if err != nil || len(history.Data) != 1 || history.Data[0].ID != second {
+		t.Fatalf("filtered applications before expiry sweep: %+v, %v", history, err)
+	}
+	assertApplicationStatus(second, "offer_pending")
 	if err := repo.ExpireDue(ctx); err != nil {
 		t.Fatal(err)
 	}

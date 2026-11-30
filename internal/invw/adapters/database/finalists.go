@@ -10,7 +10,7 @@ import (
 	"github.com/CSCE-3701-Amara/amara/internal/invw/domain"
 )
 
-func (r *OfferRepository) ListFinalists(ctx context.Context, companyID, postingID string, limit, offset int) (json.RawMessage, error) {
+func (r *OfferRepository) ListFinalists(ctx context.Context, companyID, postingID string, limit, offset int, rejected bool) (json.RawMessage, error) {
 	var page json.RawMessage
 	err := r.pool.QueryRow(ctx, `
 		WITH posting AS (
@@ -21,7 +21,8 @@ func (r *OfferRepository) ListFinalists(ctx context.Context, companyID, postingI
 			       jsonb_build_object(
 					'applicationId', a.id,
 					'anonymousIdentifier', coalesce(pe.anonymous_identifier, md5(a.id::text || ':finalist')::uuid),
-					'stages', stages.items, 'meanScore', stages.mean_score, 'insightsAreSystemGenerated', false
+					'stages', stages.items, 'meanScore', stages.mean_score, 'insightsAreSystemGenerated', false,
+					'rejectionExecutionId', CASE WHEN $5::boolean THEN pe.id END
 			       ) || CASE WHEN revealed.id IS NOT NULL AND c.deleted_at IS NULL
 					THEN jsonb_build_object('identity', jsonb_build_object('candidateId', c.id, 'name', c.name))
 					ELSE '{}'::jsonb END AS card
@@ -40,13 +41,14 @@ func (r *OfferRepository) ListFinalists(ctx context.Context, companyID, postingI
 				LEFT JOIN interviews i ON i.stage_execution_id = se.id AND i.status = 'completed'
 				WHERE se.pipeline_execution_id = pe.id AND se.status = 'passed'
 			) stages
-			WHERE a.status = 'finalist'
+			WHERE (NOT $5::boolean AND a.status = 'finalist') OR
+			      ($5::boolean AND a.status = 'rejected' AND pe.finalist_rejection_reason IS NOT NULL)
 		)
 		SELECT jsonb_build_object(
 			'data', (SELECT coalesce(jsonb_agg(card ORDER BY mean_score DESC NULLS LAST, id), '[]')
 			         FROM (SELECT card, mean_score, id FROM finalists ORDER BY mean_score DESC NULLS LAST, id LIMIT $3 OFFSET $4) page),
 			'pagination', jsonb_build_object('limit', $3::integer, 'offset', $4::bigint, 'total', (SELECT count(*) FROM finalists))
-		) FROM posting`, postingID, companyID, limit, offset).Scan(&page)
+		) FROM posting`, postingID, companyID, limit, offset, rejected).Scan(&page)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, domain.ErrOfferNotFound
 	}

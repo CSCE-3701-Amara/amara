@@ -102,7 +102,7 @@ func (h *OfferHandler) listFinalists(c *gin.Context) {
 	if !ok {
 		return
 	}
-	page, err := h.repo.ListFinalists(c.Request.Context(), viewer.CompanyID, postingID, limit, offset)
+	page, err := h.repo.ListFinalists(c.Request.Context(), viewer.CompanyID, postingID, limit, offset, c.Query("rejected") == "true")
 	if errors.Is(err, domain.ErrOfferNotFound) {
 		writeError(c, http.StatusNotFound, "posting_not_found", "The job posting was not found.")
 		return
