@@ -170,6 +170,8 @@ func run() error {
 	postingRepo := jobdatabase.NewPostingManagementRepository(dbSvc.Pool())
 	postingService := jobapplication.NewPostingManagement(postingRepo)
 	postingHandler := jobhttp.NewPostingHandler(postingService, authhttp.AuthenticatedAuth(authRepo))
+	postingReportRepo := jobdatabase.NewPostingReportRepository(dbSvc.Pool())
+	postingReportHandler := jobhttp.NewPostingReportHandler(jobapplication.NewPostingReport(postingReportRepo), authhttp.SystemAdminAuth(authRepo))
 	applicationRepo := jobdatabase.NewApplicationRepository(dbSvc.Pool())
 	applicationService := jobapplication.NewApplicationAdmission(applicationRepo)
 	candidateAuth := authhttp.CandidateAuth(authRepo)
@@ -247,6 +249,7 @@ func run() error {
 		postingHandler.RegisterRoutes,
 		func(group *gin.RouterGroup) { jobhttp.RegisterPostingPreviewRoutes(group, postingService, authRepo) },
 		postingListHandler.RegisterRoutes,
+		postingReportHandler.RegisterRoutes,
 		applicationHandler.RegisterRoutes,
 		moduleHandler.RegisterRoutes,
 		assessmentHandler.RegisterRoutes,
