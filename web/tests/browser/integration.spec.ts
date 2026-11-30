@@ -236,9 +236,15 @@ test("posting writes use backend field names and lifecycle deletion accepts 204"
       json: { detail: "No pipeline", code: "pipeline_not_found" },
     }),
   );
+  await page.route("**/v1/job-posting-taxonomies/job-grades", (route) =>
+    route.fulfill({ json: { values: [{ id: jobId, code: "junior", label: "Junior" }] } }),
+  );
+  await page.route("**/v1/job-posting-taxonomies/job-types", (route) =>
+    route.fulfill({ json: { values: [{ id: moduleId, code: "remote full-time", label: "Remote full-time" }] } }),
+  );
   await page.goto("/employer/jobs/new");
   await page.getByLabel("Job title", { exact: true }).fill("Frontend Engineer");
-  await page.getByLabel("Seniority level").fill("junior");
+  await page.getByLabel("Seniority level").selectOption({ label: "Junior" });
   await page.getByLabel("Employment type").selectOption("remote full-time");
   await page
     .getByLabel("Required skills (amarat), one per line")

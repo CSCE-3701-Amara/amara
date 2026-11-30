@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"time"
 
+	authdatabase "github.com/CSCE-3701-Amara/amara/internal/auth/adapters/database"
+	authemail "github.com/CSCE-3701-Amara/amara/internal/integration/email"
 	invwdatabase "github.com/CSCE-3701-Amara/amara/internal/invw/adapters/database"
 	"github.com/CSCE-3701-Amara/amara/internal/invw/adapters/judge0"
 	"github.com/CSCE-3701-Amara/amara/internal/platform/config"
@@ -47,6 +49,24 @@ func run() error {
 	}
 	defer dbSvc.Close()
 
+	reviewRepository, err := authdatabase.NewRegistrationRepository(dbSvc.Pool())
+	if err != nil {
+		return fmt.Errorf("create company registration review repository: %w", err)
+	}
+	reviewSender, err := authemail.NewSMTPSender(authemail.SMTPConfig{
+		Host: cfg.Email.SMTPHost, Port: cfg.Email.SMTPPort,
+		Username: cfg.Email.SMTPUsername, Password: cfg.Email.SMTPPassword,
+		From: cfg.Email.SMTPFrom,
+	})
+	if err != nil {
+		return fmt.Errorf("create company registration review sender: %w", err)
+	}
+
+	var workers sync.WaitGroup
+	defer func() {
+		stop()
+		workers.Wait()
+	}()
 	if baseURL := strings.TrimSpace(os.Getenv("JUDGE0_URL")); baseURL != "" {
 		var languages map[string]int
 		if raw := os.Getenv("JUDGE0_LANGUAGE_IDS"); raw != "" {
@@ -59,12 +79,14 @@ func run() error {
 		if err != nil {
 			return err
 		}
-		var grading sync.WaitGroup
-		grading.Go(func() {
+		workers.Go(func() {
 			gradeCode(ctx, logger, invwdatabase.NewAssessmentRepository(dbSvc.Pool()), runner)
 		})
-		defer grading.Wait()
 	}
+
+	workers.Go(func() {
+		deliverCompanyRegistrationReviews(ctx, logger, reviewRepository, reviewSender)
+	})
 
 	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()
@@ -89,6 +111,24 @@ func gradeCode(ctx context.Context, logger *slog.Logger, repo *invwdatabase.Asse
 		claimed, err := repo.GradeNextCodeAttempt(ctx, runner)
 		if err != nil && ctx.Err() == nil {
 			logger.Error("code grading failed", "error", err)
+		}
+		if claimed {
+			continue
+		}
+		timer := time.NewTimer(5 * time.Second)
+		select {
+		case <-ctx.Done():
+		case <-timer.C:
+		}
+		timer.Stop()
+	}
+}
+
+func deliverCompanyRegistrationReviews(ctx context.Context, logger *slog.Logger, repo *authdatabase.RegistrationRepository, sender authdatabase.CompanyRegistrationReviewSender) {
+	for ctx.Err() == nil {
+		claimed, err := repo.SendNextCompanyRegistrationReview(ctx, sender)
+		if err != nil && ctx.Err() == nil {
+			logger.Error("company registration review email delivery failed", "error", err)
 		}
 		if claimed {
 			continue

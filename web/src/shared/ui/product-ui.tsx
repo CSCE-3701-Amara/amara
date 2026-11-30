@@ -134,6 +134,7 @@ export function ConfirmDialog({
   confirmLabel,
   intent = "warning",
   reason = false,
+  reasonMaxLength = 5000,
   unavailable,
   onConfirm,
   onClose,
@@ -143,6 +144,7 @@ export function ConfirmDialog({
   confirmLabel: string;
   intent?: "success" | "warning" | "danger";
   reason?: boolean;
+  reasonMaxLength?: number;
   unavailable?: string;
   onConfirm?: (reason: string) => Promise<void>;
   onClose: () => void;
@@ -234,7 +236,7 @@ export function ConfirmDialog({
               id={reasonId}
               name="reason"
               required
-              maxLength={5000}
+              maxLength={reasonMaxLength}
               aria-invalid={reasonInvalid || undefined}
               aria-describedby={reasonInvalid ? errorId : undefined}
             />

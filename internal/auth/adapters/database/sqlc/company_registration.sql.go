@@ -52,10 +52,11 @@ func (q *Queries) CompanyRegistrationNumberExists(ctx context.Context, lower str
 const createCompanyRegistration = `-- name: CreateCompanyRegistration :one
 WITH request AS (
     INSERT INTO auth_company_registration_requests
-        (company_name, registration_number, email, password_hash, salt, status, created_at, reviewed_at)
+        (company_name, registration_number, email, password_hash, salt, status, created_at, reviewed_at, requester_name)
     VALUES ($1, $2, $3, $4, $5,
             CASE WHEN $6::boolean THEN 'approved' ELSE 'pending_review' END, $7::timestamp,
-            CASE WHEN $6::boolean THEN $7::timestamp END)
+            CASE WHEN $6::boolean THEN $7::timestamp END,
+            $8::text)
     RETURNING id, company_name, email, password_hash, salt, status, created_at
 ), company AS (
     INSERT INTO companies (id, legal_name, email, password_hash, salt, approved, created_at)
@@ -77,6 +78,7 @@ type CreateCompanyRegistrationParams struct {
 	Salt               []byte
 	AutoApprove        bool
 	CreatedAt          pgtype.Timestamp
+	RequesterName      pgtype.Text
 }
 
 type CreateCompanyRegistrationRow struct {
@@ -95,6 +97,7 @@ func (q *Queries) CreateCompanyRegistration(ctx context.Context, arg CreateCompa
 		arg.Salt,
 		arg.AutoApprove,
 		arg.CreatedAt,
+		arg.RequesterName,
 	)
 	var i CreateCompanyRegistrationRow
 	err := row.Scan(

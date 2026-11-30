@@ -17,12 +17,25 @@ import {
 import { ConfirmDialog, ProductHeading } from "@/shared/ui/product-ui";
 import e from "@/shared/ui/editor.module.css";
 import {
+  activeTaxonomyPath,
   createPosting,
   updatePosting,
   transitionPosting,
   deletePosting,
 } from "../api/job.api";
-import type { EmploymentType, Posting, PostingInput } from "../types/job.types";
+import type { Posting, PostingInput, TaxonomyList, TaxonomyValue } from "../types/job.types";
+
+function TaxonomyOptions({ values, current }: { values: TaxonomyValue[]; current?: string }) {
+  return (
+    <>
+      <option value="" disabled>Select an option</option>
+      {current && !values.some(({ code }) => current === code) && (
+        <option value={current}>{current} (current)</option>
+      )}
+      {values.map(({ code, label }) => <option key={code} value={code}>{label}</option>)}
+    </>
+  );
+}
 
 function PostingForm({
   initial,
@@ -34,6 +47,12 @@ function PostingForm({
   onDirtyChange?: (dirty: boolean) => void;
 }) {
   const router = useRouter();
+  const grades = useApiResource<TaxonomyList>(activeTaxonomyPath("job-grades"));
+  const types = useApiResource<TaxonomyList>(activeTaxonomyPath("job-types"));
+  const [grade, setGrade] = useState(initial?.seniority_level ?? "");
+  const [employmentType, setEmploymentType] = useState(initial?.employment_type ?? "");
+  const taxonomyLoading = grades.loading || types.loading;
+  const taxonomyReady = !!grades.data && !!types.data;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error>();
   const [message, setMessage] = useState("");
@@ -42,7 +61,7 @@ function PostingForm({
   const [invalidField, setInvalidField] = useState("");
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending.current) return;
+    if (pending.current || !taxonomyReady) return;
     const data = new FormData(event.currentTarget);
     const text = (name: string) => String(data.get(name) || "").trim();
     const number = (name: string) =>
@@ -58,7 +77,7 @@ function PostingForm({
       title: text("title"),
       description: text("description") || null,
       seniority_level: text("seniority_level"),
-      employment_type: text("employment_type") as EmploymentType,
+      employment_type: text("employment_type"),
       language: text("language") || null,
       location: text("location") || null,
       currency: text("currency") || null,
@@ -171,26 +190,26 @@ function PostingForm({
       <div className={e.grid}>
         <label className={e.field}>
           Seniority level
-          <input
+          <select
             name="seniority_level"
             required
-            defaultValue={initial?.seniority_level}
-          />
+            disabled={!grades.data}
+            value={grade}
+            onChange={(event) => setGrade(event.target.value)}
+          >
+            <TaxonomyOptions values={grades.data?.values ?? []} current={initial?.seniority_level} />
+          </select>
         </label>
         <label className={e.field}>
           Employment type
           <select
             name="employment_type"
-            defaultValue={initial?.employment_type || "on-site full-time"}
+            required
+            disabled={!types.data}
+            value={employmentType}
+            onChange={(event) => setEmploymentType(event.target.value)}
           >
-            {[
-              "on-site full-time",
-              "on-site part-time",
-              "remote full-time",
-              "remote part-time",
-            ].map((value) => (
-              <option key={value}>{value}</option>
-            ))}
+            <TaxonomyOptions values={types.data?.values ?? []} current={initial?.employment_type} />
           </select>
         </label>
         <label className={e.field}>
@@ -298,7 +317,10 @@ function PostingForm({
           {message}
         </p>
       )}
-      <button type="submit" className={s.primary} disabled={busy}>
+      <BusyState loading={taxonomyLoading} />
+      <ApiFeedback error={grades.error} retry={grades.reload} />
+      <ApiFeedback error={types.error} retry={types.reload} />
+      <button type="submit" className={s.primary} disabled={busy || !taxonomyReady}>
         {busy ? "Saving…" : initial ? "Save posting" : "Create draft"}
       </button>
     </form>
