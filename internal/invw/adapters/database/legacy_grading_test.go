@@ -3,17 +3,19 @@ package database
 import (
 	"context"
 	"encoding/json"
-	"github.com/CSCE-3701-Amara/amara/internal/testutil"
 	"testing"
+
+	ana "github.com/CSCE-3701-Amara/amara/internal/ana/domain"
+	"github.com/CSCE-3701-Amara/amara/internal/testutil"
 )
 
 type weightedRunner struct{}
 
-func (weightedRunner) Run(_ context.Context, _, _, input string) (string, bool, error) {
+func (weightedRunner) Run(_ context.Context, _, _, input string) (ana.SandboxResult, error) {
 	if input == "heavy" {
-		return "yes", true, nil
+		return ana.SandboxResult{Stdout: "yes", Succeeded: true, RuntimeMs: new(int64(42))}, nil
 	}
-	return "no", true, nil
+	return ana.SandboxResult{Stdout: "no", Succeeded: true}, nil
 }
 func TestLegacyWeightedGradingAndRecoveryPostgres(t *testing.T) {
 	pool := testutil.Postgres(t)
@@ -51,6 +53,14 @@ func TestLegacyWeightedGradingAndRecoveryPostgres(t *testing.T) {
 		var evidence json.RawMessage
 		if err := pool.QueryRow(ctx, `SELECT final_score,final_evidence FROM assessment_attempts`).Scan(&score, &evidence); err != nil || score != 90 {
 			t.Fatalf("score=%d evidence=%s error=%v", score, evidence, err)
+		}
+		var items []QuestionEvidence
+		if err := json.Unmarshal(evidence, &items); err != nil || len(items) != 1 {
+			t.Fatalf("unexpected evidence %s: %v", evidence, err)
+		}
+		timings := items[0].TestCaseRuntimesMs
+		if len(timings) != 2 || timings[0] == nil || *timings[0] != 42 || timings[1] != nil {
+			t.Fatalf("wrong test-case timings in %s", evidence)
 		}
 		if claimed, err := repo.GradeNextCodeAttempt(ctx, weightedRunner{}); claimed || err != nil {
 			t.Fatalf("repeat grading: %v %v", claimed, err)

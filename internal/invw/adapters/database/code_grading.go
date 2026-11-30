@@ -9,12 +9,13 @@ import (
 	"strings"
 	"time"
 
+	ana "github.com/CSCE-3701-Amara/amara/internal/ana/domain"
 	"github.com/CSCE-3701-Amara/amara/internal/invw/domain"
 	"github.com/jackc/pgx/v5"
 )
 
 type CodeRunner interface {
-	Run(ctx context.Context, language, source, input string) (stdout string, succeeded bool, err error)
+	Run(ctx context.Context, language, source, input string) (ana.SandboxResult, error)
 }
 
 type codeGradingQuestion struct {
@@ -35,7 +36,7 @@ func (r *AssessmentRepository) SaveMixedEvidence(ctx context.Context, attempt, c
 		return ErrAssessmentConflict
 	}
 	for _, item := range evidence {
-		if item.PassedCases != nil || item.TotalCases != nil ||
+		if item.PassedCases != nil || item.TotalCases != nil || item.TestCaseRuntimesMs != nil ||
 			(item.Score != nil && (*item.Score < 0 || *item.Score > 100)) {
 			return ErrAssessmentConflict
 		}
@@ -160,11 +161,12 @@ func (r *AssessmentRepository) GradeNextCodeAttempt(ctx context.Context, runner 
 							return true, fmt.Errorf("renew code grading lease for attempt %s: %w", attempt, err)
 						}
 					}
-					output, succeeded, err := runner.Run(ctx, q.Response.Language, q.Response.Code, test.Input)
+					run, err := runner.Run(ctx, q.Response.Language, q.Response.Code, test.Input)
 					if err != nil {
 						return true, fmt.Errorf("grade attempt %s, question %s: %w", attempt, q.ID, err)
 					}
-					if succeeded && normalizeCodeOutput(output) == normalizeCodeOutput(test.ExpectedOutput) {
+					item.TestCaseRuntimesMs = append(item.TestCaseRuntimesMs, run.RuntimeMs)
+					if run.Succeeded && normalizeCodeOutput(run.Stdout) == normalizeCodeOutput(test.ExpectedOutput) {
 						passed++
 						weighted += float64(test.Weight)
 					}

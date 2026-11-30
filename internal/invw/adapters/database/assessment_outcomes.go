@@ -177,11 +177,12 @@ func (r *AssessmentRepository) SaveAnswer(ctx context.Context, candidate, attemp
 // Evaluator integrations call FinalizeEvidence directly. Human callers are scoped
 // to their posting and can only provide evidence for human-evaluated questions.
 type QuestionEvidence struct {
-	QuestionID  string `json:"questionId"`
-	PassedCases *int   `json:"passedCases,omitempty"`
-	TotalCases  *int   `json:"totalCases,omitempty"`
-	Score       *int   `json:"score,omitempty"`
-	Notes       string `json:"notes,omitempty"`
+	QuestionID         string   `json:"questionId"`
+	PassedCases        *int     `json:"passedCases,omitempty"`
+	TotalCases         *int     `json:"totalCases,omitempty"`
+	TestCaseRuntimesMs []*int64 `json:"testCaseRuntimesMs,omitempty"`
+	Score              *int     `json:"score,omitempty"`
+	Notes              string   `json:"notes,omitempty"`
 }
 
 func (r *AssessmentRepository) FinalizeEvidence(ctx context.Context, attemptID, company string, evidence []QuestionEvidence) error {
@@ -255,7 +256,7 @@ func (r *AssessmentRepository) FinalizeEvidence(ctx context.Context, attemptID, 
 							OR (e.item->>'totalCases')::int IS DISTINCT FROM jsonb_array_length(q.question->'test_cases')
 							OR NOT coalesce((e.item->>'passedCases')::int BETWEEN 0 AND (e.item->>'totalCases')::int, false)
 						ELSE
-							e.item ? 'passedCases' OR e.item ? 'totalCases'
+							e.item ? 'passedCases' OR e.item ? 'totalCases' OR e.item ? 'testCaseRuntimesMs'
 							OR ((`+behavioralQuestion+`) = (e.item ? 'score'))
 						END
 				)

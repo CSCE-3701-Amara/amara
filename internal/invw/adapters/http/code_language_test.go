@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+
+	ana "github.com/CSCE-3701-Amara/amara/internal/ana/domain"
 )
 
 type languageRunner struct{}
 
-func (languageRunner) Run(context.Context, string, string, string) (string, bool, error) {
-	return "", true, nil
+func (languageRunner) Run(context.Context, string, string, string) (ana.SandboxResult, error) {
+	return ana.SandboxResult{Succeeded: true}, nil
 }
 func (languageRunner) SupportedLanguages() []string { return []string{"go", "python"} }
 

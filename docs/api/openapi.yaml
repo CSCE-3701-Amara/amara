@@ -3970,6 +3970,8 @@ paths:
       responses:
         '200':
           description: Owning-company view of submitted responses, question identities and available evaluation evidence.
+            Graded code evidence can include testCaseRuntimesMs, an array of elapsed sandbox milliseconds in
+            test-case order. A null entry means the sandbox supplied no timing for that execution.
         '404':
           $ref: '#/components/responses/NotFound'
     post:
@@ -6007,11 +6009,17 @@ paths:
                 required:
                 - stdout
                 - succeeded
+                - runtimeMs
                 properties:
                   stdout:
                     type: string
                   succeeded:
                     type: boolean
+                  runtimeMs:
+                    type: [integer, 'null']
+                    minimum: 0
+                    description: Elapsed execution time measured by the sandbox and rounded to the nearest millisecond.
+                      Excludes queueing and polling. Null when no measurement is available.
         '409':
           $ref: '#/components/responses/Conflict'
         '429':

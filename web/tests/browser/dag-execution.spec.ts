@@ -114,7 +114,7 @@ for (const variant of ["/coding", ""]) {
       `**/v1/assessment-attempts/${ids.application}/run`,
       (route) => {
         body = route.request().postDataJSON();
-        return route.fulfill({ json: { stdout: "hello\n", succeeded: true } });
+        return route.fulfill({ json: { stdout: "hello\n", succeeded: true, runtimeMs: 0 } });
       },
     );
     await page.goto(`/candidate/assessments/${ids.application}${variant}`);
@@ -132,6 +132,7 @@ for (const variant of ["/coding", ""]) {
     await expect(
       page.getByRole("status").filter({ hasText: "hello" }),
     ).toBeVisible();
+    await expect(page.getByText("Runtime: 0 ms", { exact: true })).toBeVisible();
     expect(body).toMatchObject({
       source: "print(input())",
       language: "python",

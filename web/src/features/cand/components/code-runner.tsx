@@ -17,12 +17,14 @@ export function CodeRunner({
 }) {
   const [stdin, input] = useState("");
   const [output, setOutput] = useState("");
+  const [runtimeMs, setRuntimeMs] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   async function run() {
     if (busy) return;
     setBusy(true);
+    setRuntimeMs(null);
     try {
-      const r = await apiRequest<{ stdout: string; succeeded: boolean }>(
+      const r = await apiRequest<{ stdout: string; succeeded: boolean; runtimeMs: number | null }>(
         `/v1/assessment-attempts/${resourceId(attemptId)}/run`,
         { method: "POST", body: { questionId, source, language, stdin } },
       );
@@ -30,6 +32,7 @@ export function CodeRunner({
         r.stdout +
           (r.succeeded ? "" : "\nProgram did not complete successfully."),
       );
+      setRuntimeMs(r.runtimeMs);
     } catch (e) {
       setOutput(e instanceof Error ? e.message : "Execution failed");
     } finally {
@@ -52,6 +55,7 @@ export function CodeRunner({
       <pre role="status" aria-live="polite">
         {output}
       </pre>
+      {runtimeMs != null && <p>Runtime: {runtimeMs} ms</p>}
       <p>Runs use your input. Saving and submitting are separate actions.</p>
     </section>
   );

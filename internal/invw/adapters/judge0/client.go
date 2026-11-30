@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	ana "github.com/CSCE-3701-Amara/amara/internal/ana/domain"
 )
 
 type Client struct {
@@ -52,10 +54,10 @@ func New(baseURL, token string, languages map[string]int, allowLocalHTTP bool) (
 	}, nil
 }
 
-func (c *Client) Run(ctx context.Context, language, source, input string) (string, bool, error) {
+func (c *Client) Run(ctx context.Context, language, source, input string) (ana.SandboxResult, error) {
 	id, ok := c.languages[strings.ToLower(strings.TrimSpace(language))]
 	if !ok {
-		return "", false, errors.New("saved language has no Judge0 mapping")
+		return ana.SandboxResult{}, errors.New("saved language has no Judge0 mapping")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -66,14 +68,14 @@ func (c *Client) Run(ctx context.Context, language, source, input string) (strin
 		"memory_limit": 128000, "max_file_size": 64,
 	})
 	if err != nil {
-		return "", false, err
+		return ana.SandboxResult{}, err
 	}
 	var created struct{ Token string }
 	if err := c.request(ctx, http.MethodPost, "/submissions?base64_encoded=true&wait=false", body, &created); err != nil {
-		return "", false, err
+		return ana.SandboxResult{}, err
 	}
 	if created.Token == "" {
-		return "", false, errors.New("Judge0 returned an empty submission token")
+		return ana.SandboxResult{}, errors.New("Judge0 returned an empty submission token")
 	}
 
 	ticker := time.NewTicker(500 * time.Millisecond)
@@ -82,38 +84,43 @@ func (c *Client) Run(ctx context.Context, language, source, input string) (strin
 		var result struct {
 			Stdout        string
 			Stderr        string
-			CompileOutput string `json:"compile_output"`
+			CompileOutput string          `json:"compile_output"`
+			WallTime      json.RawMessage `json:"wall_time"`
 			Status        struct{ ID int }
 		}
-		path := "/submissions/" + url.PathEscape(created.Token) + "?base64_encoded=true&fields=stdout,stderr,compile_output,status"
+		path := "/submissions/" + url.PathEscape(created.Token) + "?base64_encoded=true&fields=stdout,stderr,compile_output,status,wall_time"
 		if err := c.request(ctx, http.MethodGet, path, nil, &result); err != nil {
-			return "", false, err
+			return ana.SandboxResult{}, err
 		}
 		switch result.Status.ID {
 		case 1, 2:
 			select {
 			case <-ctx.Done():
-				return "", false, ctx.Err()
+				return ana.SandboxResult{}, ctx.Err()
 			case <-ticker.C:
 			}
-		case 3:
-			out, err := base64.StdEncoding.DecodeString(result.Stdout)
-			if err != nil {
-				return "", false, errors.New("Judge0 returned invalid output encoding")
+		case 3, 4, 5, 6, 7, 8, 9, 10, 11, 12:
+			run := ana.SandboxResult{Succeeded: result.Status.ID == 3}
+			outputs := []string{result.Stdout}
+			if !run.Succeeded {
+				outputs = append(outputs, result.Stderr, result.CompileOutput)
 			}
-			return string(out), true, nil
-		case 4, 5, 6, 7, 8, 9, 10, 11, 12:
-			diagnostics := ""
-			for _, raw := range []string{result.Stdout, result.Stderr, result.CompileOutput} {
+			for _, raw := range outputs {
 				b, err := base64.StdEncoding.DecodeString(raw)
 				if err != nil {
-					return "", false, errors.New("Judge0 returned invalid output encoding")
+					return ana.SandboxResult{}, errors.New("Judge0 returned invalid output encoding")
 				}
-				diagnostics += string(b)
+				run.Stdout += string(b)
 			}
-			return diagnostics, false, nil
+			var seconds json.Number
+			if json.Unmarshal(result.WallTime, &seconds) == nil {
+				if elapsed, err := seconds.Float64(); err == nil {
+					run.RuntimeMs = ana.RuntimeMilliseconds(elapsed)
+				}
+			}
+			return run, nil
 		default:
-			return "", false, fmt.Errorf("unexpected Judge0 submission status %d", result.Status.ID)
+			return ana.SandboxResult{}, fmt.Errorf("unexpected Judge0 submission status %d", result.Status.ID)
 		}
 	}
 }

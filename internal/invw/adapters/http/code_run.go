@@ -80,10 +80,10 @@ func (h *AssessmentHandler) runCode(c *gin.Context) {
 	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 25*time.Second)
 	defer cancel()
-	out, success, err := h.runner.Run(ctx, body.Language, body.Source, body.Stdin)
+	run, err := h.runner.Run(ctx, body.Language, body.Source, body.Stdin)
 	if err != nil {
 		writeError(c, 503, "execution_unavailable", "Execution could not complete. Retry shortly.")
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"stdout": out, "succeeded": success})
+	c.JSON(http.StatusOK, run)
 }
