@@ -33,6 +33,7 @@ export interface RegistrationRequest {
   lastName?: string;
   companyName?: string;
   registrationNumber?: string;
+  requesterName?: string;
 }
 export interface RegistrationResponse {
   id: string;

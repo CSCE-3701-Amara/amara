@@ -247,7 +247,14 @@ function AuthScreen({
         }
         const result = await registerAccount(
           kind,
-          { email: email.trim(), password, ...name },
+          {
+            email: email.trim(),
+            password,
+            ...name,
+            ...(company && String(data.get("requesterName") || "").trim()
+              ? { requesterName: String(data.get("requesterName") || "").trim() }
+              : {}),
+          },
           request.signal,
         );
         if (request.signal.aborted) return;
@@ -388,7 +395,11 @@ function AuthScreen({
                 Candidate
               </Link>
             </nav>
-            <p className={styles.requiredNote}>All fields are required.</p>
+            <p className={styles.requiredNote}>
+              {company && registration
+                ? "All fields except requester name are required."
+                : "All fields are required."}
+            </p>
             <div
               className={registration && company ? styles.row : styles.fields}
             >
@@ -452,6 +463,14 @@ function AuthScreen({
                       required
                       maxLength={100}
                       placeholder="Enter tax number"
+                    />
+                    <FormField
+                      id="requesterName"
+                      name="requesterName"
+                      label="Requester name (optional)"
+                      maxLength={200}
+                      autoComplete="name"
+                      placeholder="Name of the person submitting"
                     />
                   </>
                 ) : (

@@ -133,6 +133,7 @@ for (const company of [false, true]) {
           expect(body).toMatchObject({
             companyName: "Acme",
             registrationNumber: "123456",
+            requesterName: "Nadia Khoury",
           });
         else
           expect(body).toMatchObject({
@@ -167,6 +168,10 @@ for (const company of [false, true]) {
         exact: true,
       })
       .fill(company ? "123456" : "Ali");
+    if (company)
+      await page
+        .getByLabel("Requester name (optional)", { exact: true })
+        .fill("Nadia Khoury");
     await page
       .getByRole("button", { name: "Create account", exact: true })
       .click();
