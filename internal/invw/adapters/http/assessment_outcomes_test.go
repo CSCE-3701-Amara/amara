@@ -359,16 +359,14 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 	if claimed, err := repo.GradeNextCodeAttempt(ctx, runner); claimed || err != nil {
 		t.Fatalf("repeat grading sweep: claimed=%v: %v", claimed, err)
 	}
-	if err := repo.FinalizeEvidence(ctx, id, "", evidence); err != nil {
-		t.Fatal(err)
-	}
 	_, _, status, _ = load(3)
 	if status != "scored" {
-		t.Fatalf("expected finalized coding evidence, got %s", status)
+		t.Fatalf("expected automatically scored coding evidence, got %s", status)
 	}
-	assertStage(3, "held", nil)
+	score := 50
+	assertStage(3, "held", &score)
 	review := request(http.MethodGet, codingPath+"/evaluation", "company", "", http.StatusOK)
-	for _, want := range []string{`"finalScore":null`, `"passedCases":1`, `"totalCases":1`, question} {
+	for _, want := range []string{`"finalScore":50`, `"passedCases":1`, `"totalCases":1`, question} {
 		if !strings.Contains(string(review), want) {
 			t.Fatalf("coding evidence missing %s: %s", want, review)
 		}

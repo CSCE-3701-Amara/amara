@@ -66,7 +66,7 @@ func TestCodeGradingPassRateAndLegacyWeightedRecoveryPostgres(t *testing.T) {
 	exec(`UPDATE assessment_attempts
 		SET status='pending_grading',
 			configuration_snapshot='{"modules":[{"id":"m","configuration":{"definition":{"type":"coding","minimum_tests_passed":1}}}]}',
-			final_score=NULL, final_evidence=NULL, code_grading_retry_at=NULL
+			final_score=NULL, final_evidence=NULL, evaluated_at=NULL, code_grading_retry_at=NULL
 		WHERE id=md5('t')::uuid`)
 	if claimed, err := repo.GradeNextCodeAttempt(ctx, weightedRunner{}); !claimed || err != nil {
 		t.Fatalf("grade pass rate: %v %v", claimed, err)
@@ -86,7 +86,7 @@ func TestCodeGradingPassRateAndLegacyWeightedRecoveryPostgres(t *testing.T) {
 	exec(`UPDATE assessment_attempts
 		SET status='pending_grading',
 			configuration_snapshot='{"modules":[{"id":"m","configuration":{"definition":{"type":"coding","threshold":80}}}]}',
-			final_score=NULL, final_evidence=NULL, code_grading_retry_at=NULL
+			final_score=NULL, final_evidence=NULL, evaluated_at=NULL, code_grading_retry_at=NULL
 		WHERE id=md5('t')::uuid`)
 	if claimed, err := repo.GradeNextCodeAttempt(ctx, weightedRunner{}); !claimed || err != nil {
 		t.Fatalf("restore legacy weighted grading: %v %v", claimed, err)
