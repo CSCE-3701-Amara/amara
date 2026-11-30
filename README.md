@@ -225,3 +225,16 @@ with `DATABASE_URL` set for the intended environment and the administrator passw
 standard input by your secret manager. The command creates an administrator account and prints its ID.
 Sign in through `POST /v1/auth/sessions` with the administrator email and password, then submit the
 same credentials with the MFA code delivered to that email.
+
+## Assessment IDE telemetry
+
+Candidates can opt in separately for each active coding attempt. The service
+accepts only event timestamps, event kinds, and paste sizes. It associates
+events with the authenticated candidate's attempt. The browser retains pending
+events in memory during a connection interruption and retries while the
+workspace is open. Disabling telemetry deletes stored events for that attempt.
+
+Raw events expire seven days after receipt. The worker sweeps expired data
+hourly and removes expired consent records. Raw events are available to the
+backend and have no employer-facing endpoint. Apply the telemetry migration
+before deploying its API and worker.

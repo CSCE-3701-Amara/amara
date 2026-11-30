@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	anadatabase "github.com/CSCE-3701-Amara/amara/internal/ana/adapters/database"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -88,10 +89,19 @@ func run() error {
 		deliverCompanyRegistrationReviews(ctx, logger, reviewRepository, reviewSender)
 	})
 
+	telemetry := anadatabase.NewIDETelemetry(dbSvc.Pool())
+	var nextTelemetryPurge time.Time
 	offers := invwdatabase.NewOfferRepository(dbSvc.Pool())
 	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()
 	for {
+		if now := time.Now(); !now.Before(nextTelemetryPurge) {
+			if err := telemetry.PurgeExpired(ctx); err != nil && ctx.Err() == nil {
+				logger.Error("IDE telemetry retention sweep failed", "error", err)
+			} else {
+				nextTelemetryPurge = now.Add(time.Hour)
+			}
+		}
 		if err := invwdatabase.SpawnAssessmentInstances(ctx, dbSvc.Pool()); err != nil && ctx.Err() == nil {
 			logger.Error("assessment instance sweep failed", "error", err)
 		}

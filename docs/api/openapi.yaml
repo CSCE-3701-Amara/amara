@@ -4804,6 +4804,98 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /v1/assessment-attempts/{attemptId}/ide-telemetry/consent:
+    parameters:
+      - $ref: '#/components/parameters/AttemptId'
+    get:
+      summary: Read coding assessment telemetry consent
+      operationId: getAssessmentTelemetryConsent
+      tags: [Assessments]
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Current consent and notice version for the authenticated candidate.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [enabled, noticeVersion]
+                properties:
+                  enabled: { type: boolean }
+                  noticeVersion: { type: integer }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+    put:
+      summary: Grant or withdraw coding assessment telemetry consent
+      operationId: setAssessmentTelemetryConsent
+      tags: [Assessments]
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [enabled, noticeVersion]
+              properties:
+                enabled: { type: boolean }
+                noticeVersion: { type: integer }
+      responses:
+        '204':
+          description: Saved the consent decision. Withdrawal deletes stored events for the attempt.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /v1/assessment-attempts/{attemptId}/ide-telemetry/events:
+    parameters:
+      - $ref: '#/components/parameters/AttemptId'
+    post:
+      summary: Ingest IDE event metadata for a consenting coding attempt
+      operationId: ingestAssessmentTelemetry
+      tags: [Assessments]
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [events]
+              properties:
+                events:
+                  type: array
+                  minItems: 1
+                  maxItems: 32
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [id, kind, occurredAt]
+                    properties:
+                      id: { type: string, format: uuid }
+                      kind: { type: string, enum: [keystroke, paste, focus_loss, focus_return] }
+                      occurredAt: { type: string, format: date-time }
+                      pasteSize: { type: integer, minimum: 1, maximum: 65536 }
+      responses:
+        '204':
+          description: Accepted metadata. Duplicate identifiers and out-of-window timestamps are ignored.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
   /v1/assessment-attempts/{attemptId}/submissions:
     parameters:
       - $ref: '#/components/parameters/AttemptId'

@@ -1,0 +1,162 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { ApiError, apiRequest, resourceId } from "@/shared/lib/api-client";
+
+type EventMetadata =
+  | { kind: "keystroke" | "focus_loss" | "focus_return" }
+  | { kind: "paste"; pasteSize: number };
+
+type TelemetryEvent = EventMetadata & { id: string; occurredAt: string };
+type Consent = { enabled: boolean; noticeVersion: number };
+
+const intervalMs = 400;
+const batchSize = 32;
+const queueSize = 1024;
+
+export function AssessmentTelemetry({
+  attemptId,
+  children,
+}: {
+  attemptId: string;
+  children: ReactNode;
+}) {
+  const path = `/v1/assessment-attempts/${resourceId(attemptId)}/ide-telemetry`;
+  const [consent, setConsent] = useState<Consent>();
+  const [paused, setPaused] = useState(false);
+  const [changing, setChanging] = useState(false);
+  const [error, setError] = useState("");
+  const queue = useRef<TelemetryEvent[]>([]);
+  const enabled = consent?.enabled === true && !paused;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    apiRequest<Consent>(`${path}/consent`, { signal: controller.signal })
+      .then(setConsent)
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setError(
+            "Telemetry preferences are unavailable. You can continue your assessment.",
+          );
+        }
+      });
+    return () => controller.abort();
+  }, [path]);
+
+  async function changeConsent(enabled: boolean) {
+    if (!consent || changing) return;
+    setChanging(true);
+    setError("");
+    if (!enabled) {
+      queue.current = [];
+      setPaused(true);
+    }
+    try {
+      await apiRequest(`${path}/consent`, {
+        method: "PUT",
+        body: { enabled, noticeVersion: consent.noticeVersion },
+      });
+      setConsent({ ...consent, enabled });
+      setPaused(false);
+    } catch {
+      setError("The preference could not be saved. Please try again.");
+    } finally {
+      setChanging(false);
+    }
+  }
+
+  const record = useCallback(
+    (metadata: EventMetadata) => {
+      if (!enabled || queue.current.length >= queueSize) return;
+      queue.current.push({
+        ...metadata,
+        id: crypto.randomUUID(),
+        occurredAt: new Date().toISOString(),
+      });
+    },
+    [enabled],
+  );
+
+  useEffect(() => {
+    if (!enabled) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    let delay = intervalMs;
+
+    const flush = async () => {
+      try {
+        if (queue.current.length) {
+          const events = queue.current.slice(0, batchSize);
+          await apiRequest(`${path}/events`, {
+            method: "POST",
+            body: { events },
+            signal: controller.signal,
+          });
+          if (!controller.signal.aborted) queue.current.splice(0, events.length);
+        }
+        delay = intervalMs;
+      } catch (cause) {
+        if (controller.signal.aborted) return;
+        if (
+          cause instanceof ApiError &&
+          cause.status >= 400 &&
+          cause.status < 500 &&
+          cause.status !== 408 &&
+          cause.status !== 429
+        ) {
+          queue.current = [];
+          setPaused(true);
+          setError("Telemetry stopped. You can continue your assessment.");
+          return;
+        }
+        delay = Math.min(delay * 2, 8000);
+      }
+      if (!controller.signal.aborted) timer = setTimeout(flush, delay);
+    };
+
+    timer = setTimeout(flush, delay);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+      queue.current = [];
+    };
+  }, [enabled, path]);
+
+  return (
+    <>
+      <fieldset>
+        <legend>Optional assessment telemetry</legend>
+        <p>
+          With your permission, Amara records interaction timestamps, paste sizes,
+          and when this assessment loses or regains focus. This never includes
+          the keys you pressed, pasted text, or other sites you visit. Interaction
+          records expire after seven days. You can continue without sharing.
+        </p>
+        {consent && (
+          <button
+            type="button"
+            disabled={changing}
+            onClick={() => void changeConsent(!consent.enabled)}
+          >
+            {consent.enabled ? "Turn off and delete telemetry" : "Allow telemetry"}
+          </button>
+        )}
+        {error && <p role="status">{error}</p>}
+      </fieldset>
+      <div
+        onInput={(event) => {
+          // One event per composition or direct edit, without reading editor contents.
+          const input = event.nativeEvent as InputEvent;
+          if (
+            event.target instanceof HTMLTextAreaElement &&
+            input.inputType === "insertCompositionText"
+          ) {
+            record({ kind: "keystroke" });
+          }
+        }}
+      >
+        {children}
+      </div>
+    </>
+  );
+}
