@@ -7159,6 +7159,8 @@ paths:
                 - stdout
                 - succeeded
                 - runtimeMs
+                - peakMemoryBytes
+                - complexityEstimate
                 properties:
                   stdout:
                     type: string
@@ -7169,6 +7171,13 @@ paths:
                     minimum: 0
                     description: Elapsed execution time measured by the sandbox and rounded to the nearest millisecond.
                       Excludes queueing and polling. Null when no measurement is available.
+                  peakMemoryBytes:
+                    type: [integer, 'null']
+                    minimum: 0
+                    description: Peak memory measured by the sandbox, in bytes. Null when unavailable.
+                  complexityEstimate:
+                    type: string
+                    description: Static approximation of source complexity or Unknown when unavailable.
         '409':
           $ref: '#/components/responses/Conflict'
         '429':

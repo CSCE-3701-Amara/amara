@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -93,9 +94,10 @@ func (c *Client) RunGradingCase(ctx context.Context, language, source, input str
 			Stderr        string
 			CompileOutput string          `json:"compile_output"`
 			WallTime      json.RawMessage `json:"wall_time"`
+			Memory        *int64          `json:"memory"`
 			Status        struct{ ID int }
 		}
-		path := "/submissions/" + url.PathEscape(created.Token) + "?base64_encoded=true&fields=stdout,stderr,compile_output,status,wall_time"
+		path := "/submissions/" + url.PathEscape(created.Token) + "?base64_encoded=true&fields=stdout,stderr,compile_output,status,wall_time,memory"
 		if err := c.request(ctx, http.MethodGet, path, nil, &result); err != nil {
 			return domain.CodeGradingResult{}, err
 		}
@@ -119,6 +121,11 @@ func (c *Client) RunGradingCase(ctx context.Context, language, source, input str
 				}
 				graded.Output += string(b)
 			}
+			memory, err := judge0MemoryBytes(result.Memory)
+			if err != nil {
+				return domain.CodeGradingResult{}, err
+			}
+			graded.PeakMemoryBytes = memory
 			var seconds json.Number
 			if json.Unmarshal(result.WallTime, &seconds) == nil {
 				if elapsed, err := seconds.Float64(); err == nil {
@@ -134,6 +141,17 @@ func (c *Client) RunGradingCase(ctx context.Context, language, source, input str
 			return domain.CodeGradingResult{}, fmt.Errorf("unexpected Judge0 submission status %d", result.Status.ID)
 		}
 	}
+}
+
+func judge0MemoryBytes(memory *int64) (*int64, error) {
+	if memory == nil {
+		return nil, nil
+	}
+	if *memory < 0 || *memory > math.MaxInt64/1024 {
+		return nil, errors.New("Judge0 returned invalid memory usage")
+	}
+	bytes := *memory * 1024
+	return &bytes, nil
 }
 
 func (c *Client) request(ctx context.Context, method, path string, body []byte, result any) error {

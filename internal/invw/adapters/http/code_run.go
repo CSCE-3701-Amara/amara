@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	authhttp "github.com/CSCE-3701-Amara/amara/internal/auth/adapters/http"
 	"github.com/CSCE-3701-Amara/amara/internal/invw/adapters/database"
+	"github.com/CSCE-3701-Amara/amara/internal/invw/domain"
 	"github.com/gin-gonic/gin"
 	"net/http"
 	"time"
@@ -85,5 +86,8 @@ func (h *AssessmentHandler) runCode(c *gin.Context) {
 		writeError(c, 503, "execution_unavailable", "Execution could not complete. Retry shortly.")
 		return
 	}
-	c.JSON(http.StatusOK, run)
+	c.JSON(http.StatusOK, struct {
+		domain.CodeGradingResult
+		ComplexityEstimate string `json:"complexityEstimate"`
+	}{run, domain.EstimateTimeComplexity(body.Language, body.Source)})
 }

@@ -51,7 +51,7 @@ func TestRun(t *testing.T) {
 					if !slices.Contains(strings.Split(r.URL.Query().Get("fields"), ","), "wall_time") {
 						t.Error("poll did not request wall_time")
 					}
-					result := map[string]any{"status": map[string]int{"id": tc.status}, "stdout": "b3V0cHV0Cg==", "compile_output": "c3ludGF4IGVycm9y"}
+					result := map[string]any{"status": map[string]int{"id": tc.status}, "stdout": "b3V0cHV0Cg==", "compile_output": "c3ludGF4IGVycm9y", "memory": 12}
 					if tc.wallTime != "" {
 						result["wall_time"] = json.RawMessage(tc.wallTime)
 					}
@@ -72,6 +72,9 @@ func TestRun(t *testing.T) {
 			}
 			if run.Succeeded != tc.succeeded || (err != nil) != tc.wantError || (run.Succeeded && run.Output != "output\n") {
 				t.Fatalf("Run = %+v, %v", run, err)
+			}
+			if !tc.wantError && (run.PeakMemoryBytes == nil || *run.PeakMemoryBytes != 12*1024) {
+				t.Fatalf("peak memory = %v, want %d bytes", run.PeakMemoryBytes, 12*1024)
 			}
 			if (run.RuntimeErrorStatus != 0) != (tc.status == 11) || run.TimedOut != (tc.status == 5) {
 				t.Fatalf("unexpected failure metadata: %+v", run)

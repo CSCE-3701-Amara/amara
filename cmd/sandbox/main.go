@@ -27,6 +27,7 @@ type result struct {
 	Stdout   string    `json:"stdout"`
 	Stderr   string    `json:"stderr"`
 	WallTime string    `json:"wall_time,omitempty"`
+	Memory   *int64    `json:"memory"`
 	Created  time.Time `json:"-"`
 }
 
@@ -239,8 +240,10 @@ func (s *service) execute(token string, language int, source, stdin []byte) {
 	cmd.Stdout = &out
 	cmd.Stderr = &stderr
 	err = cmd.Run()
+	stderrBytes, memory := extractPeakMemory(stderr.data, "amara-memory-"+name)
 	job.Stdout = base64.StdEncoding.EncodeToString(out.data)
-	job.Stderr = base64.StdEncoding.EncodeToString(stderr.data)
+	job.Stderr = base64.StdEncoding.EncodeToString(stderrBytes)
+	job.Memory = memory
 	if ctx.Err() != nil {
 		job.Status.ID = statusTimeLimit
 		return
@@ -260,7 +263,6 @@ func (s *service) execute(token string, language int, source, stdin []byte) {
 }
 
 func dockerArgs(name string, config languageConfig, sourcePath string) []string {
-	program := append([]string{"timeout", "-k", "1s", "8s"}, config.program...)
 	return append([]string{
 		"run", "--rm", "--pull=never", "--name", name,
 		"--label", "amara.sandbox=true", "--network", "none", "--read-only",
@@ -269,7 +271,27 @@ func dockerArgs(name string, config languageConfig, sourcePath string) []string 
 		"--cpus", "1", "--user", "65534:65534",
 		"--tmpfs", "/tmp:rw,noexec,nosuid,size=16m",
 		"--volume", sourcePath + ":" + config.filename + ":ro,Z", "-i", config.image,
-	}, program...)
+		"sh", "-c", `"$@"; status=$?; peak=$(cat /sys/fs/cgroup/memory.peak 2>/dev/null) || peak=; case "$peak" in ''|*[!0-9]*) ;; *) printf '\000%s:%s\000' "$0" "$(((peak + 1023) / 1024))" >&2 ;; esac; exit "$status"`,
+		"amara-memory-" + name,
+	}, append([]string{"timeout", "-k", "1s", "8s"}, config.program...)...)
+}
+
+func extractPeakMemory(stderr []byte, marker string) ([]byte, *int64) {
+	prefix := []byte("\x00" + marker + ":")
+	start := bytes.LastIndex(stderr, prefix)
+	if start < 0 {
+		return stderr, nil
+	}
+	valueStart := start + len(prefix)
+	end := bytes.IndexByte(stderr[valueStart:], '\x00')
+	if end < 0 || valueStart+end != len(stderr)-1 {
+		return stderr, nil
+	}
+	memory, err := strconv.ParseInt(string(stderr[valueStart:valueStart+end]), 10, 64)
+	if err != nil || memory < 0 {
+		return stderr[:start], nil
+	}
+	return stderr[:start], &memory
 }
 
 func removeContainer(name string) {
