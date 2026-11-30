@@ -10688,6 +10688,10 @@ components:
           type:
             - boolean
             - 'null'
+        companyBanAvailable:
+          type: boolean
+          default: false
+          description: Advertised for companies when posting lifecycle effects are configured and company ban and reinstatement are available.
         banReason:
           type:
             - string
