@@ -287,13 +287,10 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 		ON a.stage_execution_id=se.id WHERE a.id=$1::uuid`, id).Scan(&codingStageStatus); err != nil || codingStageStatus != "pending_grading" {
 		t.Fatalf("pending coding outcome advanced: %s (%v)", codingStageStatus, err)
 	}
-	passed = 1
 	var secondQuestion string
 	if err := pool.QueryRow(ctx, `SELECT md5($1::text||':1:2')::uuid::text`, id).Scan(&secondQuestion); err != nil {
 		t.Fatal(err)
 	}
-	failed := 0
-	evidence = append(evidence, database.QuestionEvidence{QuestionID: secondQuestion, PassedCases: &failed, TotalCases: &total})
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/unavailable/") {
 			w.WriteHeader(http.StatusServiceUnavailable)
