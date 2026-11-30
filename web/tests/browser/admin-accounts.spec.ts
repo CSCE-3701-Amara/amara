@@ -58,7 +58,8 @@ test("admin can search, inspect, and ban an account with an audited reason", asy
   await dialog.getByRole("button", { name: "Ban account", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   expect(actionBody).toEqual({ action: "ban", reason: "Verified fraudulent listing" });
-  await expect(page.getByText("Banned", { exact: true })).toBeVisible();
+  await expect(page.getByText("Amina Foods was banned.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Banned", { exact: true }).last()).toBeVisible();
 });
 
 test("account action failure stays visible and leaves the confirmation open", async ({
@@ -142,7 +143,10 @@ test("interviewer creation requires and submits an approved company association"
   await form.getByLabel("Name").fill("Mina Youssef");
   await form.getByLabel("Email").fill("mina@example.com");
   await form.getByLabel("Approved company ID").fill(account.id);
-  await form.getByRole("button", { name: "Create and send activation code" }).click();
+  await form.getByRole("button", { name: "Review account creation" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Mina Youssef");
+  await dialog.getByRole("button", { name: "Create and send activation code" }).click();
   await expect.poll(() => createdBody?.accountType).toBe("interviewer");
   expect(createdBody).toEqual({
     accountType: "interviewer",
@@ -150,5 +154,8 @@ test("interviewer creation requires and submits an approved company association"
     email: "mina@example.com",
     companyId: account.id,
   });
+  await expect(page.getByText(/Account created for mina@example.com/)).toContainText(
+    "An activation code was sent by email.",
+  );
   await expect(page.getByText("pending activation")).toBeVisible();
 });

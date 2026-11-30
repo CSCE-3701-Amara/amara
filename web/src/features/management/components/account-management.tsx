@@ -56,6 +56,23 @@ function actionsFor(account: ManagedAccount): AccountAction[] {
   return actions;
 }
 
+function pendingActionMessage(action: AccountAction, name: string, email: string) {
+  switch (action) {
+    case "ban":
+      return `${name} was banned.`;
+    case "unban":
+      return `${name} was reinstated.`;
+    case "deactivate":
+      return `${name} was deactivated.`;
+    case "reactivate":
+      return `${name} was reactivated.`;
+    case "delete":
+      return `${name} was deleted.`;
+    case "reset_credentials":
+      return `A one-time account code was sent to ${email}.`;
+  }
+}
+
 /** Search, review, provision, and administer the API's safe account projection. */
 export function AccountManagement() {
   const [accountType, setAccountType] = useState<AccountType>("candidate");
@@ -63,9 +80,14 @@ export function AccountManagement() {
   const [offset, setOffset] = useState(0);
   const [selectedId, setSelectedId] = useState("");
   const [showCreate, setShowCreate] = useState(false);
-  const [createError, setCreateError] = useState("");
-  const [createBusy, setCreateBusy] = useState(false);
   const [mutationError, setMutationError] = useState("");
+  const [successMessage, setSuccessMessage] = useState("");
+  const [pendingCreate, setPendingCreate] = useState<{
+    accountType: AccountType;
+    name: string;
+    email: string;
+    companyId?: string;
+  } | null>(null);
   const [pendingAction, setPendingAction] = useState<AccountAction | null>(null);
   const query = new URLSearchParams({
     accountType,
@@ -89,9 +111,10 @@ export function AccountManagement() {
     setOffset(0);
     setSelectedId("");
     setMutationError("");
+    setSuccessMessage("");
   }
 
-  async function createAccount(event: React.FormEvent<HTMLFormElement>) {
+  function reviewAccount(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const body: {
@@ -106,34 +129,36 @@ export function AccountManagement() {
     };
     if (accountType === "interviewer")
       body.companyId = String(form.get("companyId") || "").trim();
-    setCreateBusy(true);
-    setCreateError("");
-    try {
-      const created = await apiRequest<ManagedAccount>("/v1/admin/accounts", {
-        method: "POST",
-        body,
-      });
-      setShowCreate(false);
-      setSelectedId(created.id);
-      accounts.reload();
-    } catch (cause) {
-      setCreateError(
-        cause instanceof Error ? cause.message : "The account could not be created.",
-      );
-    } finally {
-      setCreateBusy(false);
-    }
+    setPendingCreate(body);
+  }
+
+  async function createAccount() {
+    if (!pendingCreate) return;
+    const created = await apiRequest<ManagedAccount>("/v1/admin/accounts", {
+      method: "POST",
+      body: pendingCreate,
+    });
+    setShowCreate(false);
+    setSelectedId(created.id);
+    setSuccessMessage(
+      `Account created for ${created.email}. An activation code was sent by email.`,
+    );
+    accounts.reload();
   }
 
   async function applyAction(action: AccountAction, reason: string) {
     if (!account) return;
     setMutationError("");
+    setSuccessMessage("");
     try {
       const updated = await apiRequest<ManagedAccount>(
         `/v1/admin/accounts/${resourceId(account.accountType)}/${resourceId(account.id)}/actions`,
         { method: "POST", body: { action, reason } },
       );
       setSelectedId(updated.id);
+      setSuccessMessage(
+        pendingActionMessage(action, updated.name, updated.email),
+      );
       accounts.reload();
       detail.reload();
     } catch (cause) {
@@ -187,13 +212,13 @@ export function AccountManagement() {
         <div className={e.actions}>
           <button type="button" className={e.primary} onClick={() => {
             setShowCreate((value) => !value);
-            setCreateError("");
+            setSuccessMessage("");
           }}>
             {showCreate ? "Close account form" : "Create account"}
           </button>
         </div>
         {showCreate && (
-          <form className={e.grid} onSubmit={createAccount} aria-label="Create account">
+          <form className={e.grid} onSubmit={reviewAccount} aria-label="Create account">
             <label className={e.field}>
               Name
               <input name="name" autoComplete="name" required maxLength={200} />
@@ -213,10 +238,9 @@ export function AccountManagement() {
               The account receives an activation code by email and chooses its own password.
               {accountType === "company" ? " Company accounts also complete MFA enrollment." : ""}
             </p>
-            {createError && <p role="alert" className={e.full}>{createError}</p>}
             <div className={`${e.actions} ${e.full}`}>
-              <button type="submit" className={e.primary} disabled={createBusy}>
-                {createBusy ? "Creating…" : "Create and send activation code"}
+              <button type="submit" className={e.primary}>
+                Review account creation
               </button>
             </div>
           </form>
@@ -224,6 +248,7 @@ export function AccountManagement() {
       </section>
 
       <BusyState loading={accounts.loading} />
+      {successMessage && <p role="status">{successMessage}</p>}
       <ApiFeedback error={accounts.error} retry={accounts.reload} />
       {accounts.data && (
         <>
@@ -303,9 +328,6 @@ export function AccountManagement() {
               {account.approved !== undefined && account.approved !== null && <div><dt>Company approval</dt><dd>{account.approved ? "Approved" : "Not approved"}</dd></div>}
               {account.banReason && <div className={e.full}><dt>Ban reason</dt><dd>{account.banReason}</dd></div>}
             </dl>
-            {account.accountType === "company" && (
-              <p className={e.note}>Banning a company archives its published postings. Reinstating it restores only postings archived because of that ban.</p>
-            )}
             {mutationError && <p role="alert">{mutationError}</p>}
             <div className={e.actions}>
               {actionsFor(account).map((action) => (
@@ -323,17 +345,23 @@ export function AccountManagement() {
       </section>
       <WorkspaceFooter />
 
-      {pendingAction && account && (
+      {pendingCreate && (
+        <ConfirmDialog
+          title="Create this account?"
+          description={`Create ${pendingCreate.accountType} account ${pendingCreate.name} (${pendingCreate.email}) and send an activation code by email. The recipient chooses their password.${pendingCreate.accountType === "company" ? " Company accounts also complete MFA enrollment." : ""}`}
+          confirmLabel="Create and send activation code"
+          intent="success"
+          onClose={() => setPendingCreate(null)}
+          onConfirm={createAccount}
+        />
+      )}
+      {!pendingCreate && pendingAction && account && (
         <ConfirmDialog
           title={`${actionLabels[pendingAction]}?`}
           description={
-            pendingAction === "ban" && account.accountType === "company"
-              ? `Banning ${account.name} archives its published postings. Continue only if this is the intended account.`
-              : pendingAction === "unban" && account.accountType === "company"
-                ? `Reinstating ${account.name} restores only postings archived because of this ban.`
-                : pendingAction === "reset_credentials"
-                  ? `Send a one-time account code to ${account.email}. If the account is awaiting activation, this sends a replacement activation code.`
-                  : `This action changes the status of ${account.name}. Review the reason before continuing.`
+            pendingAction === "reset_credentials"
+              ? `Send a one-time account code to ${account.email}. If the account is awaiting activation, this sends a replacement activation code.`
+              : `This action changes the status of ${account.name}. Review the reason before continuing.`
           }
           confirmLabel={actionLabels[pendingAction]}
           intent={pendingAction === "ban" || pendingAction === "delete" ? "danger" : "warning"}
