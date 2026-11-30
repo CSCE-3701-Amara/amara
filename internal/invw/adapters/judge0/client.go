@@ -8,12 +8,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/CSCE-3701-Amara/amara/internal/invw/domain"
 )
 
 type Client struct {
@@ -52,10 +55,10 @@ func New(baseURL, token string, languages map[string]int, allowLocalHTTP bool) (
 	}, nil
 }
 
-func (c *Client) Run(ctx context.Context, language, source, input string) (string, bool, error) {
+func (c *Client) Run(ctx context.Context, language, source, input string) (domain.CodeExecutionResult, error) {
 	id, ok := c.languages[strings.ToLower(strings.TrimSpace(language))]
 	if !ok {
-		return "", false, errors.New("saved language has no Judge0 mapping")
+		return domain.CodeExecutionResult{}, errors.New("saved language has no Judge0 mapping")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -66,14 +69,14 @@ func (c *Client) Run(ctx context.Context, language, source, input string) (strin
 		"memory_limit": 128000, "max_file_size": 64,
 	})
 	if err != nil {
-		return "", false, err
+		return domain.CodeExecutionResult{}, err
 	}
 	var created struct{ Token string }
 	if err := c.request(ctx, http.MethodPost, "/submissions?base64_encoded=true&wait=false", body, &created); err != nil {
-		return "", false, err
+		return domain.CodeExecutionResult{}, err
 	}
 	if created.Token == "" {
-		return "", false, errors.New("Judge0 returned an empty submission token")
+		return domain.CodeExecutionResult{}, errors.New("Judge0 returned an empty submission token")
 	}
 
 	ticker := time.NewTicker(500 * time.Millisecond)
@@ -83,39 +86,59 @@ func (c *Client) Run(ctx context.Context, language, source, input string) (strin
 			Stdout        string
 			Stderr        string
 			CompileOutput string `json:"compile_output"`
+			Memory        *int64 `json:"memory"`
 			Status        struct{ ID int }
 		}
-		path := "/submissions/" + url.PathEscape(created.Token) + "?base64_encoded=true&fields=stdout,stderr,compile_output,status"
+		path := "/submissions/" + url.PathEscape(created.Token) + "?base64_encoded=true&fields=stdout,stderr,compile_output,memory,status"
 		if err := c.request(ctx, http.MethodGet, path, nil, &result); err != nil {
-			return "", false, err
+			return domain.CodeExecutionResult{}, err
 		}
 		switch result.Status.ID {
 		case 1, 2:
 			select {
 			case <-ctx.Done():
-				return "", false, ctx.Err()
+				return domain.CodeExecutionResult{}, ctx.Err()
 			case <-ticker.C:
 			}
 		case 3:
 			out, err := base64.StdEncoding.DecodeString(result.Stdout)
 			if err != nil {
-				return "", false, errors.New("Judge0 returned invalid output encoding")
+				return domain.CodeExecutionResult{}, errors.New("Judge0 returned invalid output encoding")
 			}
-			return string(out), true, nil
+			memory, err := judge0MemoryBytes(result.Memory)
+			if err != nil {
+				return domain.CodeExecutionResult{}, err
+			}
+			return domain.CodeExecutionResult{Stdout: string(out), Succeeded: true, PeakMemoryBytes: memory}, nil
 		case 4, 5, 6, 7, 8, 9, 10, 11, 12:
 			diagnostics := ""
 			for _, raw := range []string{result.Stdout, result.Stderr, result.CompileOutput} {
 				b, err := base64.StdEncoding.DecodeString(raw)
 				if err != nil {
-					return "", false, errors.New("Judge0 returned invalid output encoding")
+					return domain.CodeExecutionResult{}, errors.New("Judge0 returned invalid output encoding")
 				}
 				diagnostics += string(b)
 			}
-			return diagnostics, false, nil
+			memory, err := judge0MemoryBytes(result.Memory)
+			if err != nil {
+				return domain.CodeExecutionResult{}, err
+			}
+			return domain.CodeExecutionResult{Stdout: diagnostics, PeakMemoryBytes: memory}, nil
 		default:
-			return "", false, fmt.Errorf("unexpected Judge0 submission status %d", result.Status.ID)
+			return domain.CodeExecutionResult{}, fmt.Errorf("unexpected Judge0 submission status %d", result.Status.ID)
 		}
 	}
+}
+
+func judge0MemoryBytes(memory *int64) (*int64, error) {
+	if memory == nil {
+		return nil, nil
+	}
+	if *memory < 0 || *memory > math.MaxInt64/1024 {
+		return nil, errors.New("Judge0 returned invalid memory usage")
+	}
+	bytes := *memory * 1024
+	return &bytes, nil
 }
 
 func (c *Client) request(ctx context.Context, method, path string, body []byte, result any) error {

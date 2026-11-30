@@ -5999,7 +5999,7 @@ paths:
                   type: string
       responses:
         '200':
-          description: Execution output and completion status. Failed programs include diagnostics in stdout.
+          description: Execution output, completion status, and peak memory usage when reported by the sandbox. Failed programs include diagnostics in stdout.
           content:
             application/json:
               schema:
@@ -6007,11 +6007,19 @@ paths:
                 required:
                 - stdout
                 - succeeded
+                - peakMemoryBytes
                 properties:
                   stdout:
                     type: string
                   succeeded:
                     type: boolean
+                  peakMemoryBytes:
+                    type:
+                    - integer
+                    - 'null'
+                    format: int64
+                    minimum: 0
+                    description: Peak memory consumed by this run in bytes; null if the sandbox does not report memory usage.
         '409':
           $ref: '#/components/responses/Conflict'
         '429':
