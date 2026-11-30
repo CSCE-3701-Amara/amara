@@ -213,6 +213,11 @@ export function ApplicationDetail({
                   ? "Application closed"
                   : "Your application is in progress"}
               </h2>
+              {detail.data.status.startsWith("offer_") && (
+                <Link href={`/candidate/offers?application=${resourceId(id)}`}>
+                  View offer
+                </Link>
+              )}
               <h3>Assessments</h3>
               <BusyState loading={assessments.loading} />
               <ApiFeedback

@@ -27,9 +27,11 @@ const trackingColumns = `
 	CASE
 		WHEN a.withdrawn_at IS NOT NULL THEN 'withdrawn'
 		WHEN a.screened_out IS TRUE THEN 'screened_out'
-		WHEN e.status <> 'active' THEN e.status
+		WHEN a.status IN ('offer_pending', 'offer_accepted', 'offer_declined', 'offer_expired') THEN a.status
 		WHEN a.final_decision IS FALSE THEN 'rejected'
 		WHEN a.final_decision IS TRUE THEN 'completed'
+		WHEN a.status = 'finalist' THEN a.status
+		WHEN e.status <> 'active' THEN e.status
 		WHEN e.status = 'active' THEN 'in_progress'
 		ELSE COALESCE(NULLIF(a.status, ''), 'submitted')
 	END AS status`
@@ -119,7 +121,8 @@ func summaryFields(summary *domain.ApplicationSummary) []any {
 
 func applicationClosed(status string) bool {
 	switch status {
-	case "screened_out", "completed", "rejected", "withdrawn", "cancelled", "closed":
+	case "screened_out", "completed", "rejected", "withdrawn", "cancelled", "closed",
+		"offer_accepted", "offer_declined", "offer_expired":
 		return true
 	default:
 		return false

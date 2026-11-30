@@ -51,3 +51,17 @@ test("assessment variants retain attempt context without reopening action dialog
     label: "Back to assessment",
   });
 });
+
+test("posting details return to the list they were opened from", () => {
+  const home = "/candidate/dashboard";
+  const posting = "/candidate/jobs/job-id";
+  expect(workspaceBackLink(posting, home, "source=saved")).toEqual({
+    href: "/candidate/jobs/saved",
+    label: "Back to saved jobs",
+  });
+  expect(workspaceBackLink(posting, home, "source=following")).toEqual({
+    href: "/candidate/jobs/following",
+    label: "Back to followed companies",
+  });
+  expect(workspaceBackLink(posting, home, "source=/admin/dashboard")?.href).toBe(home);
+});

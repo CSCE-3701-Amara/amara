@@ -10,7 +10,6 @@ import {
   EmptyState,
   ProductHeading,
   StatusBadge,
-  UnavailableNotice,
 } from "@/shared/ui/product-ui";
 import e from "@/shared/ui/editor.module.css";
 import s from "./offers-overview.module.css";
@@ -63,9 +62,6 @@ export function OffersOverview() {
           </Link>
         ))}
       </nav>
-      <UnavailableNotice>
-        Offer listing and changes are not available from the server yet.
-      </UnavailableNotice>
       <BusyState loading={resource.loading} />
       {resource.error?.status !== 404 && (
         <ApiFeedback error={resource.error} retry={resource.reload} />
@@ -106,10 +102,10 @@ export function OffersOverview() {
           </article>
         ))}
       </div>
-      {!resource.loading && !rows?.length && (
+      {resource.data && !rows?.length && (
         <EmptyState
           title="No offers available"
-          description="Finalist offers will appear here when the service is available."
+          description="Finalist offers appear here after they are sent."
         />
       )}
       {resource.data && (
