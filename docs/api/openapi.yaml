@@ -5999,7 +5999,7 @@ paths:
                   type: string
       responses:
         '200':
-          description: Execution output and completion status. Failed programs include diagnostics in stdout.
+          description: Execution output, completion status, and a static source-shape time-complexity estimate. The estimate is heuristic and is not a runtime guarantee. Failed programs include diagnostics in stdout.
           content:
             application/json:
               schema:
@@ -6007,11 +6007,15 @@ paths:
                 required:
                 - stdout
                 - succeeded
+                - complexityEstimate
                 properties:
                   stdout:
                     type: string
                   succeeded:
                     type: boolean
+                  complexityEstimate:
+                    type: string
+                    description: Heuristic estimate inferred from recognizable loop structure (for example O(n), O(n^2), or Unknown for detected recursion); not a measured runtime or guarantee.
         '409':
           $ref: '#/components/responses/Conflict'
         '429':

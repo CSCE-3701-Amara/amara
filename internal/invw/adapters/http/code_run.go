@@ -3,11 +3,13 @@ package http
 import (
 	"context"
 	"encoding/json"
-	authhttp "github.com/CSCE-3701-Amara/amara/internal/auth/adapters/http"
-	"github.com/CSCE-3701-Amara/amara/internal/invw/adapters/database"
-	"github.com/gin-gonic/gin"
 	"net/http"
 	"time"
+
+	authhttp "github.com/CSCE-3701-Amara/amara/internal/auth/adapters/http"
+	"github.com/CSCE-3701-Amara/amara/internal/invw/adapters/database"
+	"github.com/CSCE-3701-Amara/amara/internal/invw/domain"
+	"github.com/gin-gonic/gin"
 )
 
 func (h *AssessmentHandler) ConfigureRunner(r database.CodeRunner) {
@@ -85,5 +87,8 @@ func (h *AssessmentHandler) runCode(c *gin.Context) {
 		writeError(c, 503, "execution_unavailable", "Execution could not complete. Retry shortly.")
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"stdout": out, "succeeded": success})
+	c.JSON(http.StatusOK, gin.H{
+		"stdout": out, "succeeded": success,
+		"complexityEstimate": domain.EstimateTimeComplexity(body.Language, body.Source),
+	})
 }

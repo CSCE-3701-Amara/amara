@@ -114,7 +114,13 @@ for (const variant of ["/coding", ""]) {
       `**/v1/assessment-attempts/${ids.application}/run`,
       (route) => {
         body = route.request().postDataJSON();
-        return route.fulfill({ json: { stdout: "hello\n", succeeded: true } });
+        return route.fulfill({
+          json: {
+            stdout: "hello\n",
+            succeeded: true,
+            complexityEstimate: "O(1)",
+          },
+        });
       },
     );
     await page.goto(`/candidate/assessments/${ids.application}${variant}`);
@@ -131,6 +137,9 @@ for (const variant of ["/coding", ""]) {
     await page.getByRole("button", { name: "Run code", exact: true }).click();
     await expect(
       page.getByRole("status").filter({ hasText: "hello" }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Estimated time complexity: O(1)"),
     ).toBeVisible();
     expect(body).toMatchObject({
       source: "print(input())",

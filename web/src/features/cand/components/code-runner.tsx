@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { apiRequest, resourceId } from "@/shared/lib/api-client";
 import styles from "./candidate.module.css";
+
 export function CodeRunner({
   attemptId,
   questionId,
@@ -17,20 +18,30 @@ export function CodeRunner({
 }) {
   const [stdin, input] = useState("");
   const [output, setOutput] = useState("");
+  const [complexityEstimate, setComplexityEstimate] = useState<string | null>(
+    null,
+  );
   const [busy, setBusy] = useState(false);
   async function run() {
     if (busy) return;
     setBusy(true);
+    setComplexityEstimate(null);
     try {
-      const r = await apiRequest<{ stdout: string; succeeded: boolean }>(
+      const r = await apiRequest<{
+        stdout: string;
+        succeeded: boolean;
+        complexityEstimate: string;
+      }>(
         `/v1/assessment-attempts/${resourceId(attemptId)}/run`,
         { method: "POST", body: { questionId, source, language, stdin } },
       );
+      setComplexityEstimate(r.complexityEstimate);
       setOutput(
         r.stdout +
           (r.succeeded ? "" : "\nProgram did not complete successfully."),
       );
     } catch (e) {
+      setComplexityEstimate(null);
       setOutput(e instanceof Error ? e.message : "Execution failed");
     } finally {
       setBusy(false);
@@ -52,6 +63,10 @@ export function CodeRunner({
       <pre role="status" aria-live="polite">
         {output}
       </pre>
+      {complexityEstimate !== null && (
+        <p>Estimated time complexity: {complexityEstimate}</p>
+      )}
+      <p>Complexity is a static approximation, not a runtime guarantee.</p>
       <p>Runs use your input. Saving and submitting are separate actions.</p>
     </section>
   );
