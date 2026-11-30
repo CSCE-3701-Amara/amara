@@ -58,7 +58,7 @@ func (r *RegistrationRepository) ListManagedAccounts(ctx context.Context, accoun
 	defer rows.Close()
 	accounts := make([]domain.ManagedAccount, 0)
 	for rows.Next() {
-		account, err := scanManagedAccount(rows, accountType)
+		account, err := r.scanManagedAccount(rows, accountType)
 		if err != nil {
 			return nil, 0, fmt.Errorf("scan managed account: %w", err)
 		}
@@ -79,7 +79,7 @@ func (r *RegistrationRepository) GetManagedAccount(ctx context.Context, accountT
 		return domain.ManagedAccount{}, err
 	}
 	row := r.pool.QueryRow(ctx, `SELECT `+managedAccountColumns+` FROM `+source+` WHERE id = $1::uuid`, id)
-	account, err := scanManagedAccount(row, accountType)
+	account, err := r.scanManagedAccount(row, accountType)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.ManagedAccount{}, domain.ErrManagedAccountNotFound
 	}
@@ -89,8 +89,11 @@ func (r *RegistrationRepository) GetManagedAccount(ctx context.Context, accountT
 	return account, nil
 }
 
-func scanManagedAccount(row pgx.Row, accountType domain.AccountType) (domain.ManagedAccount, error) {
-	account := domain.ManagedAccount{AccountType: accountType}
+func (r *RegistrationRepository) scanManagedAccount(row pgx.Row, accountType domain.AccountType) (domain.ManagedAccount, error) {
+	account := domain.ManagedAccount{
+		AccountType:         accountType,
+		CompanyBanAvailable: accountType == domain.AccountTypeCompany && r.companyBanPostingEffects != nil,
+	}
 	err := row.Scan(&account.ID, &account.Name, &account.Email, &account.AccountStatus, &account.CompanyID,
 		&account.Approved, &account.Banned, &account.BanReason, &account.DeactivatedAt, &account.DeletedAt)
 	return account, err
