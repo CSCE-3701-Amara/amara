@@ -97,7 +97,9 @@ func (r *ApplicationTrackingRepository) Get(ctx context.Context, candidateID, ap
 	err := r.pool.QueryRow(ctx, "SELECT "+trackingColumns+`,
 		e.id::text, a.final_decision,
 		CASE WHEN e.feedback_released_at <= now() THEN a.final_feedback END,
-		CASE WHEN e.feedback_released_at <= now() THEN e.rejection_feedback END`+
+		CASE WHEN e.feedback_released_at <= now() AND e.rejection_feedback IS NOT NULL THEN
+			jsonb_build_object('summary', COALESCE(e.rejection_feedback->>'summary', e.rejection_feedback->>'feedback'),
+				'aiGenerated', e.feedback_is_ai_generated) END`+
 		trackingFrom+" AND a.id = $2::uuid", candidateID, applicationID).Scan(fields...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.ApplicationDetail{}, domain.ErrApplicationNotFound
