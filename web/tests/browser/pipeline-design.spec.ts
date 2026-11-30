@@ -5,20 +5,15 @@ import {
   productFixtures,
 } from "./support/product-fixtures";
 
-test("legacy stage editor mounts on opening and retains edits when reopened", async ({ page }) => {
+test("pipeline uses one designer without a legacy editor", async ({ page }) => {
   await productFixtures(page);
   await page.goto(`/employer/pipelines/${ids.job}`);
-  const editor = page.getByRole("region", { name: "Hiring pipeline" });
-  await expect(editor).toHaveCount(0);
-  const toggle = page.getByText("Legacy stage editor", { exact: true });
-  await toggle.click();
-  const name = editor.getByLabel("Stage name", { exact: true }).first();
-  await name.fill("Retained stage draft");
-  await toggle.click();
-  await expect(name).toBeHidden();
-  await toggle.click();
-  await expect(name).toBeVisible();
-  await expect(name).toHaveValue("Retained stage draft");
+  await expect(
+    page.getByRole("region", { name: "Pipeline graph", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Legacy stage editor", { exact: true }),
+  ).toHaveCount(0);
 });
 
 test("candidate profile reads back saved details after reload", async ({
@@ -243,8 +238,81 @@ test("module editing preserves backend behavioral and test-pass settings", async
     return route.fulfill({ json: { ...initial, ...saved } });
   });
   await page.goto(`/employer/modules/${ids.module}/questions`);
+  await page
+    .getByRole("button", { name: "Assessment settings", exact: true })
+    .click();
   await page.getByLabel("Module name (required)").fill("Updated module");
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
   await expect.poll(() => saved?.minimum_tests_passed).toBe(1);
   expect(saved?.questions).toEqual(initial.questions);
+});
+
+test("live graph issues select the field and added stages have distinct names", async ({
+  page,
+}) => {
+  await productFixtures(page);
+  await page.route(
+    "**/v1/pipeline-versions/*/graph/validate",
+    async (route) => {
+      const graph = route.request().postDataJSON();
+      const stage = graph.stages.find(
+        (item: { name: string }) => item.name === "Assessment 1",
+      );
+      await route.fulfill({
+        json: stage
+          ? {
+              valid: false,
+              issues: [
+                {
+                  code: "stage_name",
+                  message: "Choose a unique name.",
+                  scope: "stage",
+                  stageId: stage.id,
+                  field: "name",
+                },
+              ],
+            }
+          : { valid: true, issues: [] },
+      });
+    },
+  );
+  await page.goto(`/employer/pipelines/${ids.job}`);
+  await page.getByRole("button", { name: "Add stage", exact: true }).click();
+  await page.getByRole("button", { name: "Add stage", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: /Assessment 2,/ }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: /Assessment 1: Choose a unique name/ })
+    .click();
+  await expect(page.getByLabel("Name", { exact: true })).toBeFocused();
+  await expect(page.getByLabel("Name", { exact: true })).toHaveAttribute(
+    "aria-invalid",
+    "true",
+  );
+  await page.getByLabel("Name", { exact: true }).fill("Screening");
+  await expect(page.getByText("Ready to publish")).toBeVisible();
+});
+
+test("validation failures block publication and can be retried", async ({
+  page,
+}) => {
+  await productFixtures(page);
+  let attempts = 0;
+  await page.route("**/v1/pipeline-versions/*/graph/validate", (route) => {
+    attempts++;
+    return attempts === 1
+      ? route.fulfill({ status: 503, json: { detail: "Unavailable" } })
+      : route.fulfill({ json: { valid: true, issues: [] } });
+  });
+  await page.goto(`/employer/pipelines/${ids.job}`);
+  await expect(page.getByText("Validation is unavailable.")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Publish graph" }),
+  ).toBeDisabled();
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByText("Ready to publish")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Publish graph" }),
+  ).toBeEnabled();
 });

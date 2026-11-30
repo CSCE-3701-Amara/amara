@@ -152,6 +152,8 @@ export async function productFixtures(page: Page) {
     const u = new URL(request.url());
     const p = u.pathname;
     const pageState = new URL(page.url()).searchParams.get("state");
+    if (p.endsWith("/graph/validate") && request.method() === "POST")
+      return route.fulfill({ json: { valid: true, issues: [] } });
     if (request.method() !== "GET")
       return route.fulfill({
         status: 501,
@@ -189,6 +191,8 @@ export async function productFixtures(page: Page) {
       };
     else if (p.includes("/pipeline-versions/") && p.endsWith("/stages"))
       body = stages;
+    else if (p.endsWith("/graph"))
+      body = { stages: stages.map((stage, index) => ({ ...stage, x: 40 + index * 260, y: 40 })), links: [1, 2, 3].map((index) => ({ fromStageId: `stage-${index}`, toStageId: "stage-4" })), revision: 0 };
     else if (p.endsWith("/transitions"))
       body = [
         {

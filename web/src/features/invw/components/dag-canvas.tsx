@@ -4,6 +4,7 @@ import { graphDimensions, type DagNode, type PipelineGraph } from "./dag-graph";
 type DagCanvasProps = {
   graph: PipelineGraph;
   selectedStageId: string;
+  issueCounts: Record<string, number>;
   zoom: number;
   disabled: boolean;
   onSelect: (stageId: string) => void;
@@ -13,6 +14,7 @@ type DagCanvasProps = {
 export function DagCanvas({
   graph,
   selectedStageId,
+  issueCounts,
   zoom,
   disabled,
   onSelect,
@@ -72,7 +74,7 @@ export function DagCanvas({
             className={styles.node}
             style={{ left: stage.x, top: stage.y }}
             aria-pressed={selectedStageId === stage.id}
-            aria-label={`${stage.name}, ${graph.links.filter((edge) => edge.toStageId === stage.id).length} incoming connections`}
+            aria-label={`${stage.name}, ${graph.links.filter((edge) => edge.toStageId === stage.id).length} incoming connections${issueCounts[stage.id] ? `, ${issueCounts[stage.id]} issues` : ""}`}
             onClick={() => onSelect(stage.id)}
             onKeyDown={(event) => {
               if (disabled || !event.altKey || !event.key.startsWith("Arrow"))
@@ -115,6 +117,7 @@ export function DagCanvas({
             }}
           >
             <strong>{stage.name}</strong>
+            {!!issueCounts[stage.id] && <span>{issueCounts[stage.id]} {issueCounts[stage.id] === 1 ? "issue" : "issues"}</span>}
             <span>
               {stage.type === "assessment"
                 ? `${stage.moduleIds?.length || 0} assessment modules`

@@ -85,6 +85,19 @@ func (r *PipelineRepository) SaveGraph(ctx context.Context, company, version str
 	if published {
 		return g, domain.ErrPipelineLocked
 	}
+	g, err = r.materializeGraph(ctx, tx, company, version, g)
+	if err != nil {
+		return g, err
+	}
+
+	return g, tx.Commit(ctx)
+}
+
+// materializeGraph writes the executable graph within the caller's transaction.
+func (r *PipelineRepository) materializeGraph(ctx context.Context, tx pgx.Tx, company, version string, g domain.Graph) (domain.Graph, error) {
+	if err := g.Validate(); err != nil {
+		return g, err
+	}
 	defs := map[string]domain.Definition{}
 	for _, s := range g.Stages {
 		if s.Interview != nil {
@@ -131,5 +144,5 @@ func (r *PipelineRepository) SaveGraph(ctx context.Context, company, version str
 			return g, err
 		}
 	}
-	return g, tx.Commit(ctx)
+	return g, nil
 }

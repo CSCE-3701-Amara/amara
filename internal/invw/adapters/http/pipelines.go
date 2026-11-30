@@ -25,6 +25,7 @@ func NewPipelineHandler(repo *database.PipelineRepository, sessions authports.Se
 
 func (h *PipelineHandler) RegisterRoutes(v1 *gin.RouterGroup) {
 	company := authhttp.CompanyAuth(h.sessions, writeError)
+	v1.POST("/pipeline-versions/:versionId/graph/validate", company, h.validateGraph)
 	v1.GET("/pipeline-versions/:versionId/graph", company, h.graph(false))
 	v1.PUT("/pipeline-versions/:versionId/graph", company, h.graph(true))
 	v1.GET("/jobs/:id/pipeline", company, h.get)
@@ -41,7 +42,26 @@ func (h *PipelineHandler) publish(c *gin.Context) {
 		return
 	}
 	identity, _ := authhttp.Identity(c)
-	if err := h.repo.Publish(c.Request.Context(), identity.CompanyID, id); err != nil {
+	var body struct {
+		Revision *int64 `json:"revision"`
+	}
+	if c.Request.ContentLength != 0 {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
+		if err := c.ShouldBindJSON(&body); err != nil {
+			writeError(c, 400, "invalid_graph", "Invalid publication request.")
+			return
+		}
+	}
+	if err := h.repo.PublishRevision(c.Request.Context(), identity.CompanyID, id, body.Revision); err != nil {
+		var validation *database.GraphValidationError
+		if errors.As(err, &validation) {
+			c.JSON(http.StatusUnprocessableEntity, gin.H{"code": "graph_validation", "detail": validation.Error(), "issues": validation.Issues})
+			return
+		}
+		if errors.Is(err, database.ErrGraphConflict) {
+			writeError(c, 409, "graph_conflict", err.Error())
+			return
+		}
 		writePipelineResult(c, http.StatusNoContent, nil, err)
 		return
 	}

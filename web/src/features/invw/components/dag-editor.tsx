@@ -1,8 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
-import { apiRequest, resourceId } from "@/shared/lib/api-client";
+import { ApiError, apiRequest, resourceId } from "@/shared/lib/api-client";
 import { useApiResource } from "@/shared/lib/use-api-resource";
 import { useUnsavedChanges } from "@/shared/lib/use-unsaved-changes";
+import { ConfirmDialog } from "@/shared/ui/product-ui";
 import { ApiFeedback } from "@/shared/ui/workspace";
 import type { PipelineDraft, ModuleSummary } from "../types/invw.types";
 import styles from "./dag-editor.module.css";
@@ -15,7 +16,6 @@ import {
   removeConnection,
   removeStage,
   wouldCreateCycle,
-  type DagEdge,
   type DagNode,
   type PipelineGraph,
 } from "./dag-graph";
@@ -105,6 +105,57 @@ function Canvas({
   const [supported, setSupported] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [published, setPublished] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const [validation, setValidation] = useState<{
+    valid: boolean;
+    issues: {
+      code: string;
+      message: string;
+      stageId?: string;
+      field?: string;
+    }[];
+  }>();
+  const [validatedGraph, setValidatedGraph] = useState<PipelineGraph>();
+  const [validationError, setValidationError] = useState(false);
+  const [validationRetry, setValidationRetry] = useState(0);
+  useEffect(() => {
+    if (!supported) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void apiRequest<{
+        valid: boolean;
+        issues: {
+          code: string;
+          message: string;
+          stageId?: string;
+          field?: string;
+        }[];
+      }>(path + "/graph/validate", {
+        method: "POST",
+        body: graph,
+        signal: controller.signal,
+      }).then(
+        (result) => {
+          if (!controller.signal.aborted) {
+            setValidatedGraph(graph);
+            setValidation(result);
+            setValidationError(false);
+          }
+        },
+        () => {
+          if (!controller.signal.aborted) {
+            setValidation(undefined);
+            setValidationError(true);
+          }
+        },
+      );
+    }, 400);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [graph, path, supported, validationRetry]);
   const team = useApiResource<{ data: { id: string; name: string }[] }>(
     "/v1/companies/me/interviewers?limit=100",
   );
@@ -114,26 +165,12 @@ function Canvas({
     const controller = new AbortController();
     async function load() {
       try {
-        let g: PipelineGraph;
-        try {
-          g = await apiRequest<PipelineGraph>(path + "/graph", {
-            signal: controller.signal,
-          });
-          if (!g.stages) throw new Error("Invalid graph");
-          setSupported(true);
-        } catch {
-          if (controller.signal.aborted) return;
-          const stages = await apiRequest<DagNode[]>(path + "/stages", {
-            signal: controller.signal,
-          });
-          let links: DagEdge[] = [];
-          try {
-            links = await apiRequest<DagEdge[]>(path + "/transitions", {
-              signal: controller.signal,
-            });
-          } catch {}
-          g = { stages, links };
-        }
+        const g = await apiRequest<PipelineGraph>(path + "/graph", {
+          signal: controller.signal,
+        });
+        if (!Array.isArray(g.stages) || !Array.isArray(g.links))
+          throw new Error("The server returned an invalid graph.");
+        setSupported(true);
         // This effect also re-runs when a preserved route becomes visible
         // again; keep unsaved edits and their undo history in that case.
         const fresh = normalizeGraph(g);
@@ -153,12 +190,56 @@ function Canvas({
     return () => controller.abort();
   }, [path]);
   const node = graph.stages.find((s) => s.id === selected);
+  function fieldIssues(field: string) {
+    if (!node || validatedGraph !== graph || !touched[node.id + ":" + field])
+      return [];
+    return (validation?.issues ?? []).filter(
+      (issue) => issue.stageId === node.id && issue.field === field,
+    );
+  }
+  function fieldProps(field: string) {
+    const issues = fieldIssues(field);
+    return {
+      "data-validation-field": field,
+      "aria-invalid": issues.length > 0 || undefined,
+      "aria-describedby": issues.length ? `pipeline-issue-${field}` : undefined,
+      onBlur: () => {
+        if (node)
+          setTouched((previous) => ({
+            ...previous,
+            [node.id + ":" + field]: true,
+          }));
+      },
+    };
+  }
+  function fieldMessages(field: string) {
+    const issues = fieldIssues(field);
+    return issues.length ? (
+      <span id={`pipeline-issue-${field}`}>
+        {issues.map((issue) => issue.message).join(" ")}
+      </span>
+    ) : null;
+  }
+  function showIssue(stageId: string, field?: string) {
+    select(stageId);
+    if (!field) return;
+    setTouched((previous) => ({ ...previous, [stageId + ":" + field]: true }));
+    window.requestAnimationFrame(() =>
+      window.requestAnimationFrame(() => {
+        document
+          .querySelector<HTMLElement>(`[data-validation-field="${field}"]`)
+          ?.focus();
+      }),
+    );
+  }
+
   const locked = pipeline.published || published;
   useUnsavedChanges(dirty && !locked);
   function resetGraph(present: PipelineGraph) {
     setHistory({ past: [], present, future: [], saved: present });
   }
   function setGraph(change: (current: PipelineGraph) => PipelineGraph) {
+    setValidation(undefined);
     setHistory((current) => {
       const next = change(current.present);
       if (next === current.present) return current;
@@ -171,6 +252,7 @@ function Canvas({
     });
   }
   function restore(redo: boolean) {
+    setValidation(undefined);
     setHistory((current) => {
       if (redo) {
         if (!current.future.length) return current;
@@ -269,7 +351,7 @@ function Canvas({
           Redo
         </button>
         <button
-          disabled={locked || busy}
+          disabled={locked || busy || !supported}
           onClick={() => {
             const id = crypto.randomUUID();
             setGraph((g) => ({
@@ -278,7 +360,14 @@ function Canvas({
                 ...g.stages,
                 {
                   id,
-                  name: "New assessment",
+                  name: (() => {
+                    const names = new Set(
+                      g.stages.map((stage) => stage.name.trim()),
+                    );
+                    let number = 1;
+                    while (names.has(`Assessment ${number}`)) number++;
+                    return `Assessment ${number}`;
+                  })(),
                   type: "assessment",
                   scheduledStartAt: "",
                   scheduledEndAt: "",
@@ -317,25 +406,14 @@ function Canvas({
         </button>
         <button
           className={styles.publish}
-          disabled={locked || busy || !supported}
-          onClick={async () => {
-            setBusy(true);
-            try {
-              const saved = await apiRequest<PipelineGraph>(path + "/graph", {
-                method: "PUT",
-                body: graph,
-              });
-              resetGraph(saved);
-              await apiRequest<void>(path + "/publish", { method: "POST" });
-              setPublished(true);
-              onChanged?.();
-              setMessage("Pipeline published.");
-            } catch (e) {
-              setError(e as Error);
-            } finally {
-              setBusy(false);
-            }
-          }}
+          disabled={
+            locked ||
+            busy ||
+            !supported ||
+            validatedGraph !== graph ||
+            !validation?.valid
+          }
+          onClick={() => setReviewing(true)}
         >
           Publish graph
         </button>
@@ -371,6 +449,53 @@ function Canvas({
           stages below.
         </p>
       )}
+      <section aria-label="Pipeline validation">
+        <h3>Pipeline readiness</h3>
+        {validationError ? (
+          <p role="alert">
+            Validation is unavailable.{" "}
+            <button
+              type="button"
+              onClick={() => {
+                setValidationError(false);
+                setValidationRetry((value) => value + 1);
+              }}
+            >
+              Try again
+            </button>
+          </p>
+        ) : !validation || validatedGraph !== graph ? (
+          <p role="status">Checking pipeline…</p>
+        ) : validation.valid ? (
+          <p role="status">Ready to publish</p>
+        ) : (
+          <>
+            <p role="status">
+              {validation.issues.length}{" "}
+              {validation.issues.length === 1 ? "issue" : "issues"} to resolve
+              before publishing
+            </p>
+            <ul>
+              {validation.issues.map((issue, index) => (
+                <li key={index}>
+                  {issue.stageId ? (
+                    <button
+                      type="button"
+                      onClick={() => showIssue(issue.stageId!, issue.field)}
+                    >
+                      {graph.stages.find((stage) => stage.id === issue.stageId)
+                        ?.name || "Stage"}
+                      : {issue.message}
+                    </button>
+                  ) : (
+                    issue.message
+                  )}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </section>
       <div className={styles.canvasHeading}>
         <div>
           <strong>Candidate journey</strong>
@@ -384,6 +509,18 @@ function Canvas({
         <DagCanvas
           graph={graph}
           selectedStageId={selected}
+          issueCounts={
+            validatedGraph === graph
+              ? (validation?.issues ?? []).reduce<Record<string, number>>(
+                  (counts, issue) => {
+                    if (issue.stageId)
+                      counts[issue.stageId] = (counts[issue.stageId] ?? 0) + 1;
+                    return counts;
+                  },
+                  {},
+                )
+              : {}
+          }
           zoom={zoom}
           disabled={locked || busy}
           onSelect={select}
@@ -400,6 +537,7 @@ function Canvas({
               <label>
                 Advancement rule
                 <select
+                  {...fieldProps("advancementRule")}
                   value={node.advancementRule || "completion"}
                   onChange={(e) =>
                     update(node.id, {
@@ -416,12 +554,14 @@ function Canvas({
                   <option value="manual">Hiring manager decision</option>
                   <option value="threshold">Score threshold</option>
                 </select>
+                {fieldMessages("advancementRule")}
               </label>
               {node.advancementRule === "threshold" && (
                 <>
                   <label>
                     Stage score threshold
                     <input
+                      {...fieldProps("scoreThreshold")}
                       type="number"
                       min="0"
                       max="100"
@@ -436,6 +576,7 @@ function Canvas({
                   <label>
                     Below threshold
                     <select
+                      {...fieldProps("belowThresholdAction")}
                       value={node.belowThresholdAction || "hold"}
                       onChange={(e) =>
                         update(node.id, {
@@ -454,6 +595,7 @@ function Canvas({
               <label>
                 Stage type
                 <select
+                  {...fieldProps("type")}
                   value={node.type}
                   onChange={(e) =>
                     update(
@@ -499,6 +641,7 @@ function Canvas({
                   <label>
                     Interview duration (minutes)
                     <input
+                      {...fieldProps("interview.durationMinutes")}
                       type="number"
                       min="1"
                       value={node.interview.durationMinutes}
@@ -515,6 +658,7 @@ function Canvas({
                   <label>
                     Interview pass threshold
                     <input
+                      {...fieldProps("interview.threshold")}
                       type="number"
                       min="0"
                       max="100"
@@ -529,32 +673,41 @@ function Canvas({
                       }
                     />
                   </label>
-                  {team.data?.data.map((person) => (
-                    <label key={person.id}>
-                      <input
-                        type="checkbox"
-                        checked={node.interview!.interviewerIds.includes(
-                          person.id,
-                        )}
-                        onChange={(e) =>
-                          update(node.id, {
-                            interview: {
-                              ...node.interview!,
-                              interviewerIds: e.target.checked
-                                ? [...node.interview!.interviewerIds, person.id]
-                                : node.interview!.interviewerIds.filter(
-                                    (id) => id !== person.id,
-                                  ),
-                            },
-                          })
-                        }
-                      />
-                      {person.name}
-                    </label>
-                  ))}
+                  <div
+                    tabIndex={-1}
+                    {...fieldProps("interview.interviewerIds")}
+                  >
+                    {team.data?.data.map((person) => (
+                      <label key={person.id}>
+                        <input
+                          type="checkbox"
+                          checked={node.interview!.interviewerIds.includes(
+                            person.id,
+                          )}
+                          onChange={(e) =>
+                            update(node.id, {
+                              interview: {
+                                ...node.interview!,
+                                interviewerIds: e.target.checked
+                                  ? [
+                                      ...node.interview!.interviewerIds,
+                                      person.id,
+                                    ]
+                                  : node.interview!.interviewerIds.filter(
+                                      (id) => id !== person.id,
+                                    ),
+                              },
+                            })
+                          }
+                        />
+                        {person.name}
+                      </label>
+                    ))}
+                  </div>
                   <label>
                     Rubric criterion
                     <input
+                      {...fieldProps("interview.rubric")}
                       value={node.interview.rubric[0]?.description || ""}
                       onChange={(e) =>
                         update(node.id, {
@@ -575,15 +728,19 @@ function Canvas({
               <label>
                 Name
                 <input
+                  aria-label="Name"
+                  {...fieldProps("name")}
                   value={node.name}
                   onChange={(e) => update(node.id, { name: e.target.value })}
                 />
+                {fieldMessages("name")}
               </label>
               {(["scheduledStartAt", "scheduledEndAt"] as const).map(
                 (field) => (
                   <label key={field}>
                     {field === "scheduledStartAt" ? "Opens at" : "Deadline"}
                     <input
+                      {...fieldProps(field)}
                       type="datetime-local"
                       value={
                         node[field]
@@ -604,32 +761,47 @@ function Canvas({
                         })
                       }
                     />
+                    {fieldMessages(field)}
                   </label>
                 ),
               )}
               {node.type === "assessment" && (
-                <PipelineModulePicker
-                  key={node.id}
-                  modules={modules.data ?? []}
-                  library={library.data ?? []}
-                  selected={node.moduleIds ?? []}
-                  disabled={locked || busy}
-                  onToggle={(id, checked) =>
-                    update(node.id, {
-                      moduleIds: checked
-                        ? [...(node.moduleIds ?? []), id]
-                        : node.moduleIds?.filter((value) => value !== id),
-                    })
-                  }
-                  onCopyingChange={setBusy}
-                  onCopy={(module) => {
-                    update(node.id, {
-                      moduleIds: [...(node.moduleIds ?? []), module.id],
-                    });
-                    modules.reload();
-                  }}
-                />
+                <div tabIndex={-1} {...fieldProps("moduleIds")}>
+                  <PipelineModulePicker
+                    key={node.id}
+                    modules={modules.data ?? []}
+                    library={library.data ?? []}
+                    selected={node.moduleIds ?? []}
+                    disabled={locked || busy}
+                    onToggle={(id, checked) =>
+                      update(node.id, {
+                        moduleIds: checked
+                          ? [...(node.moduleIds ?? []), id]
+                          : node.moduleIds?.filter((value) => value !== id),
+                      })
+                    }
+                    onCopyingChange={setBusy}
+                    onCopy={(module) => {
+                      update(node.id, {
+                        moduleIds: [...(node.moduleIds ?? []), module.id],
+                      });
+                      modules.reload();
+                    }}
+                  />
+                  {fieldMessages("moduleIds")}
+                </div>
               )}
+              {[
+                "scoreThreshold",
+                "belowThresholdAction",
+                "type",
+                "interview.durationMinutes",
+                "interview.threshold",
+                "interview.rubric",
+                "interview.interviewerIds",
+              ].map((field) => (
+                <div key={field}>{fieldMessages(field)}</div>
+              ))}
               <DagConnections
                 graph={graph}
                 node={node}
@@ -659,6 +831,134 @@ function Canvas({
       </div>
       {message && <p role="status">{message}</p>}
       <ApiFeedback error={error} />
+      {error &&
+        (!supported ||
+          (error instanceof ApiError && error.code === "graph_conflict")) && (
+          <div>
+            {dirty && (
+              <button
+                type="button"
+                onClick={() => {
+                  const url = URL.createObjectURL(
+                    new Blob([JSON.stringify(graph, null, 2)], {
+                      type: "application/json",
+                    }),
+                  );
+                  const link = document.createElement("a");
+                  link.href = url;
+                  link.download = "pipeline-draft.json";
+                  link.click();
+                  URL.revokeObjectURL(url);
+                }}
+              >
+                Download my draft
+              </button>
+            )}
+            {dirty && supported && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  if (
+                    !window.confirm(
+                      "Keeping your draft will replace the latest saved graph the next time you save. Continue?",
+                    )
+                  )
+                    return;
+                  setBusy(true);
+                  try {
+                    const latest = await apiRequest<PipelineGraph>(
+                      path + "/graph",
+                    );
+                    setHistory((current) => ({
+                      ...current,
+                      present: {
+                        ...current.present,
+                        revision: latest.revision ?? 0,
+                      },
+                    }));
+                    setError(undefined);
+                    setMessage(
+                      "Your draft is ready to save over the latest version.",
+                    );
+                  } catch (cause) {
+                    setError(cause as Error);
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                Keep my draft
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={async () => {
+                if (
+                  dirty &&
+                  !window.confirm(
+                    "Replace your local edits with the latest saved graph? Download your draft first if you want to keep a copy.",
+                  )
+                )
+                  return;
+                setBusy(true);
+                try {
+                  const latest = normalizeGraph(
+                    await apiRequest<PipelineGraph>(path + "/graph"),
+                  );
+                  resetGraph(latest);
+                  setSupported(true);
+                  setError(undefined);
+                  select("");
+                } catch (cause) {
+                  setError(cause as Error);
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              Load latest saved graph
+            </button>
+          </div>
+        )}
+      {reviewing && (
+        <ConfirmDialog
+          title="Publish this pipeline?"
+          description={`${graph.stages.length} stages and ${graph.links.length} connections will be used for newly admitted applications. Existing applications keep their current progress. Your current draft will be saved and validated before publication.`}
+          confirmLabel="Publish pipeline"
+          onClose={() => setReviewing(false)}
+          onConfirm={async () => {
+            setBusy(true);
+            try {
+              const saved = await apiRequest<PipelineGraph>(path + "/graph", {
+                method: "PUT",
+                body: graph,
+              });
+              resetGraph(saved);
+              await apiRequest<void>(path + "/publish", {
+                method: "POST",
+                body: { revision: saved.revision ?? 0 },
+              });
+              setPublished(true);
+              setReviewing(false);
+              onChanged?.();
+              setMessage("Pipeline published.");
+            } catch (e) {
+              setError(e as Error);
+              if (e instanceof ApiError && e.code === "graph_validation") {
+                setReviewing(false);
+                setValidation(undefined);
+                setValidationRetry((value) => value + 1);
+                return;
+              }
+              throw e;
+            } finally {
+              setBusy(false);
+            }
+          }}
+        />
+      )}
     </section>
   );
 }
