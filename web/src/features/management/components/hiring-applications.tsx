@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
-import { resourceId } from "@/shared/lib/api-client";
+import { apiRequest, resourceId } from "@/shared/lib/api-client";
 import { useApiResource } from "@/shared/lib/use-api-resource";
 import type {
   ApplicationScorecard,
@@ -35,6 +35,7 @@ export function HiringApplications({
 }) {
   const params = useSearchParams();
   const [selected, setSelected] = useState<string[]>([]);
+  const [showRejected, setShowRejected] = useState(false);
   // The comparison page is its own route, so the finalists chosen elsewhere
   // arrive in its URL (at most four, matching the comparison layout).
   const compared =
@@ -54,7 +55,7 @@ export function HiringApplications({
   );
   const finalists = useApiResource<FinalistPage>(
     view === "finalists"
-      ? `/v1/jobs/${resourceId(id)}/finalists?limit=20&offset=${offset}`
+      ? `/v1/jobs/${resourceId(id)}/finalists?limit=20&offset=${offset}${showRejected ? "&rejected=true" : ""}`
       : null,
   );
   const scorecard = useApiResource<ApplicationScorecard>(
@@ -128,11 +129,11 @@ export function HiringApplications({
             : undefined
         }
       />
-      <UnavailableNotice>
+      {view !== "finalists" && <UnavailableNotice>
         {view === "dashboard"
           ? "Offer counts are not available yet. Select a stage to review its candidates."
           : "This hiring view is not available yet. Recorded data can’t be changed. Identity stays hidden until the server authorizes its release."}
-      </UnavailableNotice>
+      </UnavailableNotice>}
       <PlannedRead
         loading={loading}
         error={error}
@@ -173,14 +174,22 @@ export function HiringApplications({
           </table>
         )}
         {view === "finalists" && (
+          <button type="button" onClick={() => {
+            setSelected([]);
+            setOffset(0);
+            setShowRejected(!showRejected);
+          }}>
+            {showRejected ? "Show finalists" : "Show rejected finalists"}
+          </button>
+        )}
+        {view === "finalists" && (
           <table className={e.table}>
             <thead>
               <tr>
                 {ranking && <th scope="col">Display order</th>}
-                <th scope="col">Finalist</th>
+                <th scope="col">{showRejected ? "Rejected finalist" : "Finalist"}</th>
                 <th scope="col">Mean score</th>
-                <th scope="col">Selection</th>
-                <th scope="col">Offer</th>
+                {showRejected ? <th scope="col">Feedback</th> : <><th scope="col">Selection</th><th scope="col">Offer</th></>}
               </tr>
             </thead>
             <tbody>
@@ -193,6 +202,13 @@ export function HiringApplications({
                       ? "Pending"
                       : `${row.meanScore} / 100`}
                   </td>
+                  {showRejected ? (
+                    <td>{row.rejectionExecutionId && (
+                      <Link href={`/employer/feedback/${resourceId(row.rejectionExecutionId)}?state=rejection`}>
+                        Review rejection feedback
+                      </Link>
+                    )}</td>
+                  ) : <>
                   <td>
                     <label className={e.check}>
                       <input
@@ -217,6 +233,7 @@ export function HiringApplications({
                       Create offer
                     </Link>
                   </td>
+                  </>}
                 </tr>
               ))}
             </tbody>
@@ -360,13 +377,19 @@ export function HiringApplications({
         <div className={e.actions}>
           <button
             disabled={!offset}
-            onClick={() => setOffset((n) => Math.max(0, n - 20))}
+            onClick={() => {
+              setSelected([]);
+              setOffset((n) => Math.max(0, n - 20));
+            }}
           >
             Previous page
           </button>
           <button
             disabled={offset + 20 >= page.total}
-            onClick={() => setOffset((n) => n + 20)}
+            onClick={() => {
+              setSelected([]);
+              setOffset((n) => n + 20);
+            }}
           >
             Next page
           </button>
@@ -393,10 +416,10 @@ export function HiringApplications({
             </Link>
           </>
         )}
-        {view === "finalists" && (
+        {view === "finalists" && !showRejected && (
           <button
             disabled={!selected.length}
-            onClick={() => setDialog("reject")}
+            onClick={() => setDialog(selected.length === 1 ? "reject" : "bulk-reject")}
           >
             Review rejection
           </button>
@@ -411,11 +434,26 @@ export function HiringApplications({
               ? "Reject selected finalists?"
               : "Reject this finalist?"
           }
-          description="Rejection closes the selected applications. Review each scorecard before recording a hiring decision."
+          description={`Rejection closes ${selected.length} selected application(s): ${cards?.filter((row) => selected.includes(row.applicationId)).map(identity).join(", ")}.`}
           confirmLabel="Reject finalist"
           intent="danger"
           reason
-          unavailable="Finalist rejection is not available yet."
+          onConfirm={async (reason) => {
+            if (selected.length === 1) {
+              await apiRequest(
+                `/v1/applications/${resourceId(selected[0])}/rejection`,
+                { method: "POST", body: { reason } },
+              );
+            } else {
+              await apiRequest(
+                `/v1/jobs/${resourceId(id)}/finalist-rejections`,
+                { method: "POST", body: { applicationIds: selected, reason } },
+              );
+            }
+            setSelected([]);
+            setOffset(0);
+            setShowRejected(true);
+          }}
           onClose={() => setDialog(null)}
         />
       )}

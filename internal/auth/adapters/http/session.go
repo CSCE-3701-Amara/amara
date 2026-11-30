@@ -25,6 +25,12 @@ func AuthenticatedAuth(validator ports.SessionValidator) gin.HandlerFunc {
 	return sessionAuth(validator, "")
 }
 
+func SystemAdminAuth(validator ports.SessionValidator) gin.HandlerFunc {
+	return sessionAuthWithErrors(validator, domain.AccountTypeSystemAdmin, func(c *gin.Context, status int, code, detail string) {
+		writeProblem(c.Writer, status, code, detail)
+	})
+}
+
 func CompanyAuth(validator ports.SessionValidator, writeError func(*gin.Context, int, string, string)) gin.HandlerFunc {
 	return sessionAuthWithErrors(validator, domain.AccountTypeCompany, writeError)
 }

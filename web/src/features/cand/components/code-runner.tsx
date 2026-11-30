@@ -24,7 +24,11 @@ export function CodeRunner({
     setBusy(true);
     setRuntimeMs(null);
     try {
-      const r = await apiRequest<{ stdout: string; succeeded: boolean; runtimeMs: number | null }>(
+      const r = await apiRequest<{
+        stdout: string;
+        succeeded: boolean;
+        runtimeMs: number | null;
+      }>(
         `/v1/assessment-attempts/${resourceId(attemptId)}/run`,
         { method: "POST", body: { questionId, source, language, stdin } },
       );

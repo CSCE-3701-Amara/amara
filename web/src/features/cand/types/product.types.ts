@@ -1,4 +1,4 @@
-/** Planned contract projections. Writes remain unavailable until their Go handlers exist. */
+/** Candidate offer and assessment API projections. */
 export interface Offer {
   id: string;
   applicationId: string;
@@ -71,13 +71,13 @@ export interface CandidateSubmission {
   savedAt: string;
 }
 export interface AssessmentResult {
-  id: string;
-  instanceId: string;
-  attemptId?: string | null;
-  passed: boolean;
-  score?: number | null;
-  feedback?: string | null;
-  feedbackIsAiGenerated: boolean;
-  disclosedAt: string;
-  scoredAt?: string | null;
+  assessment_id: string;
+  status: "pending" | "evaluated";
+  outcome?: { passed: boolean };
+  feedback?: {
+    text?: string;
+    strengths: string[];
+    areas_for_improvement: string[];
+    ai_generated: boolean;
+  };
 }

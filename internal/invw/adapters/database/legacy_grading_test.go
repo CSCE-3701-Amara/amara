@@ -5,17 +5,20 @@ import (
 	"encoding/json"
 	"testing"
 
-	ana "github.com/CSCE-3701-Amara/amara/internal/ana/domain"
+	"github.com/CSCE-3701-Amara/amara/internal/invw/domain"
 	"github.com/CSCE-3701-Amara/amara/internal/testutil"
 )
 
-type weightedRunner struct{}
+type weightedRunner struct{ crash bool }
 
-func (weightedRunner) Run(_ context.Context, _, _, input string) (ana.SandboxResult, error) {
+func (r weightedRunner) RunGradingCase(_ context.Context, _, _, input string) (domain.CodeGradingResult, error) {
 	if input == "heavy" {
-		return ana.SandboxResult{Stdout: "yes", Succeeded: true, RuntimeMs: new(int64(42))}, nil
+		return domain.CodeGradingResult{Output: "yes", Succeeded: true}, nil
 	}
-	return ana.SandboxResult{Stdout: "no", Succeeded: true}, nil
+	if r.crash {
+		return domain.CodeGradingResult{Output: "candidate controlled", RuntimeErrorStatus: 11}, nil
+	}
+	return domain.CodeGradingResult{Output: "no", Succeeded: true}, nil
 }
 func TestLegacyWeightedGradingAndRecoveryPostgres(t *testing.T) {
 	pool := testutil.Postgres(t)
@@ -38,14 +41,14 @@ func TestLegacyWeightedGradingAndRecoveryPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	repo := NewAssessmentRepository(pool)
-	for n := 0; n < 2; n++ {
-		if n == 1 {
+	for n := 0; n < 3; n++ {
+		if n > 0 {
 			_, err = pool.Exec(ctx, `UPDATE assessment_attempts SET final_score=NULL,final_evidence=jsonb_build_array(jsonb_build_object('questionId',md5(id::text||':1:1')::uuid::text,'passedCases',1,'totalCases',2)),code_grading_retry_at=NULL`)
 			if err != nil {
 				t.Fatal(err)
 			}
 		}
-		claimed, err := repo.GradeNextCodeAttempt(ctx, weightedRunner{})
+		claimed, err := repo.GradeNextCodeAttempt(ctx, weightedRunner{crash: n == 2})
 		if err != nil || !claimed {
 			t.Fatalf("grade: %v %v", claimed, err)
 		}
@@ -54,13 +57,24 @@ func TestLegacyWeightedGradingAndRecoveryPostgres(t *testing.T) {
 		if err := pool.QueryRow(ctx, `SELECT final_score,final_evidence FROM assessment_attempts`).Scan(&score, &evidence); err != nil || score != 90 {
 			t.Fatalf("score=%d evidence=%s error=%v", score, evidence, err)
 		}
-		var items []QuestionEvidence
-		if err := json.Unmarshal(evidence, &items); err != nil || len(items) != 1 {
-			t.Fatalf("unexpected evidence %s: %v", evidence, err)
+		var passed, total, passRate, failureCount int
+		var caseNumber, sandboxStatus *int
+		err = pool.QueryRow(ctx, `
+            SELECT s.passed_cases, s.total_cases, s.pass_rate_score, jsonb_array_length(s.runtime_failures),
+                (s.runtime_failures->0->>'caseNumber')::int, (s.runtime_failures->0->>'sandboxStatus')::int
+            FROM ana_technical_scorecards s
+            JOIN assessment_attempts a ON a.id = s.attempt_id AND a.candidate_id = md5('c')::uuid
+        `).Scan(&passed, &total, &passRate, &failureCount, &caseNumber, &sandboxStatus)
+		if err != nil || passed != 1 || total != 2 {
+			t.Fatalf("scorecard counts = %d/%d, error = %v", passed, total, err)
 		}
-		timings := items[0].TestCaseRuntimesMs
-		if len(timings) != 2 || timings[0] == nil || *timings[0] != 42 || timings[1] != nil {
-			t.Fatalf("wrong test-case timings in %s", evidence)
+		if n < 2 && (passRate != 50 || failureCount != 0) {
+			t.Fatalf("no-crash scorecard: pass rate = %d, failures = %d", passRate, failureCount)
+		}
+		if n == 2 && (passRate != 0 || failureCount != 1 || caseNumber == nil || *caseNumber != 2 ||
+			sandboxStatus == nil || *sandboxStatus != 11) {
+			t.Fatalf("crash scorecard: pass rate = %d, failures = %d, case = %v, status = %v",
+				passRate, failureCount, caseNumber, sandboxStatus)
 		}
 		if claimed, err := repo.GradeNextCodeAttempt(ctx, weightedRunner{}); claimed || err != nil {
 			t.Fatalf("repeat grading: %v %v", claimed, err)

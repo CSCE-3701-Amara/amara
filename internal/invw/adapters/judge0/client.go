@@ -16,6 +16,7 @@ import (
 	"time"
 
 	ana "github.com/CSCE-3701-Amara/amara/internal/ana/domain"
+	"github.com/CSCE-3701-Amara/amara/internal/invw/domain"
 )
 
 type Client struct {
@@ -54,10 +55,16 @@ func New(baseURL, token string, languages map[string]int, allowLocalHTTP bool) (
 	}, nil
 }
 
-func (c *Client) Run(ctx context.Context, language, source, input string) (ana.SandboxResult, error) {
+func (c *Client) Run(ctx context.Context, language, source, input string) (string, bool, error) {
+	result, err := c.RunGradingCase(ctx, language, source, input)
+	return result.Output, result.Succeeded, err
+}
+
+// RunGradingCase preserves crash status separately from candidate-controlled output.
+func (c *Client) RunGradingCase(ctx context.Context, language, source, input string) (domain.CodeGradingResult, error) {
 	id, ok := c.languages[strings.ToLower(strings.TrimSpace(language))]
 	if !ok {
-		return ana.SandboxResult{}, errors.New("saved language has no Judge0 mapping")
+		return domain.CodeGradingResult{}, errors.New("saved language has no Judge0 mapping")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -68,14 +75,14 @@ func (c *Client) Run(ctx context.Context, language, source, input string) (ana.S
 		"memory_limit": 128000, "max_file_size": 64,
 	})
 	if err != nil {
-		return ana.SandboxResult{}, err
+		return domain.CodeGradingResult{}, err
 	}
 	var created struct{ Token string }
 	if err := c.request(ctx, http.MethodPost, "/submissions?base64_encoded=true&wait=false", body, &created); err != nil {
-		return ana.SandboxResult{}, err
+		return domain.CodeGradingResult{}, err
 	}
 	if created.Token == "" {
-		return ana.SandboxResult{}, errors.New("Judge0 returned an empty submission token")
+		return domain.CodeGradingResult{}, errors.New("Judge0 returned an empty submission token")
 	}
 
 	ticker := time.NewTicker(500 * time.Millisecond)
@@ -90,37 +97,41 @@ func (c *Client) Run(ctx context.Context, language, source, input string) (ana.S
 		}
 		path := "/submissions/" + url.PathEscape(created.Token) + "?base64_encoded=true&fields=stdout,stderr,compile_output,status,wall_time"
 		if err := c.request(ctx, http.MethodGet, path, nil, &result); err != nil {
-			return ana.SandboxResult{}, err
+			return domain.CodeGradingResult{}, err
 		}
 		switch result.Status.ID {
 		case 1, 2:
 			select {
 			case <-ctx.Done():
-				return ana.SandboxResult{}, ctx.Err()
+				return domain.CodeGradingResult{}, ctx.Err()
 			case <-ticker.C:
 			}
 		case 3, 4, 5, 6, 7, 8, 9, 10, 11, 12:
-			run := ana.SandboxResult{Succeeded: result.Status.ID == 3}
+			graded := domain.CodeGradingResult{Succeeded: result.Status.ID == 3, TimedOut: result.Status.ID == 5}
 			outputs := []string{result.Stdout}
-			if !run.Succeeded {
+			if !graded.Succeeded {
 				outputs = append(outputs, result.Stderr, result.CompileOutput)
 			}
 			for _, raw := range outputs {
 				b, err := base64.StdEncoding.DecodeString(raw)
 				if err != nil {
-					return ana.SandboxResult{}, errors.New("Judge0 returned invalid output encoding")
+					return domain.CodeGradingResult{}, errors.New("Judge0 returned invalid output encoding")
 				}
-				run.Stdout += string(b)
+				graded.Output += string(b)
 			}
 			var seconds json.Number
 			if json.Unmarshal(result.WallTime, &seconds) == nil {
 				if elapsed, err := seconds.Float64(); err == nil {
-					run.RuntimeMs = ana.RuntimeMilliseconds(elapsed)
+					graded.RuntimeMs = ana.RuntimeMilliseconds(elapsed)
 				}
 			}
-			return run, nil
+			// Judge0 statuses 7–12 represent runtime errors.
+			if result.Status.ID >= 7 {
+				graded.RuntimeErrorStatus = result.Status.ID
+			}
+			return graded, nil
 		default:
-			return ana.SandboxResult{}, fmt.Errorf("unexpected Judge0 submission status %d", result.Status.ID)
+			return domain.CodeGradingResult{}, fmt.Errorf("unexpected Judge0 submission status %d", result.Status.ID)
 		}
 	}
 }

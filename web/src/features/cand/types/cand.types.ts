@@ -1,6 +1,7 @@
 import type { EmploymentType } from "@/features/job/types/job.types";
 export interface FeedFilters {
   title?: string;
+  company?: string;
   language?: string;
   currency?: string;
   seniority_level?: string;
@@ -12,7 +13,7 @@ export interface FeedFilters {
   cursor?: string;
 }
 export interface FeedJob {
-  /** Optional enrichment; the current feed does not supply company display names. */
+  applications_full?: boolean;
   company_name?: string;
   id: string;
   company_id: string;

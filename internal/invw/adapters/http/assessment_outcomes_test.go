@@ -13,11 +13,11 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	ana "github.com/CSCE-3701-Amara/amara/internal/ana/domain"
 	authdomain "github.com/CSCE-3701-Amara/amara/internal/auth/domain"
 	authports "github.com/CSCE-3701-Amara/amara/internal/auth/ports"
 	"github.com/CSCE-3701-Amara/amara/internal/invw/adapters/database"
 	"github.com/CSCE-3701-Amara/amara/internal/invw/adapters/judge0"
+	"github.com/CSCE-3701-Amara/amara/internal/invw/domain"
 	"github.com/CSCE-3701-Amara/amara/internal/testutil"
 )
 
@@ -289,7 +289,6 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 		t.Fatalf("pending coding outcome advanced: %s (%v)", codingStageStatus, err)
 	}
 	passed = 1
-	evidence[0].TestCaseRuntimesMs = []*int64{new(int64(32))}
 	var secondQuestion string
 	if err := pool.QueryRow(ctx, `SELECT md5($1::text||':1:2')::uuid::text`, id).Scan(&secondQuestion); err != nil {
 		t.Fatal(err)
@@ -305,7 +304,7 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 		case http.MethodPost:
 			fmt.Fprint(w, `{"token":"test-run"}`)
 		case http.MethodGet:
-			fmt.Fprint(w, `{"status":{"id":3},"stdout":"Cg==","wall_time":"0.032"}`)
+			fmt.Fprint(w, `{"status":{"id":3},"stdout":"Cg=="}`)
 		}
 	}))
 	defer provider.Close()
@@ -333,8 +332,6 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 	humanEvidence := fmt.Sprintf(`{"evidence":[{"questionId":%q,"score":80}]}`, secondQuestion)
 	evaluationPath := codingPath + "/evaluation"
 	request(http.MethodPost, evaluationPath, "company",
-		fmt.Sprintf(`{"evidence":[{"questionId":%q,"score":80,"testCaseRuntimesMs":[17]}]}`, secondQuestion), http.StatusConflict)
-	request(http.MethodPost, evaluationPath, "company",
 		fmt.Sprintf(`{"evidence":[{"questionId":%q,"passedCases":1,"totalCases":1}]}`, question), http.StatusConflict)
 	request(http.MethodPost, evaluationPath, "company", humanEvidence, http.StatusNoContent)
 	_, _, status, _ = load(3)
@@ -346,7 +343,7 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 	}
 	request(http.MethodPost, evaluationPath, "company", humanEvidence, http.StatusNoContent)
 	mixedReview := request(http.MethodGet, evaluationPath, "company", "", http.StatusOK)
-	for _, want := range []string{`"status":"scored"`, `"passedCases":1`, `"score":80`, `"testCaseRuntimesMs":[32]`} {
+	for _, want := range []string{`"status":"scored"`, `"passedCases":1`, `"score":80`} {
 		if !strings.Contains(string(mixedReview), want) {
 			t.Fatalf("mixed evidence missing %s: %s", want, mixedReview)
 		}
@@ -437,6 +434,10 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 	stageState(3, "passed")
 	stageState(5, "locked")
 	manualPath := "/stage-executions/" + stageState(2, "held") + "/decisions"
+	// An attempt keeps its award even if the stage configuration changes.
+	exec(`UPDATE test_configurations
+		SET configuration = configuration #- '{definition,amarat}'
+		WHERE stage_id = '00000000-0000-0000-0000-000000000012'`)
 	reject := `{"decision":"reject","decisionType":"manual","reason":"reviewed","expectedStatus":"held"}`
 	type response struct {
 		code int
@@ -464,7 +465,9 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 	request(http.MethodPost, manualPath, "company", reject, http.StatusConflict)
 	var awards int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM candidate_amarat
-		WHERE amara_title='Communication' AND score IS NULL`).Scan(&awards); err != nil || awards != 1 {
+		WHERE amara_title='Communication' AND score IS NULL
+		AND cand_id='00000000-0000-0000-0000-000000000001'
+		AND module_id='00000000-0000-0000-0000-000000000020'`).Scan(&awards); err != nil || awards != 1 {
 		t.Fatalf("scoreless award count = %d: %v", awards, err)
 	}
 	request(http.MethodPost, manualPath, "company",
@@ -637,9 +640,9 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 
 type codeRunStub struct{ fail bool }
 
-func (s codeRunStub) Run(_ context.Context, _, _, input string) (ana.SandboxResult, error) {
+func (s codeRunStub) RunGradingCase(_ context.Context, _, _, input string) (domain.CodeGradingResult, error) {
 	if s.fail {
-		return ana.SandboxResult{}, errors.New("provider unavailable")
+		return domain.CodeGradingResult{}, errors.New("provider unavailable")
 	}
-	return ana.SandboxResult{Stdout: input, Succeeded: true, RuntimeMs: new(int64(17))}, nil
+	return domain.CodeGradingResult{Output: input, Succeeded: true, RuntimeMs: new(int64(17))}, nil
 }

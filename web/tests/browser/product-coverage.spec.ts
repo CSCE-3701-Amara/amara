@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import inventory from "../../design/figma-inventory.json";
-import { productFixtures, ids } from "./support/product-fixtures";
+import { ids, mockAdminSession, productFixtures } from "./support/product-fixtures";
 const screens = inventory.screens.filter((row) => row.page !== "Login Page");
 for (const width of [1728, 1024, 375])
   for (const screen of screens) {
@@ -17,6 +17,7 @@ for (const width of [1728, 1024, 375])
               ? ids.interview
               : ids.application,
       );
+      if (url.startsWith("/admin/")) await mockAdminSession(page);
       const errors: string[] = [];
       page.on("pageerror", (e) => errors.push(e.message));
       const response = await page.goto(url);

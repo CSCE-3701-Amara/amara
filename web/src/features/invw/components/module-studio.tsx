@@ -442,7 +442,11 @@ function DefinitionEditor({
         </section>
         <section className={e.panel}>
           <h2>Amarat</h2>
-          <p>Type a new Amara on a question to add it here, then fill in its crest, domain, and description before publishing.</p>
+          <p>
+            {type === "behavioral"
+              ? "Candidates earn these Amarat when an employer passes the assessment."
+              : "Define the Amarat candidates earn by passing the assessment. Fill in each crest, domain, and description before publishing."}
+          </p>
           {amarat.map((amara, index) => (
             <fieldset key={index} className={e.grid} disabled={locked}>
               <legend>Amara {index + 1}</legend>

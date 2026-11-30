@@ -4,7 +4,7 @@ import {
   CandidatePipeline,
   type CandidatePipelineData,
 } from "./candidate-pipeline";
-import type { AssessmentInstance } from "../types/product.types";
+import type { AssessmentInstance, AssessmentResult } from "../types/product.types";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { resourceId } from "@/shared/lib/api-client";
@@ -42,7 +42,20 @@ export function ApplicationDetail({
   const assessments = useApiResource<AssessmentInstance[]>(
     `/v1/applications/${resourceId(id)}/assessment-instances`,
   );
+  const results = useApiResource<{ items: AssessmentResult[] }>(
+    `/v1/applications/${resourceId(id)}/assessments/results`,
+  );
+  const legacyResults = results.data?.items.filter(
+    (result) => !assessments.data?.some((instance) => instance.id === result.assessment_id),
+  ) ?? [];
   function assessmentLink(instance: AssessmentInstance) {
+    if (["submitted", "pending_grading", "scored"].includes(instance.status)) {
+      return (
+        <Link href={`/candidate/assessments/${resourceId(instance.id)}?state=result&application=${resourceId(id)}`}>
+          View assessment result
+        </Link>
+      );
+    }
     return (
       <Link
         href={`/candidate/assessments/${resourceId(instance.id)}?state=availability&application=${resourceId(id)}`}
@@ -57,6 +70,18 @@ export function ApplicationDetail({
   }
   const withdrawn =
     params.get("state") === "withdrawn" || detail.data?.status === "withdrawn";
+  const rejectionFeedback = detail.data?.rejectionFeedback;
+  const releasedFeedback = detail.data?.finalFeedback || (
+    rejectionFeedback &&
+    typeof rejectionFeedback === "object" &&
+    "summary" in rejectionFeedback &&
+    typeof rejectionFeedback.summary === "string"
+      ? rejectionFeedback.summary
+      : undefined
+  );
+  const aiFeedback = !detail.data?.finalFeedback &&
+    rejectionFeedback && typeof rejectionFeedback === "object" &&
+    "aiGenerated" in rejectionFeedback && rejectionFeedback.aiGenerated === true;
   if (withdrawn)
     return (
       <section data-figma-node="224:137">
@@ -91,6 +116,11 @@ export function ApplicationDetail({
       <ApiFeedback error={detail.error} retry={detail.reload} />
       {detail.data && (
         <>
+          {detail.data.status === "suspended" && (
+            <p className={styles.listSummary} role="status">
+              A company ban paused this application. Your assessment time is preserved. If an interview needs to be rescheduled after the company is reinstated, you will agree on a new time.
+            </p>
+          )}
           <div className={progress ? styles.progressLayout : styles.detailGrid}>
             <section className={styles.panel}>
               <h2>{detail.data.jobTitle}</h2>
@@ -128,7 +158,7 @@ export function ApplicationDetail({
                       retry={stageProgress.reload}
                     />
                   )}
-                  <StatusBadge>
+                  <StatusBadge tone={detail.data.status === "suspended" ? "warning" : "neutral"}>
                     {detail.data.status.replaceAll("_", " ")}
                   </StatusBadge>
                   <div className={styles.actions}>
@@ -175,8 +205,10 @@ export function ApplicationDetail({
                         <time dateTime={detail.data.updatedAt}>
                           {new Date(detail.data.updatedAt).toLocaleDateString()}
                         </time>
-                        <h3>Decision released</h3>
-                        <p>The hiring team has closed this application.</p>
+                        <h3>{detail.data.finalDecision == null ? "Application closed" : "Decision released"}</h3>
+                        <p>{detail.data.finalDecision == null
+                          ? "This application is no longer active."
+                          : detail.data.finalDecision ? "The hiring team selected you." : "The hiring team did not select you."}</p>
                       </li>
                     )}
                   </ol>
@@ -192,33 +224,48 @@ export function ApplicationDetail({
               )}
             </section>
             <aside className={styles.statusPanel}>
-              <StatusBadge>
+              <StatusBadge tone={detail.data.status === "suspended" ? "warning" : "neutral"}>
                 {detail.data.status.replaceAll("_", " ")}
               </StatusBadge>
               <h2>
                 {detail.data.closed
                   ? "Application closed"
-                  : "Your application is in progress"}
+                  : detail.data.status === "suspended"
+                    ? "Application paused"
+                    : "Your application is in progress"}
               </h2>
+              {detail.data.status.startsWith("offer_") && (
+                <Link href={`/candidate/offers?application=${resourceId(id)}`}>
+                  View offer
+                </Link>
+              )}
               <h3>Assessments</h3>
               <BusyState loading={assessments.loading} />
               <ApiFeedback
                 error={assessments.error}
                 retry={assessments.reload}
               />
+              <ApiFeedback error={results.error} retry={results.reload} />
               {assessments.data?.map((instance) => (
                 <p key={instance.id}>
                   {assessmentLink(instance)} ·{" "}
                   {instance.status.replaceAll("_", " ")}
                 </p>
               ))}
-              {assessments.data?.length === 0 && (
+              {legacyResults.map((result, index) => (
+                <p key={result.assessment_id}>
+                  <Link href={`/candidate/assessments/${resourceId(result.assessment_id)}?state=result&application=${resourceId(id)}`}>
+                    View assessment result{legacyResults.length > 1 ? ` ${index + 1}` : ""}
+                  </Link>
+                </p>
+              ))}
+              {assessments.data?.length === 0 && results.data?.items.length === 0 && (
                 <p>No assessments assigned.</p>
               )}
-              {detail.data.finalFeedback && (
+              {releasedFeedback && (
                 <>
-                  <h3>Hiring team feedback</h3>
-                  <p>{detail.data.finalFeedback}</p>
+                  <h3>{aiFeedback ? "AI-generated hiring feedback" : "Hiring team feedback"}</h3>
+                  <p>{releasedFeedback}</p>
                 </>
               )}
               <h3>Submitted information</h3>

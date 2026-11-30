@@ -1,0 +1,43 @@
+.sharing {
+  margin-top: 20px;
+}
+
+.sharing summary {
+  width: fit-content;
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.options {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.options p {
+  margin: 0;
+}
+
+.sharedProfile {
+  display: grid;
+  gap: 24px;
+  width: min(100% - 32px, 680px);
+  margin: 48px auto;
+}
+
+.biography {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 0;
+  list-style: none;
+}
+
+.links a {
+  text-decoration: underline;
+}

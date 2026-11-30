@@ -24,6 +24,7 @@ func TestRun(t *testing.T) {
 		{"zero", 3, `"0.000"`, new(int64(0)), true, false},
 		{"time limit", 5, `2.05`, new(int64(2050)), false, false},
 		{"compile error", 6, `null`, nil, false, false},
+		{"runtime crash", 11, `"0.5"`, new(int64(500)), false, false},
 		{"missing timing", 3, "", nil, true, false},
 		{"malformed timing", 3, `"unknown"`, nil, true, false},
 		{"negative timing", 3, `"-1"`, nil, true, false},
@@ -65,12 +66,15 @@ func TestRun(t *testing.T) {
 				t.Fatal(err)
 			}
 			client.http.Transport = server.Client().Transport
-			run, err := client.Run(t.Context(), "python", "print()", "input")
-			if tc.status == 6 && run.Stdout != "output\nsyntax error" {
-				t.Fatalf("compile diagnostics lost: %q", run.Stdout)
+			run, err := client.RunGradingCase(t.Context(), "python", "print()", "input")
+			if tc.status == 6 && run.Output != "output\nsyntax error" {
+				t.Fatalf("compile diagnostics lost: %q", run.Output)
 			}
-			if run.Succeeded != tc.succeeded || (err != nil) != tc.wantError || (run.Succeeded && run.Stdout != "output\n") {
+			if run.Succeeded != tc.succeeded || (err != nil) != tc.wantError || (run.Succeeded && run.Output != "output\n") {
 				t.Fatalf("Run = %+v, %v", run, err)
+			}
+			if (run.RuntimeErrorStatus != 0) != (tc.status == 11) || run.TimedOut != (tc.status == 5) {
+				t.Fatalf("unexpected failure metadata: %+v", run)
 			}
 			if (run.RuntimeMs == nil) != (tc.wantMs == nil) || (tc.wantMs != nil && *run.RuntimeMs != *tc.wantMs) {
 				t.Errorf("runtimeMs = %v, want %v", run.RuntimeMs, tc.wantMs)
@@ -117,11 +121,11 @@ func TestDockerDevelopmentSandbox(t *testing.T) {
 		{"python", "import socket\ntry: socket.create_connection(('1.1.1.1',80),timeout=1); print('network enabled')\nexcept OSError: print('network blocked')", "", "network blocked\n", true},
 	} {
 		t.Run(tc.language+tc.source, func(t *testing.T) {
-			run, err := client.Run(t.Context(), tc.language, tc.source, tc.input)
-			if strings.Contains(tc.source, "candidate error") && !strings.Contains(run.Stdout, "candidate error") {
-				t.Fatalf("runtime diagnostic missing: %q", run.Stdout)
+			run, err := client.RunGradingCase(t.Context(), tc.language, tc.source, tc.input)
+			if strings.Contains(tc.source, "candidate error") && !strings.Contains(run.Output, "candidate error") {
+				t.Fatalf("runtime diagnostic missing: %q", run.Output)
 			}
-			if err != nil || run.Succeeded != tc.success || (run.Succeeded && run.Stdout != tc.want) || run.RuntimeMs == nil {
+			if err != nil || run.Succeeded != tc.success || (run.Succeeded && run.Output != tc.want) || run.RuntimeMs == nil {
 				t.Fatalf("run=%+v error=%v", run, err)
 			}
 		})
