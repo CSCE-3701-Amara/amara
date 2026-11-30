@@ -9,6 +9,7 @@ import {
   registerAccount,
   verifyAccount,
 } from "../api/auth.api";
+import { sessionHome } from "../lib/session-home";
 import type { AccountKind, AuthState } from "../types/auth.types";
 import { AuthShell } from "./auth-shell";
 import { FormField } from "./form-field";
@@ -274,21 +275,11 @@ function AuthScreen({
           request.signal,
         );
         if (request.signal.aborted) return;
-        if (
-          !["candidate", "company_representative", "interviewer"].includes(
-            result.user?.role,
-          ) ||
-          !Number.isFinite(Date.parse(result.session?.expiresAt))
-        )
+        const destination = sessionHome(result.user?.role);
+        if (!destination || !Number.isFinite(Date.parse(result.session?.expiresAt)))
           throw new Error("Unexpected session response");
         setPassword("");
-        router.replace(
-          result.user.role === "company_representative"
-            ? "/employer/jobs"
-            : result.user.role === "candidate"
-              ? "/candidate/dashboard"
-              : "/interviewer/interviews",
-        );
+        router.replace(destination);
         router.refresh();
       }
     } catch (cause) {

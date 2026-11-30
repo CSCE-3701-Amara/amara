@@ -1,4 +1,9 @@
 import { expect, test } from "@playwright/test";
+import { mockAdminSession } from "./support/product-fixtures";
+
+test.beforeEach(async ({ page }) => {
+  await mockAdminSession(page);
+});
 
 test("keeps a conflicting taxonomy change open and refreshes after add, rename and retirement", async ({ page }) => {
   const value = { id: "11111111-1111-4111-8111-111111111111", code: "lead", label: "Lead" };

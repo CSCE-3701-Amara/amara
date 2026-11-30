@@ -17,7 +17,7 @@ export interface LoginResponse {
   user: {
     id: string;
     email: string;
-    role: "candidate" | "interviewer" | "company_representative";
+    role: "candidate" | "interviewer" | "company_representative" | "system_admin";
   };
   session: { expiresAt: string };
 }

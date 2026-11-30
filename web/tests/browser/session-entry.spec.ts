@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { productFixtures } from "./support/product-fixtures";
+import { mockAdminSession, productFixtures } from "./support/product-fixtures";
 
 const destinations = [
   ["candidate", "/candidate/dashboard"],
@@ -117,6 +117,7 @@ test("hiring-manager sign-in requires MFA before issuing a resumable session", a
 
 test("administrator workspace logo stays in administration", async ({ page }) => {
   await productFixtures(page);
+  await mockAdminSession(page);
   await page.goto("/admin/dashboard");
   await expect(page.getByRole("link", { name: "amara home" })).toHaveAttribute("href", "/admin/dashboard");
 });

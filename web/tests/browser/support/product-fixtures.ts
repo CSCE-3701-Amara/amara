@@ -145,6 +145,17 @@ const scorecard = {
   })),
   insightsAreSystemGenerated: false,
 };
+export async function mockAdminSession(page: Page) {
+  await page.route("**/v1/auth/sessions/current", (route) =>
+    route.fulfill({
+      json: {
+        user: { id: "admin-id", role: "system_admin" },
+        session: { expiresAt: new Date(Date.now() + 3600_000).toISOString() },
+      },
+    }),
+  );
+}
+
 /** Browser-only fixtures. No fixture data is shipped in product routes or written to the API. */
 export async function productFixtures(page: Page) {
   await page.route("**/v1/**", async (route) => {

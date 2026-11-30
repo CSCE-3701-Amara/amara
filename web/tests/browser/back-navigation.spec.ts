@@ -1,9 +1,10 @@
 import { expect, test } from "@playwright/test";
-import { ids, productFixtures } from "./support/product-fixtures";
+import { ids, mockAdminSession, productFixtures } from "./support/product-fixtures";
 
 for (const width of [375, 1280]) {
   test(`directly opened pages have usable back navigation at ${width}px`, async ({ page }) => {
     await productFixtures(page);
+    await mockAdminSession(page);
     await page.setViewportSize({ width, height: 900 });
     for (const [path, destination, label] of [
       ["/employer/jobs/new", "/employer/jobs", "Back to job postings"],

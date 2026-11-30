@@ -1,4 +1,9 @@
 import { expect, test } from "@playwright/test";
+import { mockAdminSession } from "./support/product-fixtures";
+
+test.beforeEach(async ({ page }) => {
+  await mockAdminSession(page);
+});
 
 const companyId = "00000000-0000-4000-8000-000000000010";
 
