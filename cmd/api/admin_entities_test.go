@@ -73,7 +73,9 @@ func TestAdminEntityManagementPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	router := gin.New()
-	admin := router.Group("/v1/admin", authhttp.SystemAdminAuth(authRepo))
+	v1 := router.Group("/v1")
+	authhttp.RegisterManagedAccountRoutes(v1, authRepo, authRepo, nil)
+	admin := v1.Group("/admin", authhttp.SystemAdminAuth(authRepo))
 	profiles.RegisterAdminRoutes(admin)
 	jobhttp.NewPostingHandler(jobapp.NewPostingManagement(jobdb.NewPostingManagementRepository(pool)), nil).RegisterAdminRoutes(admin)
 	invwhttp.NewModuleHandler(invwdb.NewModuleRepository(pool), authRepo).RegisterAdminRoutes(admin)
@@ -92,6 +94,9 @@ func TestAdminEntityManagementPostgres(t *testing.T) {
 		}
 		return w.Body.Bytes()
 	}
+	request(http.MethodGet, "/accounts?accountType=company", "company", "", http.StatusForbidden)
+	request(http.MethodGet, "/accounts?accountType=company", "admin", "", http.StatusOK)
+
 	idFrom := func(data []byte) string {
 		t.Helper()
 		var entity struct {
