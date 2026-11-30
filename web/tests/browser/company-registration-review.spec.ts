@@ -5,9 +5,11 @@ const request = {
   id: ids.job,
   companyName: "Acme Retail",
   registrationNumber: "1042",
+  requesterName: "Nadia Khoury",
   email: "owner@acme.example",
   status: "pending_review",
   createdAt: "2026-11-01T09:00:00Z",
+  reviewedAt: "2026-11-02T09:00:00Z",
 };
 
 test("administrator reviews request details and can retry a failed approval", async ({ page }) => {
@@ -31,6 +33,8 @@ test("administrator reviews request details and can retry a failed approval", as
   await page.getByRole("button", { name: ids.job }).click();
   await expect(page.getByText("owner@acme.example")).toBeVisible();
   await expect(page.getByText("1042", { exact: true })).toBeVisible();
+  await expect(page.getByText("Nadia Khoury", { exact: true })).toBeVisible();
+  await expect(page.getByText("Reviewed", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Approve request" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Decision reason").fill("Registry verified");
@@ -38,7 +42,20 @@ test("administrator reviews request details and can retry a failed approval", as
   await expect(dialog.getByRole("alert")).toHaveText("Review service unavailable");
   await dialog.getByRole("button", { name: "Approve", exact: true }).click();
   await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole("status")).toContainText("registration approved");
   expect(approvals).toBe(2);
+});
+
+test("a missing registration request returns the administrator to the queue", async ({ page }) => {
+  await productFixtures(page);
+  await page.route(`**/v1/admin/company-registration-requests/${ids.job}`, (route) =>
+    route.fulfill({ status: 404, json: { detail: "Registration request not found" } }),
+  );
+  await page.goto("/admin/dashboard");
+  await page.getByRole("button", { name: ids.job }).click();
+  await expect(page.getByText("This registration request was not found.")).toBeVisible();
+  await page.getByRole("button", { name: "Return to queue" }).click();
+  await expect(page.getByText("Select a record to review its details.")).toBeVisible();
 });
 
 test("administrator can request more information while keeping the request pending", async ({ page }) => {
@@ -61,4 +78,5 @@ test("administrator can request more information while keeping the request pendi
   await dialog.getByLabel("Decision reason").fill("Please attach your registration certificate");
   await dialog.getByRole("button", { name: "Request more information", exact: true }).click();
   await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole("status")).toContainText("request remains pending");
 });

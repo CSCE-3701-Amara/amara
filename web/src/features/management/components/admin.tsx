@@ -20,6 +20,7 @@ export function Administration({ accounts = false }: { accounts?: boolean }) {
   const [dialog, setDialog] = useState<string | null>(null);
   const [selected, setSelected] = useState("");
   const [offset, setOffset] = useState(0);
+  const [notice, setNotice] = useState("");
   const requests = useApiResource<CompanyRegistrationPage>(
     !accounts
       ? `/v1/admin/company-registration-requests?limit=20&offset=${offset}`
@@ -113,9 +114,12 @@ export function Administration({ accounts = false }: { accounts?: boolean }) {
       {!rows?.length && !requests.loading && !managed.loading && (
         <EmptyState
           title="No records available"
-          description="Records will appear here when administration becomes available."
+          description={accounts
+            ? "Records will appear here when account administration becomes available."
+            : "Company registrations awaiting review will appear here."}
         />
       )}
+      {notice && <p role="status" aria-live="polite">{notice}</p>}
       <section className={e.section}>
         <h2>{accounts ? "Selected account" : "Selected request"}</h2>
         <p>{active ? `${active.name} · ${active.status}` : "Select a record to review its details."}</p>
@@ -123,12 +127,22 @@ export function Administration({ accounts = false }: { accounts?: boolean }) {
           <dl>
             <dt>Company name</dt><dd>{requestDetail.data.companyName}</dd>
             <dt>Registration number</dt><dd>{requestDetail.data.registrationNumber}</dd>
+            {requestDetail.data.requesterName && <><dt>Requester name</dt><dd>{requestDetail.data.requesterName}</dd></>}
             <dt>Requester email</dt><dd>{requestDetail.data.email}</dd>
             <dt>Submitted</dt><dd>{new Date(requestDetail.data.createdAt).toLocaleString()}</dd>
+            {requestDetail.data.reviewedAt && <><dt>Reviewed</dt><dd>{new Date(requestDetail.data.reviewedAt).toLocaleString()}</dd></>}
             {requestDetail.data.reviewReason && <><dt>Review reason</dt><dd>{requestDetail.data.reviewReason}</dd></>}
           </dl>
         )}
-        {!accounts && requestDetail.error && <ApiFeedback error={requestDetail.error} retry={requestDetail.reload} />}
+        {!accounts && requestDetail.error?.status === 404 && (
+          <div role="status">
+            <p>This registration request was not found. Return to the queue to choose another request.</p>
+            <button onClick={() => { setSelected(""); requests.reload(); }}>Return to queue</button>
+          </div>
+        )}
+        {!accounts && requestDetail.error && requestDetail.error.status !== 404 && (
+          <ApiFeedback error={requestDetail.error} retry={requestDetail.reload} />
+        )}
         {accounts && (
           <>
             <h3>Ban effect</h3>
@@ -142,8 +156,8 @@ export function Administration({ accounts = false }: { accounts?: boolean }) {
           ).map((action) => (
             <button
               key={action}
-              disabled={!active}
-              onClick={() => setDialog(action)}
+              disabled={!active || (!accounts && (requestDetail.loading || requestDetail.data?.status !== "pending_review"))}
+              onClick={() => { setNotice(""); setDialog(action); }}
             >
               {action === "request_more_info" ? "Request more information" : action[0].toUpperCase() + action.slice(1)}{" "}
               {accounts ? "account" : "request"}
@@ -194,6 +208,11 @@ export function Administration({ accounts = false }: { accounts?: boolean }) {
             requests.reload();
             requestDetail.reload();
             setSelected("");
+            setNotice(dialog === "approve"
+              ? "Company registration approved. The requester can now sign in with MFA."
+              : dialog === "reject"
+                ? "Company registration rejected. The requester was notified."
+                : "More information requested. The request remains pending.");
           }}
           onClose={() => setDialog(null)}
         />
