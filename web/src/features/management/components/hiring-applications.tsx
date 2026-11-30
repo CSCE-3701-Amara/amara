@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
-import { resourceId } from "@/shared/lib/api-client";
+import { apiRequest, resourceId } from "@/shared/lib/api-client";
 import { useApiResource } from "@/shared/lib/use-api-resource";
 import type {
   ApplicationScorecard,
@@ -35,6 +35,7 @@ export function HiringApplications({
 }) {
   const params = useSearchParams();
   const [selected, setSelected] = useState<string[]>([]);
+  const [rejections, setRejections] = useState<{ id: string; pipelineExecutionId: string | null }[]>([]);
   // The comparison page is its own route, so the finalists chosen elsewhere
   // arrive in its URL (at most four, matching the comparison layout).
   const compared =
@@ -128,11 +129,11 @@ export function HiringApplications({
             : undefined
         }
       />
-      <UnavailableNotice>
+      {view !== "finalists" && <UnavailableNotice>
         {view === "dashboard"
           ? "Offer counts are not available yet. Select a stage to review its candidates."
           : "This hiring view is not available yet. Recorded data can’t be changed. Identity stays hidden until the server authorizes its release."}
-      </UnavailableNotice>
+      </UnavailableNotice>}
       <PlannedRead
         loading={loading}
         error={error}
@@ -221,6 +222,22 @@ export function HiringApplications({
               ))}
             </tbody>
           </table>
+        )}
+        {view === "finalists" && rejections.length > 0 && (
+          <section className={e.panel}>
+            <h2>Rejected applications</h2>
+            <ul>
+              {rejections.map((application, index) => (
+                <li key={application.id}>
+                  {application.pipelineExecutionId && (
+                    <Link href={`/employer/feedback/${resourceId(application.pipelineExecutionId)}?state=rejection`}>
+                      Review rejection feedback{rejections.length > 1 ? ` ${index + 1}` : ""}
+                    </Link>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
         {view === "comparison" && (
           <table className={e.table}>
@@ -396,7 +413,7 @@ export function HiringApplications({
         {view === "finalists" && (
           <button
             disabled={!selected.length}
-            onClick={() => setDialog("reject")}
+            onClick={() => setDialog(selected.length === 1 ? "reject" : "bulk-reject")}
           >
             Review rejection
           </button>
@@ -415,7 +432,23 @@ export function HiringApplications({
           confirmLabel="Reject finalist"
           intent="danger"
           reason
-          unavailable="Finalist rejection is not available yet."
+          onConfirm={async (reason) => {
+            if (selected.length === 1) {
+              const result = await apiRequest<{ id: string; pipelineExecutionId: string | null }>(
+                `/v1/applications/${resourceId(selected[0])}/rejection`,
+                { method: "POST", body: { reason } },
+              );
+              setRejections([result]);
+            } else {
+              const result = await apiRequest<typeof rejections>(
+                `/v1/jobs/${resourceId(id)}/finalist-rejections`,
+                { method: "POST", body: { applicationIds: selected, reason } },
+              );
+              setRejections(result);
+            }
+            setSelected([]);
+            finalists.reload();
+          }}
           onClose={() => setDialog(null)}
         />
       )}

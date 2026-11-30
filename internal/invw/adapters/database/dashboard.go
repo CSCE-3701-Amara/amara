@@ -20,13 +20,14 @@ func (r *AssessmentRepository) PipelineDashboard(ctx context.Context, posting, c
   WHERE j.id=$1::uuid AND j.company_id=$2::uuid AND j.deleted_at IS NULL
   AND (v.id=p.published_version_id OR (p.published_version_id IS NULL AND v.is_published))
  ), candidates AS (
-  SELECT pe.id, pe.anonymous_identifier AS candidate, pe.status, a.nice_to_have_score
+  SELECT pe.id, pe.anonymous_identifier AS candidate, pe.status, a.nice_to_have_score,
+   pe.finalist_rejection_reason IS NOT NULL AS finalist_rejected
   FROM published v JOIN pipeline_executions pe ON pe.pipeline_version_id=v.id
   JOIN applications a ON a.id=pe.application_id
  ), scores AS (
   SELECT se.id, se.stage_id, se.pipeline_execution_id, se.status,
    coalesce(t.final_score,se.score,i.score) AS score,
-   c.candidate, c.nice_to_have_score,
+   c.candidate, c.nice_to_have_score, c.status AS execution_status, c.finalist_rejected,
    c.status='active' AND se.status IN ('available','in_progress','pending_grading','held') AS active
   FROM candidates c JOIN stage_executions se ON se.pipeline_execution_id=c.id
   LEFT JOIN assessment_attempts t ON t.stage_execution_id=se.id
@@ -40,7 +41,12 @@ func (r *AssessmentRepository) PipelineDashboard(ctx context.Context, posting, c
    count(s.id) FILTER (WHERE s.status='passed') AS passed,
    count(s.id) FILTER (WHERE s.status IN ('rejected','missed')) AS rejected,
    coalesce(jsonb_agg(jsonb_build_object('id',s.id,'candidate',s.candidate,'status',s.status,
-     'active',s.active,'score',s.score,'niceToHaveScore',s.nice_to_have_score,'percentile',p.percentile)
+     'active',s.active,'score',s.score,'niceToHaveScore',s.nice_to_have_score,'percentile',p.percentile,
+     'rejectionExecutionId',CASE WHEN s.execution_status='rejected' AND
+       (s.status IN ('rejected','missed') OR (s.finalist_rejected AND s.status='passed' AND ps.id = (
+         SELECT last_stage.id FROM pipeline_stages last_stage WHERE last_stage.version_id=ps.version_id
+         ORDER BY last_stage.stage_order DESC NULLS LAST,last_stage.id DESC LIMIT 1)))
+       THEN s.pipeline_execution_id END)
      ORDER BY s.score DESC NULLS LAST,s.candidate) FILTER (WHERE s.id IS NOT NULL),'[]') AS candidates
   FROM published v JOIN pipeline_stages ps ON ps.version_id=v.id
   LEFT JOIN scores s ON s.stage_id=ps.id AND s.status <> 'locked'

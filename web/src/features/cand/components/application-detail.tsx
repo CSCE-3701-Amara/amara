@@ -70,6 +70,18 @@ export function ApplicationDetail({
   }
   const withdrawn =
     params.get("state") === "withdrawn" || detail.data?.status === "withdrawn";
+  const rejectionFeedback = detail.data?.rejectionFeedback;
+  const releasedFeedback = detail.data?.finalFeedback || (
+    rejectionFeedback &&
+    typeof rejectionFeedback === "object" &&
+    "summary" in rejectionFeedback &&
+    typeof rejectionFeedback.summary === "string"
+      ? rejectionFeedback.summary
+      : undefined
+  );
+  const aiFeedback = !detail.data?.finalFeedback &&
+    rejectionFeedback && typeof rejectionFeedback === "object" &&
+    "aiGenerated" in rejectionFeedback && rejectionFeedback.aiGenerated === true;
   if (withdrawn)
     return (
       <section data-figma-node="224:137">
@@ -188,8 +200,10 @@ export function ApplicationDetail({
                         <time dateTime={detail.data.updatedAt}>
                           {new Date(detail.data.updatedAt).toLocaleDateString()}
                         </time>
-                        <h3>Decision released</h3>
-                        <p>The hiring team has closed this application.</p>
+                        <h3>{detail.data.finalDecision == null ? "Application closed" : "Decision released"}</h3>
+                        <p>{detail.data.finalDecision == null
+                          ? "This application is no longer active."
+                          : detail.data.finalDecision ? "The hiring team selected you." : "The hiring team did not select you."}</p>
                       </li>
                     )}
                   </ol>
@@ -241,10 +255,10 @@ export function ApplicationDetail({
               {assessments.data?.length === 0 && results.data?.items.length === 0 && (
                 <p>No assessments assigned.</p>
               )}
-              {detail.data.finalFeedback && (
+              {releasedFeedback && (
                 <>
-                  <h3>Hiring team feedback</h3>
-                  <p>{detail.data.finalFeedback}</p>
+                  <h3>{aiFeedback ? "AI-generated hiring feedback" : "Hiring team feedback"}</h3>
+                  <p>{releasedFeedback}</p>
                 </>
               )}
               <h3>Submitted information</h3>

@@ -36,6 +36,8 @@ func (h *OfferHandler) RegisterRoutes(v1 *gin.RouterGroup) {
 	v1.GET("/applications/:application_id/offers", actor, h.list)
 	v1.POST("/applications/:application_id/offers", company, h.create)
 	v1.GET("/jobs/:id/finalists", company, h.listFinalists)
+	v1.POST("/applications/:application_id/rejection", company, h.rejectFinalist)
+	v1.POST("/jobs/:id/finalist-rejections", company, h.rejectJobFinalists)
 }
 
 func offerViewer(c *gin.Context) (domain.OfferViewer, bool) {
