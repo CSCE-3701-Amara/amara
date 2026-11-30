@@ -62,23 +62,17 @@ var suspendCompanyPostingWork = []string{
 		AND i.status IN ('confirmed', 'pending_confirmation')`,
 }
 
+// Resume clocks from the later of the ban and the assessment opening. A clock
+// that was paused before its deadline still has time left even if its old deadline
+// passed during the ban. Update attempts before shifting stage availability.
 var resumeCompanyPostingWork = []string{
-	`UPDATE stage_executions se SET
-		available_at = se.available_at + ($2::timestamptz - a.company_ban_suspended_at),
-		deadline = CASE WHEN se.deadline > a.company_ban_suspended_at
-			THEN se.deadline + ($2::timestamptz - a.company_ban_suspended_at) ELSE se.deadline END
-	FROM pipeline_executions pe
-	JOIN applications a ON a.id = pe.application_id
-	JOIN job_postings j ON j.id = a.posting_id
-	JOIN pipeline_stages ps ON ps.version_id = pe.pipeline_version_id
-	WHERE se.pipeline_execution_id = pe.id AND ps.id = se.stage_id AND ps.module_type = 'assessment'
-		AND j.company_id = $1::uuid AND j.archived_by_company_ban AND j.deleted_at IS NULL
-		AND a.company_ban_suspended_at IS NOT NULL AND pe.status = 'suspended'
-		AND se.status IN ('available', 'in_progress')`,
 	`WITH resumed AS (
 		UPDATE assessment_attempts t SET
-			deadline = CASE WHEN t.deadline > t.company_ban_paused_at
-				THEN t.deadline + ($2::timestamptz - t.company_ban_paused_at) ELSE t.deadline END,
+			deadline = CASE
+				WHEN t.deadline > GREATEST(se.available_at, t.company_ban_paused_at)
+				THEN t.deadline + GREATEST(interval '0', $2::timestamptz - GREATEST(se.available_at, t.company_ban_paused_at))
+				ELSE t.deadline
+			END,
 			company_ban_paused_at = NULL
 		FROM stage_executions se
 		JOIN pipeline_executions pe ON pe.id = se.pipeline_execution_id
@@ -90,6 +84,22 @@ var resumeCompanyPostingWork = []string{
 	)
 	UPDATE assessment_instances i SET deadline = resumed.deadline AT TIME ZONE 'UTC'
 	FROM resumed WHERE i.id = resumed.instance_id`,
+	`WITH paused AS (
+		SELECT se.id, $2::timestamptz - GREATEST(se.available_at, a.company_ban_suspended_at) AS duration
+		FROM stage_executions se
+		JOIN pipeline_executions pe ON pe.id = se.pipeline_execution_id
+		JOIN applications a ON a.id = pe.application_id
+		JOIN job_postings j ON j.id = a.posting_id
+		JOIN pipeline_stages ps ON ps.id = se.stage_id AND ps.version_id = pe.pipeline_version_id
+		WHERE ps.module_type = 'assessment' AND se.status IN ('available', 'in_progress')
+			AND j.company_id = $1::uuid AND j.archived_by_company_ban AND j.deleted_at IS NULL
+			AND a.company_ban_suspended_at IS NOT NULL AND pe.status = 'suspended'
+			AND (se.deadline IS NULL OR se.deadline > GREATEST(se.available_at, a.company_ban_suspended_at))
+	)
+	UPDATE stage_executions se SET
+		available_at = se.available_at + paused.duration,
+		deadline = se.deadline + paused.duration
+	FROM paused WHERE paused.id = se.id AND paused.duration > interval '0'`,
 	`UPDATE pipeline_executions pe SET status = 'active', updated_at = $2::timestamptz
 	FROM applications a JOIN job_postings j ON j.id = a.posting_id
 	WHERE a.id = pe.application_id AND j.company_id = $1::uuid AND j.archived_by_company_ban
