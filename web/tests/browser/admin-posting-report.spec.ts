@@ -7,7 +7,7 @@ test("administrator sees posting counts including required zero statuses", async
   await page.goto("/admin/reports");
 
   await expect(page.getByRole("heading", { name: "Job posting report" })).toBeVisible();
-  await expect(page.getByText("Draft")).toBeVisible();
+  await expect(page.getByText("Draft", { exact: true })).toBeVisible();
   await expect(page.getByText("4", { exact: true })).toBeVisible();
   await expect(page.getByText("Archived", { exact: true })).toBeVisible();
   await expect(page.getByText("Paused")).toBeVisible();
