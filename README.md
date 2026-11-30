@@ -112,6 +112,18 @@ Use your actual project ID, environment slug, and folder. Set `APP_ENV=productio
 in the production environment. No project ID or credentials are preconfigured.
 Restart the API after changing injected values so it reads the new configuration.
 
+## Candidate evaluation PDF
+
+Hiring managers can download an evaluation PDF from the application scorecard
+after submitted coding attempts have been scored. If an attempt exceeds the
+integrity threshold, the review must be marked complete before export. The PDF
+uses the anonymous candidate reference until the pipeline's identity reveal.
+Behavioral scoring appears as unavailable until its separate data source ships.
+
+The report routes require the analytics scorecard, execution, integrity, and
+report notification migrations. If rendering fails, Amara retries up to three
+times and posts an error on the application scorecard.
+
 ## Configuration
 
 [.env.example](.env.example) lists non-secret settings and development values.

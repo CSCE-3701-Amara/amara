@@ -3,6 +3,7 @@ module github.com/CSCE-3701-Amara/amara
 go 1.26.11
 
 require (
+	codeberg.org/go-pdf/fpdf v0.12.0
 	github.com/gin-contrib/cors v1.7.6
 	github.com/gin-gonic/gin v1.12.0
 	github.com/jackc/pgx/v5 v5.11.0

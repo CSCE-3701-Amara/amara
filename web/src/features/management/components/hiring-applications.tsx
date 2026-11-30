@@ -1,4 +1,5 @@
 "use client";
+import { EvaluationReportDownload } from "@/features/ana/components/evaluation-report-download";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
@@ -271,6 +272,9 @@ export function HiringApplications({
               ))}
             </tbody>
           </table>
+        )}
+        {view === "scorecard" && (
+          <EvaluationReportDownload key={id} applicationId={id} />
         )}
         {view === "scorecard" && (
           <table className={e.table}>
