@@ -14,7 +14,7 @@ import (
 )
 
 type CodeRunner interface {
-	Run(ctx context.Context, language, source, input string) (domain.CodeExecutionResult, error)
+	Run(ctx context.Context, language, source, input string) (stdout string, succeeded bool, err error)
 }
 
 type codeGradingQuestion struct {
@@ -160,11 +160,11 @@ func (r *AssessmentRepository) GradeNextCodeAttempt(ctx context.Context, runner 
 							return true, fmt.Errorf("renew code grading lease for attempt %s: %w", attempt, err)
 						}
 					}
-					output, err := runner.Run(ctx, q.Response.Language, q.Response.Code, test.Input)
+					output, succeeded, err := runner.Run(ctx, q.Response.Language, q.Response.Code, test.Input)
 					if err != nil {
 						return true, fmt.Errorf("grade attempt %s, question %s: %w", attempt, q.ID, err)
 					}
-					if output.Succeeded && normalizeCodeOutput(output.Stdout) == normalizeCodeOutput(test.ExpectedOutput) {
+					if succeeded && normalizeCodeOutput(output) == normalizeCodeOutput(test.ExpectedOutput) {
 						passed++
 						weighted += float64(test.Weight)
 					}
