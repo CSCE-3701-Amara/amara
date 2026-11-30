@@ -31,6 +31,9 @@ func NewAssessmentHandler(repo *database.AssessmentRepository, sessions authport
 
 func (h *AssessmentHandler) RegisterRoutes(v1 *gin.RouterGroup) {
 	company := authhttp.CompanyAuth(h.sessions, writeError)
+	v1.GET("/pipeline-executions/:executionId/rejection-feedback", company, h.rejectionFeedback)
+	v1.PUT("/pipeline-executions/:executionId/rejection-feedback", company, h.rejectionFeedback)
+	v1.POST("/pipeline-executions/:executionId/rejection-feedback/release", company, h.rejectionFeedback)
 	v1.POST("/stage-executions/:stageExecutionId/decisions", company, h.stageDecision(false))
 	v1.POST("/pipeline-stages/:stageId/decisions", company, h.stageDecision(true))
 	v1.GET("/jobs/:id/pipeline/dashboard", company, h.pipelineDashboard)

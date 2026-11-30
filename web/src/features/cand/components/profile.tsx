@@ -3,6 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
 import { CandidateCredentials } from "./credentials";
+import type { OfferPage } from "../types/product.types";
 import { useApiResource } from "@/shared/lib/use-api-resource";
 import { useProfileUpdate } from "@/shared/lib/use-profile-update";
 import { ApiFeedback, BusyState } from "@/shared/ui/workspace";
@@ -66,6 +67,7 @@ function CandidateProfileForm({
   const current = useApiResource<CandidateProfile>(
     edit ? null : "/v1/candidates/me",
   );
+  const acceptedOffers = useApiResource<OfferPage>(edit ? null : "/v1/offers?status=accepted&limit=1");
   profile = update.saved || current.data || profile;
   const [dialog, setDialog] = useState<string | null>(null);
   const [biography, setBiography] = useState(profile?.biography || "");
@@ -327,6 +329,14 @@ function CandidateProfileForm({
             </Link>
             <CandidateCredentials />
           </section>
+          {(acceptedOffers.data?.pagination.total ?? 0) > 0 && (
+            <section className={styles.panel}>
+              <h2>Accepted offers</h2>
+              <Link href="/candidate/offers">
+                View your {acceptedOffers.data?.pagination.total} accepted {acceptedOffers.data?.pagination.total === 1 ? "offer" : "offers"}
+              </Link>
+            </section>
+          )}
         </>
       )}
       {dialog && (

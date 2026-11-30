@@ -28,9 +28,15 @@ const trackingColumns = `
 		WHEN a.withdrawn_at IS NOT NULL THEN 'withdrawn'
 		WHEN a.screened_out IS TRUE THEN 'screened_out'
 		WHEN a.company_ban_suspended_at IS NOT NULL THEN 'suspended'
-		WHEN e.status <> 'active' THEN e.status
+		WHEN a.status = 'offer_pending' AND EXISTS (
+			SELECT 1 FROM offers o WHERE o.application_id = a.id AND o.status = 'pending'
+			AND o.response_deadline <= now()
+		) THEN 'offer_expired'
+		WHEN a.status IN ('offer_pending', 'offer_accepted', 'offer_declined', 'offer_expired') THEN a.status
 		WHEN a.final_decision IS FALSE THEN 'rejected'
 		WHEN a.final_decision IS TRUE THEN 'completed'
+		WHEN a.status = 'finalist' THEN a.status
+		WHEN e.status <> 'active' THEN e.status
 		WHEN e.status = 'active' THEN 'in_progress'
 		ELSE COALESCE(NULLIF(a.status, ''), 'submitted')
 	END AS status`
@@ -95,7 +101,9 @@ func (r *ApplicationTrackingRepository) Get(ctx context.Context, candidateID, ap
 	err := r.pool.QueryRow(ctx, "SELECT "+trackingColumns+`,
 		e.id::text, a.final_decision,
 		CASE WHEN e.feedback_released_at <= now() THEN a.final_feedback END,
-		CASE WHEN e.feedback_released_at <= now() THEN e.rejection_feedback END`+
+		CASE WHEN e.feedback_released_at <= now() AND e.rejection_feedback IS NOT NULL THEN
+			jsonb_build_object('summary', COALESCE(e.rejection_feedback->>'summary', e.rejection_feedback->>'feedback'),
+				'aiGenerated', e.feedback_is_ai_generated) END`+
 		trackingFrom+" AND a.id = $2::uuid", candidateID, applicationID).Scan(fields...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.ApplicationDetail{}, domain.ErrApplicationNotFound
@@ -120,7 +128,8 @@ func summaryFields(summary *domain.ApplicationSummary) []any {
 
 func applicationClosed(status string) bool {
 	switch status {
-	case "screened_out", "completed", "rejected", "withdrawn", "cancelled", "closed":
+	case "screened_out", "completed", "rejected", "withdrawn", "cancelled", "closed",
+		"offer_accepted", "offer_declined", "offer_expired":
 		return true
 	default:
 		return false

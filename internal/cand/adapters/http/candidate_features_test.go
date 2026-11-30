@@ -10,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	authhttp "github.com/CSCE-3701-Amara/amara/internal/auth/adapters/http"
+	"github.com/CSCE-3701-Amara/amara/internal/cand/application"
 	"github.com/CSCE-3701-Amara/amara/internal/cand/domain"
 )
 
@@ -30,6 +31,7 @@ func TestCandidateFeatureRoutesRequireCandidateSession(t *testing.T) {
 	group := router.Group("/v1")
 	NewCredentialHandler(reader, sessions).RegisterRoutes(group)
 	auth := authhttp.CandidateAuth(sessions)
+	NewJobInterestHandler(application.NewJobInterests(nil), nil, auth).RegisterRoutes(group)
 	NewAssessmentResultHandler(nil, auth).RegisterRoutes(group)
 
 	for _, route := range []struct {
@@ -37,6 +39,13 @@ func TestCandidateFeatureRoutesRequireCandidateSession(t *testing.T) {
 		path   string
 	}{
 		{http.MethodGet, "/candidates/me/credentials"},
+		{http.MethodGet, "/candidate/job-interests"},
+		{http.MethodGet, "/jobs/saved"},
+		{http.MethodGet, "/jobs/following"},
+		{http.MethodPut, "/candidate/saved-postings/" + id},
+		{http.MethodDelete, "/candidate/saved-postings/" + id},
+		{http.MethodPut, "/candidate/followed-companies/" + id},
+		{http.MethodDelete, "/candidate/followed-companies/" + id},
 		{http.MethodGet, "/applications/" + id + "/assessments/results"},
 	} {
 		t.Run(route.method+" "+route.path, func(t *testing.T) {

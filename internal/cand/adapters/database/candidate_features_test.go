@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/CSCE-3701-Amara/amara/internal/cand/ports"
 	"github.com/CSCE-3701-Amara/amara/internal/testutil"
 )
 
@@ -15,6 +16,74 @@ const (
 	featureDraft       = "00000000-0000-0000-0000-000000000121"
 	featureApplication = "00000000-0000-0000-0000-000000000130"
 )
+
+func TestCandidateJobInterestsPostgres(t *testing.T) {
+	pool := testutil.Postgres(t)
+	ctx := t.Context()
+	if _, err := pool.Exec(ctx, candidateFeatureFixture); err != nil {
+		t.Fatal(err)
+	}
+	interests := NewJobInterestRepository(pool)
+	for range 2 {
+		if ok, err := interests.SavePosting(ctx, featureCandidate, featurePosting); err != nil || !ok {
+			t.Fatalf("save published posting = %v, %v", ok, err)
+		}
+		if ok, err := interests.FollowCompany(ctx, featureCandidate, featureCompany); err != nil || !ok {
+			t.Fatalf("follow active company = %v, %v", ok, err)
+		}
+	}
+	if ok, err := interests.SavePosting(ctx, featureCandidate, featureDraft); err != nil || ok {
+		t.Fatalf("save draft posting = %v, %v", ok, err)
+	}
+	ids, err := NewJobInterestRepository(pool).ListIDs(ctx, featureCandidate)
+	if err != nil || !slices.Equal(ids.SavedPostingIDs, []string{featurePosting}) || !slices.Equal(ids.FollowedCompanyIDs, []string{featureCompany}) ||
+		!slices.Equal(ids.FollowedCompanies, []ports.FollowedCompany{{ID: featureCompany, Name: "Example Labs"}}) {
+		t.Fatalf("persisted interests = %+v, %v", ids, err)
+	}
+	for _, filter := range []ports.FeedInterest{ports.FeedSaved, ports.FeedFollowing} {
+		for _, candidate := range []string{featureCandidate, featureOther} {
+			result, err := NewJobFeedRepository(pool).ListPublished(ctx, ports.JobFeedQuery{CandidateID: candidate, Interest: filter, Limit: 10})
+			want := 0
+			if candidate == featureCandidate {
+				want = 1
+			}
+			if err != nil || len(result.Postings) != want || (want == 1 && result.Postings[0].ID != featurePosting) {
+				t.Fatalf("feed %v for %s = %+v, %v", filter, candidate, result, err)
+			}
+		}
+	}
+	if _, err := pool.Exec(ctx, "UPDATE job_postings SET max_applications = 1 WHERE id = $1::uuid", featurePosting); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := NewJobFeedRepository(pool).ListPublished(ctx, ports.JobFeedQuery{CandidateID: featureCandidate, Interest: ports.FeedSaved, Limit: 10})
+	if err != nil || len(saved.Postings) != 1 || !saved.Postings[0].ApplicationsFull {
+		t.Fatalf("saved feed did not mark the full posting: %+v, %v", saved, err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE companies SET banned = true"); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := interests.FollowCompany(ctx, featureOther, featureCompany); err != nil || ok {
+		t.Fatalf("follow banned company = %v, %v", ok, err)
+	}
+	for _, filter := range []ports.FeedInterest{ports.FeedSaved, ports.FeedFollowing} {
+		result, err := NewJobFeedRepository(pool).ListPublished(ctx, ports.JobFeedQuery{CandidateID: featureCandidate, Interest: filter, Limit: 10})
+		if err != nil || len(result.Postings) != 0 {
+			t.Fatalf("feed %v exposed banned company posting: %+v, %v", filter, result, err)
+		}
+	}
+	for range 2 {
+		if err := interests.UnsavePosting(ctx, featureCandidate, featurePosting); err != nil {
+			t.Fatal(err)
+		}
+		if err := interests.UnfollowCompany(ctx, featureCandidate, featureCompany); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ids, err = interests.ListIDs(ctx, featureCandidate)
+	if err != nil || len(ids.SavedPostingIDs) != 0 || len(ids.FollowedCompanyIDs) != 0 {
+		t.Fatalf("removed interests = %+v, %v", ids, err)
+	}
+}
 
 func TestCandidateCredentialsReadPersistedOwnerAwardsPostgres(t *testing.T) {
 	pool := testutil.Postgres(t)

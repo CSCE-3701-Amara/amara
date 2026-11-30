@@ -1,8 +1,8 @@
 "use client";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
-import { resourceId } from "@/shared/lib/api-client";
+import { ApiError, apiRequest, resourceId } from "@/shared/lib/api-client";
 import { useApiResource } from "@/shared/lib/use-api-resource";
 import type { Offer, OfferPage } from "@/features/cand/types/product.types";
 import {
@@ -17,7 +17,16 @@ import { PlannedRead } from "./planned-read";
 const art = { src: "/figma/hiring-dag.svg", width: 200.16, height: 138.96 };
 export function HiringOffer({ id }: { id?: string }) {
   const params = useSearchParams();
+  const router = useRouter();
+  const applicationId = params.get("application");
   const [dialog, setDialog] = useState<string | null>(null);
+  const [terms, setTerms] = useState<{
+    compensationSummary: string;
+    proposedStartDate: string;
+    responseDeadline: string;
+    message: string;
+  }>();
+  const [capacityExceeded, setCapacityExceeded] = useState(false);
   const detail = useApiResource<Offer>(
     id ? `/v1/offers/${resourceId(id)}` : null,
   );
@@ -25,7 +34,7 @@ export function HiringOffer({ id }: { id?: string }) {
     !id && !params.has("application") ? "/v1/offers?limit=20&offset=0" : null,
   );
   const create = !id;
-  const capacity = params.get("state") === "capacity";
+  const capacity = capacityExceeded;
   return (
     <>
       <ProductHeading
@@ -34,10 +43,7 @@ export function HiringOffer({ id }: { id?: string }) {
         compact
         artwork={art}
       />
-      <UnavailableNotice>
-        Offers cannot be sent, withdrawn, or extended yet. Entered details
-        remain on this screen.
-      </UnavailableNotice>
+      {create && !applicationId && <UnavailableNotice>Select a finalist from their application to send an offer.</UnavailableNotice>}
       <PlannedRead
         loading={detail.loading || list.loading}
         error={detail.error || list.error}
@@ -60,6 +66,16 @@ export function HiringOffer({ id }: { id?: string }) {
       <form
         onSubmit={(event) => {
           event.preventDefault();
+          if (create) {
+            const form = new FormData(event.currentTarget);
+            setCapacityExceeded(false);
+            setTerms({
+              compensationSummary: String(form.get("compensationSummary") || "").trim(),
+              proposedStartDate: String(form.get("proposedStartDate") || ""),
+              responseDeadline: new Date(String(form.get("responseDeadline") || "")).toISOString(),
+              message: String(form.get("message") || "").trim(),
+            });
+          }
           setDialog(create ? "send" : "extend");
         }}
       >
@@ -129,7 +145,7 @@ export function HiringOffer({ id }: { id?: string }) {
               Review withdrawal
             </button>
           )}
-          <button type="submit" className={e.primary}>
+          <button type="submit" className={e.primary} disabled={create && !applicationId}>
             {create ? "Review offer" : "Review deadline extension"}
           </button>
         </div>
@@ -146,7 +162,7 @@ export function HiringOffer({ id }: { id?: string }) {
                   ? "Send offer above posting capacity?"
                   : "Send this offer?"
           }
-          description="Review the saved offer terms and recipient before continuing. No offer has been sent or changed."
+          description={capacity ? "Confirm sending this offer above the posting’s configured capacity." : "Confirm the terms before sending this offer to the finalist."}
           confirmLabel={
             dialog === "withdraw"
               ? "Withdraw offer"
@@ -155,7 +171,21 @@ export function HiringOffer({ id }: { id?: string }) {
                 : "Send offer"
           }
           intent={dialog === "withdraw" ? "danger" : "warning"}
-          unavailable="This offer operation is not available yet."
+          unavailable={dialog === "send" ? undefined : "This offer operation is not available yet."}
+          onConfirm={dialog === "send" && applicationId && terms ? async () => {
+            try {
+              const offer = await apiRequest<Offer>(`/v1/applications/${resourceId(applicationId)}/offers`, {
+                method: "POST",
+                body: { ...terms, confirmCapacityExceeded: capacity },
+              });
+              router.push(`/employer/offers/${resourceId(offer.id)}`);
+            } catch (error) {
+              if (error instanceof ApiError && error.code === "offer_capacity_exceeded") {
+                setCapacityExceeded(true);
+              }
+              throw error;
+            }
+          } : undefined}
           onClose={() => setDialog(null)}
         />
       )}

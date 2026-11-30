@@ -1,5 +1,7 @@
 const labels: Record<string, string> = {
   "/candidate/dashboard": "opportunities",
+  "/candidate/jobs/saved": "saved jobs",
+  "/candidate/jobs/following": "followed companies",
   "/candidate/applications": "applications",
   "/candidate/offers": "offers",
   "/candidate/profile": "profile",
@@ -19,7 +21,14 @@ export function workspaceBackLink(path: string, home: string, query = "") {
 
   let href: string;
   if (/^\/candidate\/jobs\//.test(path)) {
+    const source = new URLSearchParams(query).get("source");
     href = "/candidate/dashboard";
+    if (source === "saved" || source === "following") {
+      const sourcePath = `/candidate/jobs/${source}`;
+      if (sourcePath !== path) href = sourcePath;
+    }
+  } else if (/^\/candidate\/companies\/[^/]+$/.test(path)) {
+    href = "/candidate/jobs/following";
   } else if (/^\/candidate\/(assessments|interviews)\/[^/]+$/.test(path)) {
     href = "/candidate/applications";
   } else if (/^\/employer\/applications\//.test(path)) {

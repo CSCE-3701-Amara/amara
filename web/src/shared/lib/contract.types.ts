@@ -112,6 +112,7 @@ export type StageScorecard = {
 };
 
 export type ApplicationScorecard = {
+  rejectionExecutionId?: string | null;
   applicationId: string;
   anonymousIdentifier: string;
   identity?: ApplicantIdentity;
@@ -346,6 +347,7 @@ export type ManagedApplicationPage = {
 };
 
 export type FeedbackView = {
+  revision?: string;
   feedback?: string | null;
   feedbackIsAiGenerated: boolean;
   approvedAt?: string | null;
