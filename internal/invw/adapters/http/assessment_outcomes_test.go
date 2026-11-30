@@ -17,6 +17,7 @@ import (
 	authports "github.com/CSCE-3701-Amara/amara/internal/auth/ports"
 	"github.com/CSCE-3701-Amara/amara/internal/invw/adapters/database"
 	"github.com/CSCE-3701-Amara/amara/internal/invw/adapters/judge0"
+	"github.com/CSCE-3701-Amara/amara/internal/invw/domain"
 	"github.com/CSCE-3701-Amara/amara/internal/testutil"
 )
 
@@ -639,9 +640,14 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 
 type codeRunStub struct{ fail bool }
 
-func (s codeRunStub) Run(_ context.Context, _, _, input string) (string, bool, error) {
+func (s codeRunStub) Run(ctx context.Context, language, source, input string) (string, bool, error) {
+	result, err := s.RunGradingCase(ctx, language, source, input)
+	return result.Output, result.Succeeded, err
+}
+
+func (s codeRunStub) RunGradingCase(_ context.Context, _, _, input string) (domain.CodeGradingResult, error) {
 	if s.fail {
-		return "", false, errors.New("provider unavailable")
+		return domain.CodeGradingResult{}, errors.New("provider unavailable")
 	}
-	return input, true, nil
+	return domain.CodeGradingResult{Output: input, Succeeded: true}, nil
 }

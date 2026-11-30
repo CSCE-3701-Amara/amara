@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	anadatabase "github.com/CSCE-3701-Amara/amara/internal/ana/adapters/database"
+	anadomain "github.com/CSCE-3701-Amara/amara/internal/ana/domain"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -185,6 +187,10 @@ type QuestionEvidence struct {
 }
 
 func (r *AssessmentRepository) FinalizeEvidence(ctx context.Context, attemptID, company string, evidence []QuestionEvidence) error {
+	return r.finalizeEvidence(ctx, attemptID, company, evidence, nil, time.Time{})
+}
+
+func (r *AssessmentRepository) finalizeEvidence(ctx context.Context, attemptID, company string, evidence []QuestionEvidence, scorecard *anadomain.TechnicalScorecard, lease time.Time) error {
 	if len(evidence) == 0 {
 		return ErrAssessmentConflict
 	}
@@ -216,9 +222,13 @@ func (r *AssessmentRepository) FinalizeEvidence(ctx context.Context, attemptID, 
 		return err
 	}
 	var lockedID string
-	if err := tx.QueryRow(ctx, `SELECT id::text FROM assessment_attempts WHERE id = $1::uuid FOR UPDATE`,
-		attemptID).Scan(&lockedID); err != nil {
+	var currentLease *time.Time
+	if err := tx.QueryRow(ctx, `SELECT id::text, code_grading_retry_at FROM assessment_attempts WHERE id = $1::uuid FOR UPDATE`,
+		attemptID).Scan(&lockedID, &currentLease); err != nil {
 		return err
+	}
+	if scorecard != nil && (currentLease == nil || !currentLease.Equal(lease)) {
+		return ErrAssessmentConflict
 	}
 	var finalized bool
 	err = tx.QueryRow(ctx, `
@@ -282,6 +292,11 @@ func (r *AssessmentRepository) FinalizeEvidence(ctx context.Context, attemptID, 
 	}
 	if err := persistAssessmentResult(ctx, tx, attemptID); err != nil {
 		return fmt.Errorf("persist finalized assessment result: %w", err)
+	}
+	if scorecard != nil {
+		if err := anadatabase.SaveTechnicalScorecard(ctx, tx, attemptID, *scorecard); err != nil {
+			return fmt.Errorf("persist technical scorecard: %w", err)
+		}
 	}
 	return tx.Commit(ctx)
 }

@@ -12,14 +12,17 @@ import (
 
 func TestRun(t *testing.T) {
 	for _, tc := range []struct {
-		name      string
-		status    int
-		succeeded bool
-		wantError bool
+		name           string
+		status         int
+		succeeded      bool
+		wantError      bool
+		runtimeFailure bool
 	}{
-		{"accepted", 3, true, false},
-		{"compile error", 6, false, false},
-		{"provider error", 13, false, true},
+		{"accepted", 3, true, false, false},
+		{"timeout", 5, false, false, false},
+		{"compile error", 6, false, false, false},
+		{"runtime crash", 11, false, false, true},
+		{"provider error", 13, false, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -50,7 +53,15 @@ func TestRun(t *testing.T) {
 				t.Fatal(err)
 			}
 			client.http.Transport = server.Client().Transport
-			output, succeeded, err := client.Run(t.Context(), "python", "print()", "input")
+			result, err := client.RunGradingCase(t.Context(), "python", "print()", "input")
+			output, succeeded := result.Output, result.Succeeded
+			wantRuntimeStatus := 0
+			if tc.runtimeFailure {
+				wantRuntimeStatus = tc.status
+			}
+			if result.RuntimeErrorStatus != wantRuntimeStatus {
+				t.Fatalf("runtime status = %d, want %d", result.RuntimeErrorStatus, wantRuntimeStatus)
+			}
 			if tc.status == 6 && output != "output\nsyntax error" {
 				t.Fatalf("compile diagnostics lost: %q", output)
 			}

@@ -9,7 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/CSCE-3701-Amara/amara/internal/invw/domain"
+	anadomain "github.com/CSCE-3701-Amara/amara/internal/ana/domain"
+	invwdomain "github.com/CSCE-3701-Amara/amara/internal/invw/domain"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -17,10 +18,14 @@ type CodeRunner interface {
 	Run(ctx context.Context, language, source, input string) (stdout string, succeeded bool, err error)
 }
 
+type GradingCaseRunner interface {
+	RunGradingCase(ctx context.Context, language, source, input string) (invwdomain.CodeGradingResult, error)
+}
+
 type codeGradingQuestion struct {
 	Legacy   bool
 	ID       string
-	Question domain.Question
+	Question invwdomain.Question
 	Response struct {
 		Code     string
 		Language string
@@ -85,7 +90,7 @@ func (r *AssessmentRepository) SaveMixedEvidence(ctx context.Context, attempt, c
 
 // GradeNextCodeAttempt claims one submitted attempt. The retry timestamp also
 // acts as a lease so concurrent workers do not grade the same attempt.
-func (r *AssessmentRepository) GradeNextCodeAttempt(ctx context.Context, runner CodeRunner) (bool, error) {
+func (r *AssessmentRepository) GradeNextCodeAttempt(ctx context.Context, runner GradingCaseRunner) (bool, error) {
 	var attempt string
 	var lease time.Time
 	var questions []codeGradingQuestion
@@ -133,6 +138,7 @@ func (r *AssessmentRepository) GradeNextCodeAttempt(ctx context.Context, runner 
 		return false, err
 	}
 
+	var scorecard anadomain.TechnicalScorecard
 	hasNonCodeEvidence := len(evidence) > 0
 	for _, q := range questions {
 		if q.Question.Format != "code" && hasNonCodeEvidence {
@@ -146,7 +152,7 @@ func (r *AssessmentRepository) GradeNextCodeAttempt(ctx context.Context, runner 
 				totalWeight += float64(test.Weight)
 			}
 			if strings.TrimSpace(q.Response.Code) != "" {
-				for _, test := range q.Question.TestCases {
+				for index, test := range q.Question.TestCases {
 					// Renew before starting a case if the lease may expire during it.
 					if time.Until(lease) < time.Minute {
 						err := r.pool.QueryRow(ctx, `
@@ -160,17 +166,24 @@ func (r *AssessmentRepository) GradeNextCodeAttempt(ctx context.Context, runner 
 							return true, fmt.Errorf("renew code grading lease for attempt %s: %w", attempt, err)
 						}
 					}
-					output, succeeded, err := runner.Run(ctx, q.Response.Language, q.Response.Code, test.Input)
+					result, err := runner.RunGradingCase(ctx, q.Response.Language, q.Response.Code, test.Input)
 					if err != nil {
 						return true, fmt.Errorf("grade attempt %s, question %s: %w", attempt, q.ID, err)
 					}
-					if succeeded && normalizeCodeOutput(output) == normalizeCodeOutput(test.ExpectedOutput) {
+					if result.RuntimeErrorStatus != 0 {
+						scorecard.RuntimeFailures = append(scorecard.RuntimeFailures, anadomain.RuntimeFailure{
+							QuestionID: q.ID, CaseNumber: index + 1, SandboxStatus: result.RuntimeErrorStatus,
+						})
+					}
+					if result.Succeeded && normalizeCodeOutput(result.Output) == normalizeCodeOutput(test.ExpectedOutput) {
 						passed++
 						weighted += float64(test.Weight)
 					}
 				}
 			}
 			item.PassedCases, item.TotalCases = &passed, &total
+			scorecard.PassedCases += passed
+			scorecard.TotalCases += total
 			if q.Legacy && totalWeight > 0 {
 				score := int(math.Round(100 * weighted / totalWeight))
 				item.Score = &score
@@ -178,7 +191,7 @@ func (r *AssessmentRepository) GradeNextCodeAttempt(ctx context.Context, runner 
 		}
 		evidence = append(evidence, item)
 	}
-	if err := r.FinalizeEvidence(ctx, attempt, "", evidence); err != nil {
+	if err := r.finalizeEvidence(ctx, attempt, "", evidence, &scorecard, lease); err != nil {
 		return true, fmt.Errorf("finalize code grading for attempt %s: %w", attempt, err)
 	}
 	return true, nil

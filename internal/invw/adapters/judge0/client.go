@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/CSCE-3701-Amara/amara/internal/invw/domain"
 )
 
 type Client struct {
@@ -53,9 +55,15 @@ func New(baseURL, token string, languages map[string]int, allowLocalHTTP bool) (
 }
 
 func (c *Client) Run(ctx context.Context, language, source, input string) (string, bool, error) {
+	result, err := c.RunGradingCase(ctx, language, source, input)
+	return result.Output, result.Succeeded, err
+}
+
+// RunGradingCase preserves crash status separately from candidate-controlled output.
+func (c *Client) RunGradingCase(ctx context.Context, language, source, input string) (domain.CodeGradingResult, error) {
 	id, ok := c.languages[strings.ToLower(strings.TrimSpace(language))]
 	if !ok {
-		return "", false, errors.New("saved language has no Judge0 mapping")
+		return domain.CodeGradingResult{}, errors.New("saved language has no Judge0 mapping")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -66,14 +74,14 @@ func (c *Client) Run(ctx context.Context, language, source, input string) (strin
 		"memory_limit": 128000, "max_file_size": 64,
 	})
 	if err != nil {
-		return "", false, err
+		return domain.CodeGradingResult{}, err
 	}
 	var created struct{ Token string }
 	if err := c.request(ctx, http.MethodPost, "/submissions?base64_encoded=true&wait=false", body, &created); err != nil {
-		return "", false, err
+		return domain.CodeGradingResult{}, err
 	}
 	if created.Token == "" {
-		return "", false, errors.New("Judge0 returned an empty submission token")
+		return domain.CodeGradingResult{}, errors.New("Judge0 returned an empty submission token")
 	}
 
 	ticker := time.NewTicker(500 * time.Millisecond)
@@ -87,33 +95,38 @@ func (c *Client) Run(ctx context.Context, language, source, input string) (strin
 		}
 		path := "/submissions/" + url.PathEscape(created.Token) + "?base64_encoded=true&fields=stdout,stderr,compile_output,status"
 		if err := c.request(ctx, http.MethodGet, path, nil, &result); err != nil {
-			return "", false, err
+			return domain.CodeGradingResult{}, err
 		}
 		switch result.Status.ID {
 		case 1, 2:
 			select {
 			case <-ctx.Done():
-				return "", false, ctx.Err()
+				return domain.CodeGradingResult{}, ctx.Err()
 			case <-ticker.C:
 			}
 		case 3:
 			out, err := base64.StdEncoding.DecodeString(result.Stdout)
 			if err != nil {
-				return "", false, errors.New("Judge0 returned invalid output encoding")
+				return domain.CodeGradingResult{}, errors.New("Judge0 returned invalid output encoding")
 			}
-			return string(out), true, nil
+			return domain.CodeGradingResult{Output: string(out), Succeeded: true}, nil
 		case 4, 5, 6, 7, 8, 9, 10, 11, 12:
 			diagnostics := ""
 			for _, raw := range []string{result.Stdout, result.Stderr, result.CompileOutput} {
 				b, err := base64.StdEncoding.DecodeString(raw)
 				if err != nil {
-					return "", false, errors.New("Judge0 returned invalid output encoding")
+					return domain.CodeGradingResult{}, errors.New("Judge0 returned invalid output encoding")
 				}
 				diagnostics += string(b)
 			}
-			return diagnostics, false, nil
+			graded := domain.CodeGradingResult{Output: diagnostics}
+			// Judge0 statuses 7–12 represent runtime errors.
+			if result.Status.ID >= 7 {
+				graded.RuntimeErrorStatus = result.Status.ID
+			}
+			return graded, nil
 		default:
-			return "", false, fmt.Errorf("unexpected Judge0 submission status %d", result.Status.ID)
+			return domain.CodeGradingResult{}, fmt.Errorf("unexpected Judge0 submission status %d", result.Status.ID)
 		}
 	}
 }
