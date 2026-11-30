@@ -43,6 +43,7 @@ const destinations: Record<
     ["/admin/dashboard", "Company registrations"],
     ["/admin/accounts", "Accounts"],
     ["/admin/entities", "Company entities"],
+    ["/admin/taxonomies", "Taxonomies"],
   ],
 };
 
