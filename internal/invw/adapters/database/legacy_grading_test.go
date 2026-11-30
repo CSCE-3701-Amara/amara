@@ -13,12 +13,12 @@ type weightedRunner struct{ crash bool }
 
 func (r weightedRunner) RunGradingCase(_ context.Context, _, _, input string) (domain.CodeGradingResult, error) {
 	if input == "heavy" {
-		return domain.CodeGradingResult{Output: "yes", Succeeded: true}, nil
+		return domain.CodeGradingResult{Output: "yes", Succeeded: true, RuntimeMs: new(int64(12)), PeakMemoryBytes: new(int64(1024))}, nil
 	}
 	if r.crash {
-		return domain.CodeGradingResult{Output: "candidate controlled", RuntimeErrorStatus: 11}, nil
+		return domain.CodeGradingResult{Output: "candidate controlled", RuntimeErrorStatus: 11, RuntimeMs: new(int64(98)), PeakMemoryBytes: new(int64(2048))}, nil
 	}
-	return domain.CodeGradingResult{Output: "no", Succeeded: true}, nil
+	return domain.CodeGradingResult{TimedOut: true, RuntimeMs: new(int64(5000))}, nil
 }
 func TestLegacyWeightedGradingAndRecoveryPostgres(t *testing.T) {
 	pool := testutil.Postgres(t)
@@ -75,6 +75,23 @@ func TestLegacyWeightedGradingAndRecoveryPostgres(t *testing.T) {
 			sandboxStatus == nil || *sandboxStatus != 11) {
 			t.Fatalf("crash scorecard: pass rate = %d, failures = %d, case = %v, status = %v",
 				passRate, failureCount, caseNumber, sandboxStatus)
+		}
+		var runtime, memory int64
+		var caseTimedOut bool
+		var estimate string
+		err = pool.QueryRow(ctx, `
+            SELECT slowest_runtime_ms, peak_memory_bytes,
+                coalesce((questions->0->'cases'->1->>'timedOut')::bool, false),
+                questions->0->>'complexityEstimate'
+            FROM ana_assessment_execution_metrics
+        `).Scan(&runtime, &memory, &caseTimedOut, &estimate)
+		wantRuntime, wantMemory := int64(5000), int64(1024)
+		if n == 2 {
+			wantRuntime, wantMemory = 98, 2048
+		}
+		if err != nil || runtime != wantRuntime || memory != wantMemory || caseTimedOut != (n != 2) || estimate != "O(1)" {
+			t.Fatalf("metrics runtime %d memory %d timeout %v estimate %s error %v",
+				runtime, memory, caseTimedOut, estimate, err)
 		}
 		if claimed, err := repo.GradeNextCodeAttempt(ctx, weightedRunner{}); claimed || err != nil {
 			t.Fatalf("repeat grading: %v %v", claimed, err)

@@ -10,7 +10,6 @@ import (
 	"time"
 
 	anadatabase "github.com/CSCE-3701-Amara/amara/internal/ana/adapters/database"
-	anadomain "github.com/CSCE-3701-Amara/amara/internal/ana/domain"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -188,10 +187,10 @@ type QuestionEvidence struct {
 }
 
 func (r *AssessmentRepository) FinalizeEvidence(ctx context.Context, attemptID, company string, evidence []QuestionEvidence) error {
-	return r.finalizeEvidence(ctx, attemptID, company, evidence, nil, time.Time{})
+	return r.finalizeEvidence(ctx, attemptID, company, evidence, nil)
 }
 
-func (r *AssessmentRepository) finalizeEvidence(ctx context.Context, attemptID, company string, evidence []QuestionEvidence, scorecard *anadomain.TechnicalScorecard, lease time.Time) error {
+func (r *AssessmentRepository) finalizeEvidence(ctx context.Context, attemptID, company string, evidence []QuestionEvidence, analytics *submittedCodeAnalytics) error {
 	if len(evidence) == 0 {
 		return ErrAssessmentConflict
 	}
@@ -228,7 +227,7 @@ func (r *AssessmentRepository) finalizeEvidence(ctx context.Context, attemptID, 
 		attemptID).Scan(&lockedID, &currentLease); err != nil {
 		return err
 	}
-	if scorecard != nil && (currentLease == nil || !currentLease.Equal(lease)) {
+	if analytics != nil && (currentLease == nil || !currentLease.Equal(analytics.Lease)) {
 		return ErrAssessmentConflict
 	}
 	var finalized bool
@@ -294,9 +293,12 @@ func (r *AssessmentRepository) finalizeEvidence(ctx context.Context, attemptID, 
 	if err := persistAssessmentResult(ctx, tx, attemptID); err != nil {
 		return fmt.Errorf("persist finalized assessment result: %w", err)
 	}
-	if scorecard != nil {
-		if err := anadatabase.SaveTechnicalScorecard(ctx, tx, attemptID, *scorecard); err != nil {
+	if analytics != nil {
+		if err := anadatabase.SaveTechnicalScorecard(ctx, tx, attemptID, analytics.Scorecard); err != nil {
 			return fmt.Errorf("persist technical scorecard: %w", err)
+		}
+		if err := anadatabase.SaveExecutionMetrics(ctx, tx, attemptID, analytics.Execution); err != nil {
+			return fmt.Errorf("persist execution metrics: %w", err)
 		}
 	}
 	return tx.Commit(ctx)
