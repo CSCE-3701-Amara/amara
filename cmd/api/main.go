@@ -221,6 +221,7 @@ func run() error {
 		registrationHandler.RegisterRoutes,
 		verificationHandler.RegisterRoutes,
 		companyRegistrationHandler.RegisterRoutes,
+		authhttp.NewCompanyRegistrationReviewHandler(authRepo, authRepo).RegisterRoutes,
 		loginHandler.RegisterRoutes,
 		func(group *gin.RouterGroup) {
 			authhttp.RegisterInterviewerMFAEnrollmentRoutes(group, loginService, mfaService)

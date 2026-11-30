@@ -32,6 +32,7 @@ func (h *CompanyRegistrationHandler) RegisterRoutes(group *gin.RouterGroup) {
 type companyRegistrationRequest struct {
 	CompanyName        string `json:"companyName"`
 	RegistrationNumber string `json:"registrationNumber"`
+	RequesterName      string `json:"requesterName"`
 	Email              string `json:"email"`
 	Password           string `json:"password"`
 }
@@ -50,7 +51,7 @@ func (h *CompanyRegistrationHandler) ServeHTTP(writer http.ResponseWriter, reque
 	}
 	account, err := h.service.Register(request.Context(), domain.CompanyRegistration{
 		CompanyName: input.CompanyName, RegistrationNumber: input.RegistrationNumber,
-		Email: input.Email, Password: input.Password,
+		RequesterName: input.RequesterName, Email: input.Email, Password: input.Password,
 	})
 	if err != nil {
 		status, code := http.StatusInternalServerError, "internal_error"
