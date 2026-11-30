@@ -91,7 +91,7 @@ func (r *RegistrationRepository) AdministerAccount(ctx context.Context, administ
 	if err != nil {
 		return account, err
 	}
-	account, err = scanManagedAccount(tx.QueryRow(ctx, "SELECT "+managedAccountColumns+" FROM "+source+" WHERE id = $1::uuid", accountID), accountType)
+	account, err = r.scanManagedAccount(tx.QueryRow(ctx, "SELECT "+managedAccountColumns+" FROM "+source+" WHERE id = $1::uuid", accountID), accountType)
 	if err != nil {
 		return account, fmt.Errorf("read updated managed account: %w", err)
 	}

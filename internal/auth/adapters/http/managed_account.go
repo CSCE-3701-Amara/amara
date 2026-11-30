@@ -77,7 +77,7 @@ func RegisterManagedAccountRoutes(group *gin.RouterGroup, validator ports.Sessio
 			return
 		}
 		var account domain.ManagedAccount
-		if input.Action == domain.ManagedAccountResetCredentials {
+		if input.Action == domain.ManagedAccountResetLogin {
 			account, err = credentials.Reset(c.Request.Context(), identity.AccountID, cookie.Value, accountType, id, reason)
 		} else {
 			account, err = accounts.AdministerAccount(c.Request.Context(), identity.AccountID, cookie.Value, accountType, id, input.Action, reason)

@@ -8,17 +8,18 @@ import (
 var ErrManagedAccountNotFound = errors.New("managed account not found")
 
 type ManagedAccount struct {
-	ID            string      `json:"id"`
-	AccountType   AccountType `json:"accountType"`
-	Name          string      `json:"name"`
-	Email         string      `json:"email"`
-	AccountStatus *string     `json:"accountStatus"`
-	CompanyID     *string     `json:"companyId"`
-	Approved      *bool       `json:"approved"`
-	Banned        *bool       `json:"banned"`
-	BanReason     *string     `json:"banReason"`
-	DeactivatedAt *time.Time  `json:"deactivatedAt"`
-	DeletedAt     *time.Time  `json:"deletedAt"`
+	ID                  string      `json:"id"`
+	AccountType         AccountType `json:"accountType"`
+	Name                string      `json:"name"`
+	Email               string      `json:"email"`
+	AccountStatus       *string     `json:"accountStatus"`
+	CompanyID           *string     `json:"companyId"`
+	Approved            *bool       `json:"approved"`
+	Banned              *bool       `json:"banned"`
+	CompanyBanAvailable bool        `json:"companyBanAvailable,omitempty"`
+	BanReason           *string     `json:"banReason"`
+	DeactivatedAt       *time.Time  `json:"deactivatedAt"`
+	DeletedAt           *time.Time  `json:"deletedAt"`
 }
 
 func IsManagedAccountType(accountType AccountType) bool {
@@ -38,17 +39,17 @@ var (
 type ManagedAccountAction string
 
 const (
-	ManagedAccountBan              ManagedAccountAction = "ban"
-	ManagedAccountUnban            ManagedAccountAction = "unban"
-	ManagedAccountDeactivate       ManagedAccountAction = "deactivate"
-	ManagedAccountReactivate       ManagedAccountAction = "reactivate"
-	ManagedAccountDelete           ManagedAccountAction = "delete"
-	ManagedAccountResetCredentials ManagedAccountAction = "reset_credentials"
+	ManagedAccountBan        ManagedAccountAction = "ban"
+	ManagedAccountUnban      ManagedAccountAction = "unban"
+	ManagedAccountDeactivate ManagedAccountAction = "deactivate"
+	ManagedAccountReactivate ManagedAccountAction = "reactivate"
+	ManagedAccountDelete     ManagedAccountAction = "delete"
+	ManagedAccountResetLogin ManagedAccountAction = "reset_credentials"
 )
 
 func (action ManagedAccountAction) Valid() bool {
 	switch action {
-	case ManagedAccountBan, ManagedAccountUnban, ManagedAccountDeactivate, ManagedAccountReactivate, ManagedAccountDelete, ManagedAccountResetCredentials:
+	case ManagedAccountBan, ManagedAccountUnban, ManagedAccountDeactivate, ManagedAccountReactivate, ManagedAccountDelete, ManagedAccountResetLogin:
 		return true
 	default:
 		return false
