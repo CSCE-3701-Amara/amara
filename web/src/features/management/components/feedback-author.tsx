@@ -1,7 +1,8 @@
 "use client";
 import { useSearchParams } from "next/navigation";
-import { useState } from "react";
-import { resourceId } from "@/shared/lib/api-client";
+import { useRef, useState } from "react";
+import { apiRequest, resourceId } from "@/shared/lib/api-client";
+import { toError } from "@/shared/lib/errors";
 import { useApiResource } from "@/shared/lib/use-api-resource";
 import type { FeedbackView } from "@/shared/lib/contract.types";
 import {
@@ -11,31 +12,28 @@ import {
   WorkspaceFooter,
 } from "@/shared/ui/product-ui";
 import e from "@/shared/ui/editor.module.css";
-import { PlannedRead } from "./planned-read";
+import { ApiFeedback, BusyState } from "@/shared/ui/workspace";
 
 export function FeedbackAuthor({ id }: { id: string }) {
   const params = useSearchParams();
   const [dialog, setDialog] = useState<string | null>(null);
   const [preview, setPreview] = useState(false);
+  const [saveError, setSaveError] = useState<Error>();
+  const [saving, setSaving] = useState(false);
+  const draft = useRef<HTMLTextAreaElement>(null);
   const rejection = params.get("state") === "rejection";
-  const record = useApiResource<FeedbackView>(
-    `/v1/${rejection ? "pipeline-executions" : "stage-executions"}/${resourceId(id)}/${rejection ? "rejection-feedback" : "feedback"}`,
-  );
+  const path = `/v1/${rejection ? "pipeline-executions" : "stage-executions"}/${resourceId(id)}/${rejection ? "rejection-feedback" : "feedback"}`;
+  const record = useApiResource<FeedbackView>(path);
   return (
     <>
       <ProductHeading
         title={rejection ? "Review rejection feedback" : "Feedback authoring"}
         description="Draft, review, and release candidate feedback after a hiring decision"
       />
-      <UnavailableNotice>
-        Feedback cannot be saved, approved, or released yet. Private notes are
-        never included in candidate feedback automatically.
-      </UnavailableNotice>
-      <PlannedRead
-        loading={record.loading}
-        error={record.error}
-        retry={record.reload}
-      />
+      {!rejection && <UnavailableNotice>Stage feedback editing is unavailable here.</UnavailableNotice>}
+      <BusyState loading={record.loading} />
+      <ApiFeedback error={record.error} retry={record.reload} />
+      <ApiFeedback error={saveError} />
       <section className={e.panel}>
         <h2>Feedback type</h2>
         <p>{rejection ? "Rejection feedback" : "Stage feedback"}</p>
@@ -45,10 +43,12 @@ export function FeedbackAuthor({ id }: { id: string }) {
         <label className={e.field}>
           Candidate feedback
           <textarea
+            ref={draft}
             key={record.data?.feedback || "empty"}
             name="feedback"
             defaultValue={record.data?.feedback || ""}
             maxLength={5000}
+            readOnly={!rejection || !record.data || !!record.data.releasedAt}
           />
         </label>
         {record.data?.feedbackIsAiGenerated && (
@@ -72,11 +72,22 @@ export function FeedbackAuthor({ id }: { id: string }) {
         </p>
       </section>
       <div className={e.actions}>
-        <button disabled>Save draft</button>
+        <button disabled={!rejection || !record.data || !!record.data.releasedAt || saving} onClick={async () => {
+          setSaveError(undefined);
+          setSaving(true);
+          try {
+            await apiRequest<FeedbackView>(path, { method: "PUT", body: { feedback: draft.current?.value.trim() } });
+            record.reload();
+          } catch (error) {
+            setSaveError(toError(error));
+          } finally {
+            setSaving(false);
+          }
+        }}>Save draft</button>
         <button onClick={() => setPreview(!preview)} aria-expanded={preview}>
           Preview candidate view
         </button>
-        <button className={e.primary} onClick={() => setDialog("release")}>
+        <button className={e.primary} disabled={!rejection || !record.data?.feedback || !!record.data.releasedAt || saving} onClick={() => setDialog("release")}>
           Approve and release
         </button>
       </div>
@@ -96,7 +107,10 @@ export function FeedbackAuthor({ id }: { id: string }) {
           description="Only approved candidate-facing feedback is released. Private scorecard notes remain confidential."
           confirmLabel="Approve and release"
           intent="success"
-          unavailable="Feedback release is not available yet."
+          onConfirm={async () => {
+            await apiRequest<FeedbackView>(`${path}/release`, { method: "POST" });
+            record.reload();
+          }}
           onClose={() => setDialog(null)}
         />
       )}

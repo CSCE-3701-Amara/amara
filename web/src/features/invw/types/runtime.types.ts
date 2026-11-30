@@ -20,6 +20,7 @@ export interface RuntimePipelineDashboard {
       score: number | null;
       niceToHaveScore: number | null;
       percentile: number | null;
+      rejectionExecutionId?: string | null;
     }[];
   }[];
 }
