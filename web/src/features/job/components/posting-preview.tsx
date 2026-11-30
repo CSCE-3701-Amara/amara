@@ -57,7 +57,10 @@ export function PostingPreview({
               {posting.data.open_positions ?? "Unspecified"} openings
             </p>
           )}
-          <h3>Required amarat</h3>
+          <h3>Amarat</h3>
+          {(posting.data.minimum_years_of_experience ?? 0) > 0 && (
+            <p>Minimum years of experience: {posting.data.minimum_years_of_experience}</p>
+          )}
           <ul>
             {posting.data.amarat?.map((amara, index) => (
               <li key={amara.id || index}>

@@ -164,7 +164,8 @@ test("apply displays backend rejection and only reports submission after success
             posting_id: jobId,
             status: "screened_out",
             screened_out: true,
-            failed_amarat: ["React"],
+            failed_amarat: [],
+            failed_screening_criteria: ["This role requires at least 3 years of experience."],
           },
         });
   });
@@ -181,6 +182,7 @@ test("apply displays backend rejection and only reports submission after success
   await expect(page.getByRole("status")).toContainText(
     "did not pass initial screening",
   );
+  await expect(page.getByText("This role requires at least 3 years of experience.")).toBeVisible();
 });
 
 test("application history reads the camelCase data envelope and private details", async ({
@@ -254,15 +256,14 @@ test("posting writes use backend field names and lifecycle deletion accepts 204"
   await page.getByLabel("Job title", { exact: true }).fill("Frontend Engineer");
   await page.getByLabel("Seniority level").selectOption({ label: "Junior" });
   await page.getByLabel("Employment type").selectOption("remote full-time");
-  await page
-    .getByLabel("Required skills (amarat), one per line")
-    .fill("React\nTypeScript");
+  await page.getByLabel("Minimum years of experience").fill("3");
   await page.getByRole("button", { name: "Create draft", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/employer/jobs/${jobId}$`));
   expect(saved).toMatchObject({
     seniority_level: "junior",
     employment_type: "remote full-time",
-    amarat: [{ title: "React" }, { title: "TypeScript" }],
+    minimum_years_of_experience: 3,
+    amarat: [],
   });
   expect(saved).not.toHaveProperty("company_id");
   expect(saved).not.toHaveProperty("seniorityLevel");

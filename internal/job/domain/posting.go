@@ -20,31 +20,32 @@ var ErrInvalidTransition = errors.New("invalid job posting state transition")
 
 // Posting is the JOB-owned management view of a posting and its screening data.
 type Posting struct {
-	ID                  string        `json:"id"`
-	CompanyID           string        `json:"company_id"`
-	Title               string        `json:"title"`
-	Description         *string       `json:"description"`
-	Language            *string       `json:"language"`
-	Currency            *string       `json:"currency"`
-	SeniorityLevel      string        `json:"seniority_level"`
-	EmploymentType      string        `json:"employment_type"`
-	Location            *string       `json:"location"`
-	SalaryMin           *int32        `json:"salary_min"`
-	SalaryMax           *int32        `json:"salary_max"`
-	SalaryVisible       *bool         `json:"salary_visible"`
-	OpenPositions       *int32        `json:"open_positions"`
-	ApplicationOpening  *time.Time    `json:"application_opening"`
-	ApplicationDeadline *time.Time    `json:"application_deadline"`
-	MaxApplications     *int32        `json:"max_applications"`
-	FinalistTarget      *int32        `json:"finalist_target"`
-	Status              string        `json:"status"`
-	LastAutosavedAt     *time.Time    `json:"last_autosaved_at"`
-	PublishedAt         *time.Time    `json:"published_at"`
-	ArchivedAt          *time.Time    `json:"archived_at"`
-	CreatedAt           time.Time     `json:"created_at"`
-	UpdatedAt           time.Time     `json:"updated_at"`
-	Requirements        []Requirement `json:"requirements"`
-	Amarat              []Amara       `json:"amarat"`
+	ID                       string        `json:"id"`
+	CompanyID                string        `json:"company_id"`
+	Title                    string        `json:"title"`
+	Description              *string       `json:"description"`
+	Language                 *string       `json:"language"`
+	Currency                 *string       `json:"currency"`
+	SeniorityLevel           string        `json:"seniority_level"`
+	EmploymentType           string        `json:"employment_type"`
+	Location                 *string       `json:"location"`
+	SalaryMin                *int32        `json:"salary_min"`
+	SalaryMax                *int32        `json:"salary_max"`
+	SalaryVisible            *bool         `json:"salary_visible"`
+	OpenPositions            *int32        `json:"open_positions"`
+	ApplicationOpening       *time.Time    `json:"application_opening"`
+	ApplicationDeadline      *time.Time    `json:"application_deadline"`
+	MaxApplications          *int32        `json:"max_applications"`
+	MinimumYearsOfExperience *int32        `json:"minimum_years_of_experience"`
+	FinalistTarget           *int32        `json:"finalist_target"`
+	Status                   string        `json:"status"`
+	LastAutosavedAt          *time.Time    `json:"last_autosaved_at"`
+	PublishedAt              *time.Time    `json:"published_at"`
+	ArchivedAt               *time.Time    `json:"archived_at"`
+	CreatedAt                time.Time     `json:"created_at"`
+	UpdatedAt                time.Time     `json:"updated_at"`
+	Requirements             []Requirement `json:"requirements"`
+	Amarat                   []Amara       `json:"amarat"`
 }
 
 type Requirement struct {
@@ -87,8 +88,8 @@ func (p Posting) ValidateForSave() error {
 	if p.EmploymentType == "" {
 		return fmt.Errorf("%w: employment_type is required", ErrInvalidPosting)
 	}
-	if len(p.Amarat) == 0 {
-		return fmt.Errorf("%w: at least one Amara is required", ErrInvalidPosting)
+	if p.MinimumYearsOfExperience != nil && *p.MinimumYearsOfExperience < 0 {
+		return fmt.Errorf("%w: minimum_years_of_experience cannot be negative", ErrInvalidPosting)
 	}
 	if p.SalaryMin != nil && *p.SalaryMin < 0 || p.SalaryMax != nil && *p.SalaryMax < 0 {
 		return fmt.Errorf("%w: salary values cannot be negative", ErrInvalidPosting)

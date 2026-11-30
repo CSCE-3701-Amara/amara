@@ -13,22 +13,23 @@ import (
 )
 
 type postingPreview struct {
-	ID                  string               `json:"id"`
-	CompanyID           string               `json:"company_id"`
-	Title               string               `json:"title"`
-	Description         *string              `json:"description"`
-	Language            *string              `json:"language"`
-	Currency            *string              `json:"currency"`
-	SeniorityLevel      string               `json:"seniority_level"`
-	EmploymentType      string               `json:"employment_type"`
-	Location            *string              `json:"location"`
-	SalaryMin           *int32               `json:"salary_min"`
-	SalaryMax           *int32               `json:"salary_max"`
-	SalaryVisible       *bool                `json:"salary_visible"`
-	OpenPositions       *int32               `json:"open_positions"`
-	ApplicationOpening  *time.Time           `json:"application_opening"`
-	ApplicationDeadline *time.Time           `json:"application_deadline"`
-	Requirements        []domain.Requirement `json:"requirements"`
+	ID                       string               `json:"id"`
+	CompanyID                string               `json:"company_id"`
+	Title                    string               `json:"title"`
+	Description              *string              `json:"description"`
+	Language                 *string              `json:"language"`
+	Currency                 *string              `json:"currency"`
+	SeniorityLevel           string               `json:"seniority_level"`
+	EmploymentType           string               `json:"employment_type"`
+	Location                 *string              `json:"location"`
+	SalaryMin                *int32               `json:"salary_min"`
+	SalaryMax                *int32               `json:"salary_max"`
+	SalaryVisible            *bool                `json:"salary_visible"`
+	OpenPositions            *int32               `json:"open_positions"`
+	ApplicationOpening       *time.Time           `json:"application_opening"`
+	ApplicationDeadline      *time.Time           `json:"application_deadline"`
+	MinimumYearsOfExperience *int32               `json:"minimum_years_of_experience"`
+	Requirements             []domain.Requirement `json:"requirements"`
 }
 
 // RegisterPostingPreviewRoutes exposes read-only previews of saved content and editor input.
@@ -70,6 +71,7 @@ func RegisterPostingPreviewRoutes(group *gin.RouterGroup, service *application.P
 			SalaryMin: content.SalaryMin, SalaryMax: content.SalaryMax, SalaryVisible: content.SalaryVisible,
 			OpenPositions: content.OpenPositions, ApplicationOpening: content.ApplicationOpening,
 			ApplicationDeadline: content.ApplicationDeadline, Requirements: content.Requirements,
+			MinimumYearsOfExperience: content.MinimumYearsOfExperience,
 		})
 	}
 	group.GET("/jobs/:id/preview", auth, preview)

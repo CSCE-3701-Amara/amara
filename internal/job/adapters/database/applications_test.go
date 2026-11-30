@@ -76,3 +76,50 @@ func TestAdmissionCompanyEligibilityAndConcurrentCapPostgres(t *testing.T) {
 		}
 	})
 }
+
+func TestAdmissionScreensByExperienceInsteadOfAmaratPostgres(t *testing.T) {
+	pool := testutil.Postgres(t)
+	ctx := t.Context()
+	const company = "00000000-0000-0000-0000-000000000001"
+	const posting = "00000000-0000-0000-0000-000000000002"
+	const noMinimum = "00000000-0000-0000-0000-000000000003"
+	const qualified = "00000000-0000-0000-0000-000000000004"
+	const inexperienced = "00000000-0000-0000-0000-000000000005"
+	const unknown = "00000000-0000-0000-0000-000000000006"
+	_, err := pool.Exec(ctx, `
+		INSERT INTO companies (id, email, password_hash, salt, legal_name, approved)
+		VALUES ('00000000-0000-0000-0000-000000000001', 'screening@example.test', '', '', 'Company', true);
+		INSERT INTO job_postings (id, company_id, title, status, published_at, minimum_years_of_experience)
+		VALUES ('00000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000001', 'Role', 'published', now(), 3),
+		       ('00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000001', 'Open role', 'published', now(), NULL);
+		INSERT INTO candidates (id, name, email, password_hash, salt, created_at, account_status, years_of_experience)
+		VALUES ('00000000-0000-0000-0000-000000000004', 'At threshold', 'at@example.test', '', '', now(), 'active', 3),
+		       ('00000000-0000-0000-0000-000000000005', 'Below threshold', 'below@example.test', '', '', now(), 'active', 2),
+		       ('00000000-0000-0000-0000-000000000006', 'Missing experience', 'missing@example.test', '', '', now(), 'active', NULL);
+		INSERT INTO job_posting_amarat (id, posting_id, amara_title)
+		VALUES (gen_random_uuid(), '00000000-0000-0000-0000-000000000002', 'Legacy Amara');
+		INSERT INTO candidate_amarat (cand_id, amara_title)
+		VALUES ('00000000-0000-0000-0000-000000000005', 'Legacy Amara');
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config, err := NewPostingManagementRepository(pool).Get(ctx, company, posting)
+	if err != nil || config.MinimumYearsOfExperience == nil || *config.MinimumYearsOfExperience != 3 {
+		t.Fatalf("posting configuration: %+v, %v", config, err)
+	}
+	repo := NewApplicationRepository(pool)
+	for _, tc := range []struct{ posting, candidate, status string }{
+		{posting, qualified, domain.ApplicationAdmitted},
+		{posting, inexperienced, domain.ApplicationScreenedOut},
+		{posting, unknown, domain.ApplicationScreenedOut},
+		{noMinimum, unknown, domain.ApplicationAdmitted},
+	} {
+		got, err := repo.Apply(ctx, tc.posting, tc.candidate)
+		screenedOut := tc.status == domain.ApplicationScreenedOut
+		if err != nil || got.Status != tc.status || got.ScreenedOut != screenedOut ||
+			(len(got.FailedScreeningCriteria) > 0) != screenedOut || len(got.FailedAmarat) != 0 {
+			t.Fatalf("application for %s: %+v, %v; want %s", tc.candidate, got, err, tc.status)
+		}
+	}
+}

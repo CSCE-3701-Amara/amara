@@ -86,6 +86,7 @@ function PostingForm({
       salary_visible: data.has("salary_visible"),
       open_positions: number("open_positions"),
       max_applications: number("max_applications"),
+      minimum_years_of_experience: number("minimum_years_of_experience"),
       finalist_target: initial?.finalist_target,
       application_opening: date("application_opening"),
       application_deadline: date("application_deadline"),
@@ -134,10 +135,10 @@ function PostingForm({
       );
       return;
     }
-    if (!body.title || !body.seniority_level || !body.amarat.length) {
+    if (!body.title || !body.seniority_level) {
       setError(
         new Error(
-          "Enter a title, seniority level, and at least one required skill.",
+          "Enter a title and seniority level.",
         ),
       );
       return;
@@ -229,6 +230,7 @@ function PostingForm({
             ["salary_min", "Minimum salary", 0],
             ["salary_max", "Maximum salary", 0],
             ["open_positions", "Open positions", 1],
+            ["minimum_years_of_experience", "Minimum years of experience", 0],
             ["max_applications", "Application limit", 1],
           ] as const
         ).map(([name, label, min]) => (
@@ -275,10 +277,9 @@ function PostingForm({
         Show salary to candidates
       </label>
       <label className={e.field}>
-        Required skills (amarat), one per line
+        Amarat (optional), one per line
         <textarea
           name="amarat"
-          required
           defaultValue={initial?.amarat.map((item) => item.title).join("\n")}
           placeholder={"React\nTypeScript"}
         />
