@@ -2,6 +2,7 @@
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { useApiResource } from "@/shared/lib/use-api-resource";
+import { IntegrityReviewList } from "@/features/ana/components/integrity-review-list";
 import type { AssessmentInstance } from "@/features/cand/types/product.types";
 import {
   ProductHeading,
@@ -107,6 +108,7 @@ export function AssessmentInstances() {
           </div>
         </section>
       </div>
+      <IntegrityReviewList />
       <WorkspaceFooter />
     </>
   );

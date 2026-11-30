@@ -57,7 +57,8 @@ func (r *IDETelemetry) SetConsent(ctx context.Context, candidateID, attemptID st
 }
 
 const activeCodingAttempt = `
-	a.status = 'in_progress' AND a.company_ban_paused_at IS NULL AND a.deadline > clock_timestamp()
+	a.status = 'in_progress' AND a.submitted_at IS NULL
+	AND a.company_ban_paused_at IS NULL AND a.deadline > clock_timestamp()
 	AND EXISTS (
 		SELECT 1 FROM stage_executions se JOIN pipeline_executions pe ON pe.id = se.pipeline_execution_id
 		WHERE se.id = a.stage_execution_id AND pe.status = 'active' AND se.status IN ('available', 'in_progress')
@@ -75,7 +76,7 @@ func (r *IDETelemetry) Ingest(ctx context.Context, candidateID, attemptID string
 			FROM assessment_attempts a JOIN ana_ide_telemetry_consent c ON c.attempt_id = a.id
 			WHERE a.candidate_id = $1::uuid AND a.id = $2::uuid AND c.notice_version = $4
 				AND `+activeCodingAttempt+`
-			FOR SHARE OF c
+			FOR UPDATE OF c FOR SHARE OF a
 		), inserted AS (
 			INSERT INTO ana_ide_telemetry_events (attempt_id, event_id, event_kind, occurred_at, paste_size)
 			SELECT a.id, e.id, e.kind, e."occurredAt", e."pasteSize"
@@ -84,6 +85,12 @@ func (r *IDETelemetry) Ingest(ctx context.Context, candidateID, attemptID string
 			WHERE e."occurredAt" BETWEEN greatest(a.started_at, a.opted_in_at) - interval '1 minute'
 				AND statement_timestamp() + interval '1 minute'
 			ON CONFLICT DO NOTHING
+			RETURNING attempt_id, event_kind
+		), queued AS (
+			UPDATE ana_ide_telemetry_consent c SET integrity_pending = true
+			WHERE EXISTS (
+				SELECT 1 FROM inserted i WHERE i.attempt_id = c.attempt_id AND i.event_kind <> 'keystroke'
+			)
 		)
 		SELECT EXISTS (SELECT 1 FROM allowed)
 	`, candidateID, attemptID, events, domain.TelemetryNoticeVersion).Scan(&allowed)
@@ -95,6 +102,7 @@ func (r *IDETelemetry) Ingest(ctx context.Context, candidateID, attemptID string
 
 func (r *IDETelemetry) PurgeExpired(ctx context.Context) error {
 	_, err := r.pool.Exec(ctx, `
+		DELETE FROM ana_integrity_reviews WHERE expires_at <= now();
 		DELETE FROM ana_ide_telemetry_events WHERE received_at < now() - interval '7 days';
 		DELETE FROM ana_ide_telemetry_consent c USING assessment_attempts a
 		WHERE c.attempt_id = a.id AND a.deadline < now() - interval '7 days';

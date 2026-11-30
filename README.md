@@ -239,3 +239,16 @@ Raw events expire seven days after receipt. The worker sweeps expired data
 hourly and removes expired consent records. Raw events are available to the
 backend and have no employer-facing endpoint. Apply the telemetry migration
 before deploying its API and worker.
+
+The integrity score awards 10 points per 250 pasted UTF-16 code units, capped
+at 60. A focus loss of at least five seconds adds 10 points if a qualifying
+paste follows within 30 seconds after focus returns, capped at 40. At most
+one focus bonus applies to each absence. Scores above 70 require manual
+review and attach paste sizes and corroborating focus-loss timestamps. The
+score is a review signal and does not change an application's hiring status.
+
+With the integrity review workflow enabled, candidates see a new notice and
+must opt in before their interactions are evaluated. Company reviewers see
+only submitted attempts that belong to their company and exceed the review
+threshold. Raw events and derived review evidence expire within the same
+seven-day window. Withdrawing consent deletes both.
