@@ -351,7 +351,7 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 	exec(`UPDATE assessment_attempts
 		SET selected_content = jsonb_set(selected_content, '{0,questions,1,format}', '"code"'),
 			status = 'pending_grading', code_grading_retry_at = NULL, non_code_evidence = NULL,
-			evaluated_at = NULL, final_evidence = NULL
+			final_score = NULL, evaluated_at = NULL, final_evidence = NULL
 		WHERE id = $1::uuid`, id)
 	if claimed, err := repo.GradeNextCodeAttempt(ctx, runner); !claimed || err != nil {
 		t.Fatalf("grade coding attempt: claimed=%v: %v", claimed, err)
