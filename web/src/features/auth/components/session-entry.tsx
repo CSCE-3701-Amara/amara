@@ -7,12 +7,18 @@ import { sessionHome } from "../lib/session-home";
 import styles from "./session-entry.module.css";
 
 /** Reuse the validated cookie without keeping tokens or identity in browser storage. */
-export function SessionEntry({ children }: { children: ReactNode }) {
+export function SessionEntry({
+  children,
+  requireAdmin = false,
+}: {
+  children: ReactNode;
+  requireAdmin?: boolean;
+}) {
   const router = useRouter();
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState<{
     revision: number;
-    guest?: boolean;
+    allowed?: boolean;
     error?: Error;
   }>();
 
@@ -21,18 +27,23 @@ export function SessionEntry({ children }: { children: ReactNode }) {
     void getCurrentSession(request.signal).then(
       (session) => {
         if (request.signal.aborted) return;
-        if (session) router.replace(sessionHome(session.user.role)!);
-        else setResult({ revision, guest: true });
+        if (requireAdmin && !session) {
+          router.replace("/login");
+        } else if (session && (!requireAdmin || session.user.role !== "system_admin")) {
+          router.replace(sessionHome(session.user.role)!);
+        } else {
+          setResult({ revision, allowed: true });
+        }
       },
       (error: Error) => {
         if (!request.signal.aborted) setResult({ revision, error });
       },
     );
     return () => request.abort();
-  }, [revision, router]);
+  }, [requireAdmin, revision, router]);
 
   const current = result?.revision === revision ? result : undefined;
-  if (current?.guest) return children;
+  if (current?.allowed) return children;
   if (current?.error) {
     return (
       <main className={styles.status}>

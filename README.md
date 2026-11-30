@@ -146,6 +146,14 @@ It sends candidate source and test inputs to Judge0 and compares stdout with
 expected outputs in Amara. Comparison normalizes CRLF and ignores trailing
 newlines. Blank answers earn zero passed cases. Provider errors leave the
 attempt pending for retry, which reruns the attempt's cases.
+
+The worker writes an ANA technical scorecard when it finalizes code grading.
+The scorecard uses the unweighted percentage of passed test cases across the
+attempt, rounded to the nearest whole percent. A sandbox runtime crash sets
+that analytical score to 0% and records the question, test-case position, and
+sandbox status for review. The scorecard adds no advancement or rejection rule.
+Attempts graded before this migration receive a scorecard if later regraded.
+
 For mixed attempts that require human scores, the company submits evidence for
 all non-code questions to the assessment evaluation endpoint. The worker then
 combines that evidence with Judge0 case counts and finalizes the attempt.
@@ -217,3 +225,11 @@ make gosec
 make govulncheck
 semgrep scan --config p/default --error --strict --metrics=off .
 ```
+
+### Provision a system administrator
+
+After applying the database migrations, run `go run ./cmd/provision-admin -email operator@example.com`
+with `DATABASE_URL` set for the intended environment and the administrator password supplied on
+standard input by your secret manager. The command creates an administrator account and prints its ID.
+Sign in through `POST /v1/auth/sessions` with the administrator email and password, then submit the
+same credentials with the MFA code delivered to that email.

@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+
+	"github.com/CSCE-3701-Amara/amara/internal/invw/domain"
 )
 
 type languageRunner struct{}
 
-func (languageRunner) Run(context.Context, string, string, string) (string, bool, error) {
-	return "", true, nil
+func (languageRunner) RunGradingCase(context.Context, string, string, string) (domain.CodeGradingResult, error) {
+	return domain.CodeGradingResult{Succeeded: true}, nil
 }
 func (languageRunner) SupportedLanguages() []string { return []string{"go", "python"} }
 

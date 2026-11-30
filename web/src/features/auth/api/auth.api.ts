@@ -7,6 +7,7 @@ import type {
   RegistrationRequest,
   RegistrationResponse,
 } from "../types/auth.types";
+import { sessionHome } from "../lib/session-home";
 export { ApiError as AuthError } from "@/shared/lib/api-client";
 
 export function createSession(input: LoginRequest, signal?: AbortSignal) {
@@ -68,7 +69,7 @@ export async function getCurrentSession(
   }
   const expiry = Date.parse(current?.session?.expiresAt ?? "");
   if (
-    !["candidate", "company_representative", "interviewer"].includes(current?.user?.role) ||
+    !sessionHome(current?.user?.role) ||
     typeof current?.user?.id !== "string" ||
     !current.user.id ||
     !Number.isFinite(expiry)

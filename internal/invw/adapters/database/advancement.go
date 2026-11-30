@@ -232,15 +232,19 @@ func applyAdvancement(ctx context.Context, tx pgx.Tx, id, actor string, s advanc
 	_, err = tx.Exec(ctx, `
  INSERT INTO candidate_amarat (cand_id,amara_title,amara_description,module_id,company_id,application_id,
   source_stage_execution_id,definition_snapshot,score,pass_decision)
- SELECT a.cand_id, amara->>'name', amara->>'description',tc.test_module_id,j.company_id,a.id,se.id,
+ SELECT a.cand_id, amara->>'name', amara->>'description',(module->>'id')::uuid,j.company_id,a.id,se.id,
   amara,se.score,se.decision_history->-1
  FROM stage_executions se
  JOIN pipeline_executions pe ON pe.id=se.pipeline_execution_id
  JOIN applications a ON a.id=pe.application_id
  JOIN job_postings j ON j.id=a.posting_id
- JOIN test_configurations tc ON tc.stage_id=se.stage_id
- CROSS JOIN LATERAL jsonb_array_elements(coalesce(tc.configuration#>'{definition,amarat}','[]')) amara
- WHERE se.id=$1::text::uuid`, id)
+ JOIN assessment_attempts t ON t.stage_execution_id=se.id
+ CROSS JOIN LATERAL jsonb_array_elements(COALESCE(NULLIF(t.configuration_snapshot->'modules', 'null'::jsonb), (
+  SELECT jsonb_agg(jsonb_build_object('id',tc.test_module_id,'configuration',tc.configuration))
+  FROM test_configurations tc WHERE tc.stage_id=se.stage_id
+ ), '[]'::jsonb)) module
+ CROSS JOIN LATERAL jsonb_array_elements(COALESCE(NULLIF(module#>'{configuration,definition,amarat}', 'null'::jsonb), '[]'::jsonb)) amara
+ WHERE se.id=$1::text::uuid AND se.status='passed'`, id)
 	if err != nil {
 		return err
 	}

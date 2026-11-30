@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { ids, productFixtures } from "./support/product-fixtures";
+import { ids, mockAdminSession, productFixtures } from "./support/product-fixtures";
 
 const screens = [
   ["welcome", "/"],
@@ -16,6 +16,7 @@ for (const width of [375, 768, 1280, 1440, 1728]) {
     test.setTimeout(120_000);
     await page.setViewportSize({ width, height: 1000 });
     await productFixtures(page);
+    await mockAdminSession(page);
     for (const [name, path] of screens) {
       await page.goto(path);
       await expect(page.locator("main h1").first()).toBeVisible();

@@ -8,12 +8,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
 	"time"
+
+	ana "github.com/CSCE-3701-Amara/amara/internal/ana/domain"
+	"github.com/CSCE-3701-Amara/amara/internal/invw/domain"
 )
 
 type Client struct {
@@ -53,9 +57,15 @@ func New(baseURL, token string, languages map[string]int, allowLocalHTTP bool) (
 }
 
 func (c *Client) Run(ctx context.Context, language, source, input string) (string, bool, error) {
+	result, err := c.RunGradingCase(ctx, language, source, input)
+	return result.Output, result.Succeeded, err
+}
+
+// RunGradingCase preserves crash status separately from candidate-controlled output.
+func (c *Client) RunGradingCase(ctx context.Context, language, source, input string) (domain.CodeGradingResult, error) {
 	id, ok := c.languages[strings.ToLower(strings.TrimSpace(language))]
 	if !ok {
-		return "", false, errors.New("saved language has no Judge0 mapping")
+		return domain.CodeGradingResult{}, errors.New("saved language has no Judge0 mapping")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -66,14 +76,14 @@ func (c *Client) Run(ctx context.Context, language, source, input string) (strin
 		"memory_limit": 128000, "max_file_size": 64,
 	})
 	if err != nil {
-		return "", false, err
+		return domain.CodeGradingResult{}, err
 	}
 	var created struct{ Token string }
 	if err := c.request(ctx, http.MethodPost, "/submissions?base64_encoded=true&wait=false", body, &created); err != nil {
-		return "", false, err
+		return domain.CodeGradingResult{}, err
 	}
 	if created.Token == "" {
-		return "", false, errors.New("Judge0 returned an empty submission token")
+		return domain.CodeGradingResult{}, errors.New("Judge0 returned an empty submission token")
 	}
 
 	ticker := time.NewTicker(500 * time.Millisecond)
@@ -82,40 +92,66 @@ func (c *Client) Run(ctx context.Context, language, source, input string) (strin
 		var result struct {
 			Stdout        string
 			Stderr        string
-			CompileOutput string `json:"compile_output"`
+			CompileOutput string          `json:"compile_output"`
+			WallTime      json.RawMessage `json:"wall_time"`
+			Memory        *int64          `json:"memory"`
 			Status        struct{ ID int }
 		}
-		path := "/submissions/" + url.PathEscape(created.Token) + "?base64_encoded=true&fields=stdout,stderr,compile_output,status"
+		path := "/submissions/" + url.PathEscape(created.Token) + "?base64_encoded=true&fields=stdout,stderr,compile_output,status,wall_time,memory"
 		if err := c.request(ctx, http.MethodGet, path, nil, &result); err != nil {
-			return "", false, err
+			return domain.CodeGradingResult{}, err
 		}
 		switch result.Status.ID {
 		case 1, 2:
 			select {
 			case <-ctx.Done():
-				return "", false, ctx.Err()
+				return domain.CodeGradingResult{}, ctx.Err()
 			case <-ticker.C:
 			}
-		case 3:
-			out, err := base64.StdEncoding.DecodeString(result.Stdout)
-			if err != nil {
-				return "", false, errors.New("Judge0 returned invalid output encoding")
+		case 3, 4, 5, 6, 7, 8, 9, 10, 11, 12:
+			graded := domain.CodeGradingResult{Succeeded: result.Status.ID == 3, TimedOut: result.Status.ID == 5}
+			outputs := []string{result.Stdout}
+			if !graded.Succeeded {
+				outputs = append(outputs, result.Stderr, result.CompileOutput)
 			}
-			return string(out), true, nil
-		case 4, 5, 6, 7, 8, 9, 10, 11, 12:
-			diagnostics := ""
-			for _, raw := range []string{result.Stdout, result.Stderr, result.CompileOutput} {
+			for _, raw := range outputs {
 				b, err := base64.StdEncoding.DecodeString(raw)
 				if err != nil {
-					return "", false, errors.New("Judge0 returned invalid output encoding")
+					return domain.CodeGradingResult{}, errors.New("Judge0 returned invalid output encoding")
 				}
-				diagnostics += string(b)
+				graded.Output += string(b)
 			}
-			return diagnostics, false, nil
+			memory, err := judge0MemoryBytes(result.Memory)
+			if err != nil {
+				return domain.CodeGradingResult{}, err
+			}
+			graded.PeakMemoryBytes = memory
+			var seconds json.Number
+			if json.Unmarshal(result.WallTime, &seconds) == nil {
+				if elapsed, err := seconds.Float64(); err == nil {
+					graded.RuntimeMs = ana.RuntimeMilliseconds(elapsed)
+				}
+			}
+			// Judge0 statuses 7–12 represent runtime errors.
+			if result.Status.ID >= 7 {
+				graded.RuntimeErrorStatus = result.Status.ID
+			}
+			return graded, nil
 		default:
-			return "", false, fmt.Errorf("unexpected Judge0 submission status %d", result.Status.ID)
+			return domain.CodeGradingResult{}, fmt.Errorf("unexpected Judge0 submission status %d", result.Status.ID)
 		}
 	}
+}
+
+func judge0MemoryBytes(memory *int64) (*int64, error) {
+	if memory == nil {
+		return nil, nil
+	}
+	if *memory < 0 || *memory > math.MaxInt64/1024 {
+		return nil, errors.New("Judge0 returned invalid memory usage")
+	}
+	bytes := *memory * 1024
+	return &bytes, nil
 }
 
 func (c *Client) request(ctx context.Context, method, path string, body []byte, result any) error {

@@ -31,6 +31,15 @@ type CandidateProfile struct {
 	Amarat            []string
 }
 
+type SharedCandidateProfile struct {
+	Name              string
+	Biography         string
+	YearsOfExperience *int
+	GithubProfile     string
+	LinkedinProfile   string
+	PortfolioLink     string
+}
+
 type CandidateProfilePatch struct {
 	Name              *string
 	PhoneNumber       *string

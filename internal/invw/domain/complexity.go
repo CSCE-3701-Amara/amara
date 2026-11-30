@@ -26,8 +26,17 @@ var (
 // EstimateTimeComplexity returns a conservative source-shape estimate. It is
 // not a runtime benchmark or a proof of the algorithm's asymptotic complexity.
 func EstimateTimeComplexity(language, source string) string {
+	const maxSourceBytes = 64 * 1024
+	const maxLoops = 64
+	if len(source) > maxSourceBytes {
+		return "Unknown"
+	}
 	code := maskCommentsAndStrings(language, source)
-	if hasRecursiveCall(code) {
+	loopPattern := curlyLoopPattern
+	if strings.EqualFold(language, "python") {
+		loopPattern = pythonLoopPattern
+	}
+	if len(loopPattern.FindAllStringIndex(code, maxLoops+1)) > maxLoops || hasRecursiveCall(code) {
 		return "Unknown"
 	}
 	loops := findComplexityLoops(language, code)

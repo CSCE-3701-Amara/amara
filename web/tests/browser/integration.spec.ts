@@ -115,6 +115,7 @@ test("feed filters use handler query names and cursor pagination preserves filte
   await page
     .getByRole("searchbox", { name: "Search job titles" })
     .fill("C++ & React");
+  await page.getByLabel("Company", { exact: true }).fill("Cairo Labs");
   await page.getByLabel("Employment type").selectOption("remote full-time");
   await page.getByRole("button", { name: "Search jobs", exact: true }).click();
   await expect.poll(() => queries.at(-1)?.get("title")).toBe("C++ & React");
@@ -125,7 +126,11 @@ test("feed filters use handler query names and cursor pagination preserves filte
     .getByRole("button", { name: "Load more opportunities", exact: true })
     .click();
   await expect.poll(() => queries.at(-1)?.get("cursor")).toBe(cursor);
+  expect(queries.at(-1)?.get("company")).toBe("Cairo Labs");
   expect(queries.at(-1)?.get("employment_type")).toBe("remote full-time");
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await expect.poll(() => queries.at(-1)?.toString()).toBe("limit=20");
+  await expect(page.getByLabel("Company", { exact: true })).toHaveValue("");
 });
 
 test("apply displays backend rejection and only reports submission after success", async ({
@@ -133,6 +138,9 @@ test("apply displays backend rejection and only reports submission after success
 }) => {
   await page.route("**/v1/jobs/feed*", (route) =>
     route.fulfill({ json: { items: [job] } }),
+  );
+  await page.route("**/v1/candidate/job-interests", (route) =>
+    route.fulfill({ json: { saved_posting_ids: [], followed_company_ids: [] } }),
   );
   let calls = 0;
   await page.route(`**/v1/jobs/${jobId}/apply`, (route) => {
@@ -236,9 +244,15 @@ test("posting writes use backend field names and lifecycle deletion accepts 204"
       json: { detail: "No pipeline", code: "pipeline_not_found" },
     }),
   );
+  await page.route("**/v1/job-posting-taxonomies/job-grades", (route) =>
+    route.fulfill({ json: { values: [{ id: jobId, code: "junior", label: "Junior" }] } }),
+  );
+  await page.route("**/v1/job-posting-taxonomies/job-types", (route) =>
+    route.fulfill({ json: { values: [{ id: moduleId, code: "remote full-time", label: "Remote full-time" }] } }),
+  );
   await page.goto("/employer/jobs/new");
   await page.getByLabel("Job title", { exact: true }).fill("Frontend Engineer");
-  await page.getByLabel("Seniority level").fill("junior");
+  await page.getByLabel("Seniority level").selectOption({ label: "Junior" });
   await page.getByLabel("Employment type").selectOption("remote full-time");
   await page
     .getByLabel("Required skills (amarat), one per line")

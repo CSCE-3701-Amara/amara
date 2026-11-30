@@ -3,13 +3,12 @@ package http
 import (
 	"context"
 	"encoding/json"
-	"net/http"
-	"time"
-
 	authhttp "github.com/CSCE-3701-Amara/amara/internal/auth/adapters/http"
 	"github.com/CSCE-3701-Amara/amara/internal/invw/adapters/database"
 	"github.com/CSCE-3701-Amara/amara/internal/invw/domain"
 	"github.com/gin-gonic/gin"
+	"net/http"
+	"time"
 )
 
 func (h *AssessmentHandler) ConfigureRunner(r database.CodeRunner) {
@@ -82,13 +81,13 @@ func (h *AssessmentHandler) runCode(c *gin.Context) {
 	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 25*time.Second)
 	defer cancel()
-	out, success, err := h.runner.Run(ctx, body.Language, body.Source, body.Stdin)
+	run, err := h.runner.RunGradingCase(ctx, body.Language, body.Source, body.Stdin)
 	if err != nil {
 		writeError(c, 503, "execution_unavailable", "Execution could not complete. Retry shortly.")
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{
-		"stdout": out, "succeeded": success,
-		"complexityEstimate": domain.EstimateTimeComplexity(body.Language, body.Source),
-	})
+	c.JSON(http.StatusOK, struct {
+		domain.CodeGradingResult
+		ComplexityEstimate string `json:"complexityEstimate"`
+	}{run, domain.EstimateTimeComplexity(body.Language, body.Source)})
 }
