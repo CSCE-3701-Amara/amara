@@ -202,6 +202,7 @@ func run() error {
 
 	trackingRepo := canddatabase.NewApplicationTrackingRepository(dbSvc.Pool())
 	trackingHandler := candhttp.NewApplicationTrackingHandler(trackingRepo, authRepo)
+	credentialHandler := candhttp.NewCredentialHandler(canddatabase.NewCredentialRepository(dbSvc.Pool()), authRepo)
 
 	pipelineProgressRepo := invwdatabase.NewCandidatePipelineProgressRepository(dbSvc.Pool())
 	pipelineProgressHandler := invwhttp.NewCandidatePipelineProgressHandler(
@@ -228,6 +229,7 @@ func run() error {
 		moduleHandler.RegisterRoutes,
 		assessmentHandler.RegisterRoutes,
 		trackingHandler.RegisterRoutes,
+		credentialHandler.RegisterRoutes,
 		pipelineHandler.RegisterRoutes,
 		pipelineProgressHandler.RegisterRoutes,
 	)

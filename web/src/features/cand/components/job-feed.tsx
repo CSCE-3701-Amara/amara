@@ -1,67 +1,15 @@
 "use client";
-import Link from "next/link";
 import { useId, useState, type FormEvent } from "react";
-import { queryString, resourceId } from "@/shared/lib/api-client";
+import { queryString } from "@/shared/lib/api-client";
 import { useApiResource } from "@/shared/lib/use-api-resource";
 import {
   ApiFeedback,
   BusyState,
   workspaceStyles as s,
 } from "@/shared/ui/workspace";
-import type { FeedFilters, FeedJob, FeedPage } from "../types/cand.types";
+import type { FeedFilters, FeedPage } from "../types/cand.types";
+import { JobCard } from "./job-card";
 import styles from "./candidate.module.css";
-export function salaryLabel(job: FeedJob) {
-  if (
-    !job.salary_visible ||
-    (job.salary_min === null && job.salary_max === null)
-  )
-    return "Salary not disclosed";
-  const format = new Intl.NumberFormat("en", {
-    notation: "compact",
-    maximumFractionDigits: 1,
-  });
-  return `${job.currency || ""} ${job.salary_min === null ? "—" : format.format(job.salary_min)}–${job.salary_max === null ? "—" : format.format(job.salary_max)}`.trim();
-}
-export function employmentLabel(value: string | null) {
-  if (!value) return "Employment type not specified";
-  return (
-    value
-      ?.replace("on-site ", "")
-      .replace("remote ", "")
-      .replace("full-time", "Full-time")
-      .replace("part-time", "Part-time") +
-      (value?.startsWith("remote")
-        ? " · Remote"
-        : value?.startsWith("on-site")
-          ? " · On-site"
-          : "") || "Employment type not specified"
-  );
-}
-function JobCard({ job }: { job: FeedJob }) {
-  return (
-    <article className={styles.jobCard} data-figma-node="363:584">
-      <header>
-        <h3>{job.title}</h3>
-        <span>{job.location}</span>
-      </header>
-      <p className={styles.companyName}>
-        {job.company_name || "Company profile unavailable"}
-      </p>
-      <p className={styles.salary}>{salaryLabel(job)}</p>
-      <div className={styles.jobTags}>
-        <span>{employmentLabel(job.employment_type)}</span>
-        {job.seniority_level && <span>{job.seniority_level}</span>}
-        {job.language && <span>{job.language}</span>}
-      </div>
-      <Link
-        href={`/candidate/jobs/${resourceId(job.id)}${queryString({ title: job.title })}`}
-        className={s.button}
-      >
-        View opportunity
-      </Link>
-    </article>
-  );
-}
 /** Candidate feed uses only the registered candidate endpoint and its cursor. */
 export function JobFeed() {
   const searchId = useId();
@@ -75,6 +23,7 @@ export function JobFeed() {
     setFilter({
       limit: 20,
       title: String(values.get("title") || "").trim(),
+      company: String(values.get("company") || "").trim(),
       location: String(values.get("location") || "").trim(),
       employment_type: String(
         values.get("employment_type") || "",
@@ -97,7 +46,14 @@ export function JobFeed() {
           Explore open roles and find a position that matches your experience.
         </p>
       </header>
-      <form onSubmit={search} aria-label="Filter roles">
+      <form
+        onSubmit={search}
+        onReset={() => {
+          setHistory([]);
+          setFilter({ limit: 20 });
+        }}
+        aria-label="Filter roles"
+      >
         <label htmlFor={searchId} className={styles.searchLabel}>
           Search
         </label>
@@ -116,6 +72,10 @@ export function JobFeed() {
         <div className={styles.feedLayout}>
           <aside className={styles.filterPanel} aria-label="Job filters">
             <h2>Filters</h2>
+            <label>
+              Company
+              <input name="company" placeholder="Any company" />
+            </label>
             <label>
               Language
               <input name="language" placeholder="Any language" />
@@ -166,6 +126,9 @@ export function JobFeed() {
                 placeholder="No maximum"
               />
             </label>
+            <button className={s.button} type="reset">
+              Clear filters
+            </button>
           </aside>
           <div className={styles.results}>
             <BusyState loading={feed.loading} />
@@ -186,7 +149,12 @@ export function JobFeed() {
                 </div>
                 {!feed.data.items.length && (
                   <p role="status">
-                    No roles match these filters. Try a different search.
+                    {Object.entries(filter).some(
+                      ([name, value]) =>
+                        name !== "limit" && name !== "cursor" && value !== "",
+                    )
+                      ? "No roles match these filters. Try a different search."
+                      : "No jobs are currently available."}
                   </p>
                 )}
                 <div className={styles.pagination}>

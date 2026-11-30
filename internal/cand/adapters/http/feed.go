@@ -34,7 +34,8 @@ func (h *JobFeedHandler) RegisterRoutes(group *gin.RouterGroup) {
 
 func (h *JobFeedHandler) getFeed(c *gin.Context) {
 	filter := application.FeedFilter{
-		Title: c.Query("title"), Language: c.Query("language"), Currency: c.Query("currency"),
+		Title: c.Query("title"), Company: c.Query("company"),
+		Language: c.Query("language"), Currency: c.Query("currency"),
 		SeniorityLevel: c.Query("seniority_level"), EmploymentType: c.Query("employment_type"),
 		Location: c.Query("location"), Cursor: c.Query("cursor"),
 	}
