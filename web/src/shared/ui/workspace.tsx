@@ -113,6 +113,9 @@ export function Workspace({
   children: ReactNode;
 }) {
   const role = suppliedRole || (company ? "company" : "candidate");
+  const home = sessionHome(
+    role === "admin" ? "system_admin" : role === "company" ? "company_representative" : role,
+  )!;
   const workspaceLabel =
     role === "company"
       ? "Hiring workspace"
@@ -159,7 +162,7 @@ export function Workspace({
         aria-label={`${role === "company" ? "Hiring" : role} workspace`}
       >
         <div className={styles.brandRow}>
-          <Brand variant="workspace" href={sessionHome(role)} />
+          <Brand variant="workspace" href={home} />
           <button
             className={styles.mobileToggle}
             type="button"
@@ -227,7 +230,7 @@ export function Workspace({
         <div className={styles.contextBar}>
           <div className={styles.contextNavigation}>
             <Suspense fallback={null}>
-              <WorkspaceBack home={sessionHome(role)!} />
+              <WorkspaceBack home={home} />
             </Suspense>
             <span>{workspaceLabel}</span>
           </div>

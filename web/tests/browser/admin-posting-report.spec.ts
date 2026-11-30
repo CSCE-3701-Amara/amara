@@ -1,4 +1,9 @@
 import { expect, test } from "@playwright/test";
+import { mockAdminSession } from "./support/product-fixtures";
+
+test.beforeEach(async ({ page }) => {
+  await mockAdminSession(page);
+});
 
 test("administrator sees posting counts including required zero statuses", async ({ page }) => {
   await page.route("**/v1/admin/reports/job-postings", (route) =>

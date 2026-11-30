@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { productFixtures } from "./support/product-fixtures";
+import { mockAdminSession, productFixtures } from "./support/product-fixtures";
 
 const account = {
   id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
@@ -16,6 +16,7 @@ test("admin can search, inspect, and ban an account with an audited reason", asy
   page,
 }) => {
   await productFixtures(page);
+  await mockAdminSession(page);
   let listSearch = "";
   let actionBody: Record<string, string> | undefined;
   let saved: typeof account & { banReason?: string } = { ...account };
@@ -70,6 +71,7 @@ test("account action failure stays visible and leaves the confirmation open", as
   page,
 }) => {
   await productFixtures(page);
+  await mockAdminSession(page);
   await page.route(
     (url) => new URL(url).pathname.startsWith("/v1/admin/accounts"),
     async (route) => {
@@ -108,6 +110,7 @@ test("company ban actions stay hidden while the lifecycle capability is unavaila
   page,
 }) => {
   await productFixtures(page);
+  await mockAdminSession(page);
   const unavailableCompany = { ...account, companyBanAvailable: false };
   await page.route(
     (url) => new URL(url).pathname.startsWith("/v1/admin/accounts"),
@@ -142,6 +145,7 @@ test("candidate ban actions remain available without the company lifecycle capab
   page,
 }) => {
   await productFixtures(page);
+  await mockAdminSession(page);
   const candidate = { ...account, accountType: "candidate", companyBanAvailable: false };
   await page.route(
     (url) => new URL(url).pathname.startsWith("/v1/admin/accounts"),
@@ -172,6 +176,7 @@ test("interviewer creation requires and submits an approved company association"
   page,
 }) => {
   await productFixtures(page);
+  await mockAdminSession(page);
   let createdBody: Record<string, string> | undefined;
   let createdAccount: Record<string, unknown> | undefined;
   await page.route(

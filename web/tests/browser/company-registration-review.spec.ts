@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { productFixtures, ids } from "./support/product-fixtures";
+import { mockAdminSession, productFixtures, ids } from "./support/product-fixtures";
 
 const request = {
   id: ids.job,
@@ -14,6 +14,7 @@ const request = {
 
 test("administrator reviews request details and can retry a failed approval", async ({ page }) => {
   await productFixtures(page);
+  await mockAdminSession(page);
   let approvals = 0;
   await page.route(`**/v1/admin/company-registration-requests/${ids.job}`, (route) =>
     route.fulfill({ json: request }),
@@ -50,6 +51,7 @@ test("administrator reviews request details and can retry a failed approval", as
 
 test("a missing registration request returns the administrator to the queue", async ({ page }) => {
   await productFixtures(page);
+  await mockAdminSession(page);
   await page.route(`**/v1/admin/company-registration-requests/${ids.job}`, (route) =>
     route.fulfill({ status: 404, json: { detail: "Registration request not found" } }),
   );
@@ -62,6 +64,7 @@ test("a missing registration request returns the administrator to the queue", as
 
 test("administrator can request more information while keeping the request pending", async ({ page }) => {
   await productFixtures(page);
+  await mockAdminSession(page);
   await page.route(`**/v1/admin/company-registration-requests/${ids.job}`, (route) =>
     route.fulfill({ json: request }),
   );

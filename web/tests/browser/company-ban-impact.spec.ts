@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { ids, productFixtures } from "./support/product-fixtures";
+import { ids, mockAdminSession, productFixtures } from "./support/product-fixtures";
 
 const suspendedApplication = {
   id: ids.application,
@@ -89,6 +89,7 @@ test("company account detail explains ban and reinstatement effects", async ({ p
       return route.fulfill({ status: 404, json: { detail: "Not found" } });
     },
   );
+  await mockAdminSession(page);
   await page.goto("/admin/accounts");
   await page.getByLabel("Account type").selectOption("company");
   await page.getByRole("button", { name: "Acme Corp" }).click();
