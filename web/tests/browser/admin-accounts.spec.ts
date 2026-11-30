@@ -9,6 +9,7 @@ const account = {
   accountStatus: "active",
   approved: true,
   banned: false,
+  companyBanAvailable: true,
 };
 
 test("admin can search, inspect, and ban an account with an audited reason", async ({
@@ -101,6 +102,70 @@ test("account action failure stays visible and leaves the confirmation open", as
   await expect(dialog.getByRole("alert")).toContainText(
     "Posting lifecycle service is temporarily unavailable.",
   );
+});
+
+test("company ban actions stay hidden while the lifecycle capability is unavailable", async ({
+  page,
+}) => {
+  await productFixtures(page);
+  const unavailableCompany = { ...account, companyBanAvailable: false };
+  await page.route(
+    (url) => new URL(url).pathname.startsWith("/v1/admin/accounts"),
+    async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (request.method() === "GET" && url.pathname === "/v1/admin/accounts")
+        return route.fulfill({
+          json: {
+            data: [unavailableCompany],
+            pagination: { limit: 20, offset: 0, total: 1 },
+          },
+        });
+      if (request.method() === "GET" && url.pathname.endsWith(`/${account.id}`))
+        return route.fulfill({ json: unavailableCompany });
+      return route.fulfill({ status: 404, json: { detail: "Not found" } });
+    },
+  );
+  await page.goto("/admin/accounts");
+  await page.getByLabel("Account type").selectOption("company");
+  await page.getByRole("button", { name: "Amina Foods" }).click();
+  await expect(page.getByText(
+    "Company ban and reinstatement are currently unavailable.",
+    { exact: true },
+  )).toBeVisible();
+  await expect(page.getByRole("button", { name: "Ban account" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Reinstate account" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Deactivate account" })).toBeVisible();
+});
+
+test("candidate ban actions remain available without the company lifecycle capability", async ({
+  page,
+}) => {
+  await productFixtures(page);
+  const candidate = { ...account, accountType: "candidate", companyBanAvailable: false };
+  await page.route(
+    (url) => new URL(url).pathname.startsWith("/v1/admin/accounts"),
+    async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (request.method() === "GET" && url.pathname === "/v1/admin/accounts")
+        return route.fulfill({
+          json: {
+            data: [candidate],
+            pagination: { limit: 20, offset: 0, total: 1 },
+          },
+        });
+      if (request.method() === "GET" && url.pathname.endsWith(`/${account.id}`))
+        return route.fulfill({ json: candidate });
+      return route.fulfill({ status: 404, json: { detail: "Not found" } });
+    },
+  );
+  await page.goto("/admin/accounts");
+  await page.getByRole("button", { name: "Amina Foods" }).click();
+  await expect(page.getByRole("button", { name: "Ban account" })).toBeVisible();
+  await expect(
+    page.getByText("Company ban and reinstatement are currently unavailable."),
+  ).toHaveCount(0);
 });
 
 test("interviewer creation requires and submits an approved company association", async ({

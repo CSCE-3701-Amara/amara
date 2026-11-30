@@ -48,8 +48,12 @@ function accountStatus(account: ManagedAccount) {
 function actionsFor(account: ManagedAccount): AccountAction[] {
   const actions: AccountAction[] = [];
   if (account.deletedAt) return actions;
-  if (account.banned) actions.push("unban");
-  else actions.push("ban");
+  const canAdministerBan =
+    account.accountType !== "company" || account.companyBanAvailable === true;
+  if (canAdministerBan) {
+    if (account.banned) actions.push("unban");
+    else actions.push("ban");
+  }
   if (account.deactivatedAt) actions.push("reactivate");
   else actions.push("deactivate");
   actions.push("reset_credentials", "delete");
@@ -332,6 +336,11 @@ export function AccountManagement() {
               {account.approved !== undefined && account.approved !== null && <div><dt>Company approval</dt><dd>{account.approved ? "Approved" : "Not approved"}</dd></div>}
               {account.banReason && <div className={e.full}><dt>Ban reason</dt><dd>{account.banReason}</dd></div>}
             </dl>
+            {account.accountType === "company" && account.companyBanAvailable !== true && (
+              <p role="status" className={e.note}>
+                Company ban and reinstatement are currently unavailable.
+              </p>
+            )}
             {mutationError && <p role="alert">{mutationError}</p>}
             <div className={e.actions}>
               {actionsFor(account).map((action) => (

@@ -475,6 +475,7 @@ export async function productFixtures(page: Page) {
             email: "company@example.com",
             accountStatus: "active",
             approved: true,
+            companyBanAvailable: true,
           },
         ],
         pagination,
