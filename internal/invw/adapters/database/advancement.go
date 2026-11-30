@@ -87,7 +87,6 @@ func (s advancementStage) automaticDecision() stageDecision {
 		return stageDecision{status: "held"}
 	}
 
-
 	// The external evaluator must call UC-010 FinalizeEvidence with trusted
 	// per-question results. Until it is connected, coding attempts stay pending.
 	coding, valid, passed := s.codingThreshold()
