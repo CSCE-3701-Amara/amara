@@ -148,6 +148,17 @@ export type GradingSubmission = {
   questionId: string;
   anonymousIdentifier: string;
   prompt: string;
+  competency?: string;
+  reviewerGuidance?: string;
+  evaluationCriteria?: string[];
+  options?: string[];
+  rubric?: {
+    description: string;
+    amara: string;
+  }[];
+  qualitative: boolean;
+  reviewerId?: string;
+  reviewerName?: string;
   response?:
     | string
     | number[]

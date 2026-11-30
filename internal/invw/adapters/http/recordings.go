@@ -1,12 +1,15 @@
 package http
 
 import (
-	authhttp "github.com/CSCE-3701-Amara/amara/internal/auth/adapters/http"
-	"github.com/gin-gonic/gin"
 	"io"
 	"mime"
 	"net/http"
 	"strconv"
+
+	"github.com/gin-gonic/gin"
+
+	authhttp "github.com/CSCE-3701-Amara/amara/internal/auth/adapters/http"
+	authdomain "github.com/CSCE-3701-Amara/amara/internal/auth/domain"
 )
 
 func (h *AssessmentHandler) saveRecording(c *gin.Context) {
@@ -48,7 +51,18 @@ func (h *AssessmentHandler) recording(c *gin.Context) {
 		return
 	}
 	identity, _ := authhttp.Identity(c)
-	content, kind, err := h.repo.Recording(c.Request.Context(), identity.AccountID, identity.CompanyID, id)
+	var content []byte
+	var kind string
+	var err error
+	switch identity.AccountType {
+	case authdomain.AccountTypeCandidate, authdomain.AccountTypeCompany:
+		content, kind, err = h.repo.Recording(c.Request.Context(), identity.AccountID, identity.CompanyID, id)
+	case authdomain.AccountTypeInterviewer:
+		content, kind, err = h.repo.AssignedRecording(c.Request.Context(), identity.AccountID, identity.CompanyID, id)
+	default:
+		writeError(c, 404, "recording_not_found", "Recording unavailable.")
+		return
+	}
 	if err != nil {
 		writeError(c, 404, "recording_not_found", "Recording unavailable.")
 		return

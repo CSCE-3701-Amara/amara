@@ -11,6 +11,8 @@ const (
 	ProgrammingLanguage = "programming_language"
 	Behavioral          = "behavioral"
 	RecordedVideo       = "recorded_video"
+	English             = "english"
+	Aptitude            = "aptitude"
 )
 
 var ErrModuleNotFound = errors.New("test module not found")
@@ -31,17 +33,18 @@ type Module struct {
 }
 
 type Definition struct {
-	Name               string            `json:"name"`
-	Description        string            `json:"description,omitempty"`
-	Type               string            `json:"type"`
-	Behavioral         bool              `json:"behavioral,omitempty"`
-	ActiveMinutes      *int              `json:"active_minutes,omitempty"`
-	Threshold          *int              `json:"threshold,omitempty"`
-	MinimumTestsPassed *int              `json:"minimum_tests_passed,omitempty"`
-	Questions          []Question        `json:"questions,omitempty"`
-	Amarat             []Amara           `json:"amarat,omitempty"`
-	Rubric             []Criterion       `json:"rubric,omitempty"`
-	Library            *LibrarySelection `json:"library,omitempty"`
+	Name               string              `json:"name"`
+	Description        string              `json:"description,omitempty"`
+	Type               string              `json:"type"`
+	Behavioral         bool                `json:"behavioral,omitempty"`
+	ActiveMinutes      *int                `json:"active_minutes,omitempty"`
+	Threshold          *int                `json:"threshold,omitempty"`
+	MinimumTestsPassed *int                `json:"minimum_tests_passed,omitempty"`
+	Questions          []Question          `json:"questions,omitempty"`
+	Amarat             []Amara             `json:"amarat,omitempty"`
+	Rubric             []Criterion         `json:"rubric,omitempty"`
+	Library            *LibrarySelection   `json:"library,omitempty"`
+	QuestionVersions   []QuestionReference `json:"question_versions,omitempty"`
 }
 
 type Amara struct {
@@ -56,9 +59,20 @@ type Question struct {
 	Format             string     `json:"format"`
 	Options            []string   `json:"options,omitempty"`
 	Amara              string     `json:"amara,omitempty"`
+	Competency         string     `json:"competency,omitempty"`
+	ReviewerGuidance   string     `json:"reviewer_guidance,omitempty"`
+	EvaluationCriteria []string   `json:"evaluation_criteria,omitempty"`
 	Difficulty         string     `json:"difficulty,omitempty"`
 	TestCases          []TestCase `json:"test_cases,omitempty"`
 	MinimumCasesPassed *int       `json:"minimum_cases_passed,omitempty"`
+	CorrectOptions     []int      `json:"correct_options,omitempty"`
+	Points             int        `json:"points,omitempty"`
+	MaxResponseLength  int        `json:"max_response_length,omitempty"`
+}
+
+type QuestionReference struct {
+	ID       string `json:"id"`
+	Revision int    `json:"revision"`
 }
 
 type TestCase struct {
@@ -95,7 +109,7 @@ func (d Definition) ValidateDraft() error {
 		return errors.New("a module name is required")
 	}
 	switch d.Type {
-	case Coding, ProgrammingLanguage, Behavioral, RecordedVideo:
+	case Coding, ProgrammingLanguage, Behavioral, RecordedVideo, English, Aptitude:
 	default:
 		return errors.New("invalid module type")
 	}
@@ -134,7 +148,7 @@ func (d Definition) ValidatePublication(problems []LibraryProblem) error {
 	if err != nil {
 		return err
 	}
-	code := d.Type == Coding || d.Type == ProgrammingLanguage
+	code := d.Type == Coding
 	for i, question := range d.Questions {
 		if err := question.validate(d.Type); err != nil {
 			return fmt.Errorf("question %d: %w", i+1, err)
@@ -142,7 +156,7 @@ func (d Definition) ValidatePublication(problems []LibraryProblem) error {
 		if d.MinimumTestsPassed != nil && question.MinimumCasesPassed == nil {
 			return fmt.Errorf("question %d: minimum cases passed is required", i+1)
 		}
-		if code {
+		if code || d.Type == ProgrammingLanguage {
 			if err := mappings.mark(question.Amara); err != nil {
 				return fmt.Errorf("question %d: %w", i+1, err)
 			}
@@ -152,7 +166,7 @@ func (d Definition) ValidatePublication(problems []LibraryProblem) error {
 		return err
 	}
 	if d.Library != nil {
-		if !code {
+		if d.Type != Coding && d.Type != ProgrammingLanguage {
 			return errors.New("only code modules can select library problems")
 		}
 		if err := d.Library.validate(problems); err != nil {
@@ -227,6 +241,20 @@ func (q Question) validate(kind string) error {
 	if strings.TrimSpace(q.Prompt) == "" {
 		return errors.New("a prompt is required")
 	}
+	if kind == Behavioral && len(q.CorrectOptions) > 0 {
+		return errors.New("behavioral questions cannot have an automatic answer key")
+	}
+	if kind != Behavioral && (strings.TrimSpace(q.ReviewerGuidance) != "" || len(q.EvaluationCriteria) > 0) {
+		return errors.New("reviewer guidance and evaluation criteria are only available for behavioral questions")
+	}
+	if len([]rune(q.ReviewerGuidance)) > 4000 || len(q.EvaluationCriteria) > 12 {
+		return errors.New("behavioral guidance supports at most 4,000 characters and 12 criteria")
+	}
+	for _, criterion := range q.EvaluationCriteria {
+		if strings.TrimSpace(criterion) == "" || len([]rune(criterion)) > 300 {
+			return errors.New("evaluation criteria must contain text of 1 to 300 characters")
+		}
+	}
 	if q.Format != "multiple_choice" && len(q.Options) > 0 {
 		return errors.New("options are only supported for multiple-choice questions")
 	}
@@ -236,8 +264,11 @@ func (q Question) validate(kind string) error {
 	if q.MinimumCasesPassed != nil && (q.Format != "code" || *q.MinimumCasesPassed < 1 || *q.MinimumCasesPassed > len(q.TestCases)) {
 		return errors.New("minimum cases passed must be within the code question's test case count")
 	}
+	if q.MaxResponseLength < 0 || q.MaxResponseLength > 20000 || (q.MaxResponseLength > 0 && q.Format != "short_text" && q.Format != "long_text") {
+		return errors.New("response length must be from 1 to 20,000 and only applies to written questions")
+	}
 	switch kind {
-	case Coding, ProgrammingLanguage:
+	case Coding:
 		if q.Format != "code" || len(q.TestCases) == 0 || strings.TrimSpace(q.Difficulty) == "" {
 			return errors.New("code questions require difficulty and weighted test cases")
 		}
@@ -245,6 +276,25 @@ func (q Question) validate(kind string) error {
 			if test.Weight <= 0 {
 				return errors.New("test case weights must be positive")
 			}
+		}
+	case ProgrammingLanguage:
+		switch q.Format {
+		case "code":
+			if len(q.TestCases) == 0 || strings.TrimSpace(q.Difficulty) == "" {
+				return errors.New("code questions require difficulty and weighted test cases")
+			}
+			for _, test := range q.TestCases {
+				if test.Weight <= 0 {
+					return errors.New("test case weights must be positive")
+				}
+			}
+		case "multiple_choice":
+			if len(q.Options) < 2 {
+				return errors.New("multiple choice requires at least two options")
+			}
+		case "short_text", "long_text":
+		default:
+			return errors.New("invalid programming-language response format")
 		}
 	case Behavioral:
 		switch q.Format {
@@ -265,9 +315,41 @@ func (q Question) validate(kind string) error {
 		if q.Format != "video" {
 			return errors.New("recorded video requires video prompts")
 		}
+	case English, Aptitude:
+		switch q.Format {
+		case "multiple_choice":
+			if len(q.Options) < 2 {
+				return errors.New("multiple choice requires at least two options")
+			}
+			for _, option := range q.Options {
+				if strings.TrimSpace(option) == "" {
+					return errors.New("multiple-choice options must have text")
+				}
+			}
+			if len(q.CorrectOptions) != 1 {
+				return errors.New("single-choice questions require exactly one correct answer")
+			}
+			seen := map[int]bool{}
+			for _, answer := range q.CorrectOptions {
+				if answer < 0 || answer >= len(q.Options) || seen[answer] {
+					return errors.New("answer key must reference unique available options")
+				}
+				seen[answer] = true
+			}
+			if q.Points < 1 {
+				return errors.New("scored questions require positive points")
+			}
+		case "short_text", "long_text":
+		default:
+			return errors.New("invalid question format for this assessment")
+		}
+	default:
+		return errors.New("invalid assessment type")
 	}
 	return nil
 }
+
+func (q Question) ValidateForAssessment(kind string) error { return q.validate(kind) }
 
 func (s LibrarySelection) validate(problems []LibraryProblem) error {
 	if (len(s.Problems) == 0) == (len(s.DifficultyMix) == 0) {

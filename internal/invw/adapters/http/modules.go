@@ -4,6 +4,8 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -29,11 +31,107 @@ func (h *ModuleHandler) RegisterRoutes(v1 *gin.RouterGroup) {
 	group.GET("", h.list(false))
 	group.GET("/library", h.list(true))
 	group.GET("/library/problems", h.problems)
+	group.GET("/bank/questions", h.questions)
+	group.POST("/bank/questions", h.questionSave(false))
+	group.PUT("/bank/questions/:id", h.questionSave(true))
+	group.POST("/bank/questions/:id/publish", h.questionPublish)
+	group.DELETE("/bank/questions/:id", h.questionArchive)
+	group.GET("/bank/assistance-capabilities", h.assistanceCapabilities)
 	group.POST("", h.save(false))
 	group.GET("/:id", h.moduleAction("get"))
 	group.PUT("/:id", h.save(true))
 	group.POST("/:id/publish", h.moduleAction("publish"))
 	group.POST("/:id/copy", h.moduleAction("copy"))
+}
+
+func (h *ModuleHandler) assistanceCapabilities(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{"schemaVersion": "v1", "behavioralDrafting": false, "codingRecommendations": false, "responseReview": false})
+}
+
+func (h *ModuleHandler) questions(c *gin.Context) {
+	identity, _ := authhttp.Identity(c)
+	items, err := h.repo.ListQuestions(c.Request.Context(), identity.CompanyID, c.Query("type"), c.Query("q"))
+	writeResult(c, http.StatusOK, items, err)
+}
+
+func (h *ModuleHandler) questionSave(update bool) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
+		var item database.QuestionVersion
+		if err := c.ShouldBindJSON(&item); err != nil {
+			writeError(c, http.StatusBadRequest, "invalid_question", "A valid question definition is required.")
+			return
+		}
+		item.Title = strings.TrimSpace(item.Title)
+		if item.Title == "" || len([]rune(item.Title)) > 200 {
+			writeError(c, http.StatusUnprocessableEntity, "invalid_question", "A question title is required and must be 200 characters or fewer.")
+			return
+		}
+		if item.Tags == nil {
+			item.Tags = []string{}
+		}
+		if len(item.Tags) > 20 {
+			writeError(c, http.StatusUnprocessableEntity, "invalid_question", "A question can have no more than 20 tags.")
+			return
+		}
+		for index := range item.Tags {
+			item.Tags[index] = strings.TrimSpace(item.Tags[index])
+			if len([]rune(item.Tags[index])) > 80 {
+				writeError(c, http.StatusUnprocessableEntity, "invalid_question", "Question tags must be 80 characters or fewer.")
+				return
+			}
+		}
+		if err := item.Definition.ValidateForAssessment(item.Type); err != nil {
+			writeError(c, http.StatusUnprocessableEntity, "invalid_question", err.Error())
+			return
+		}
+		identity, _ := authhttp.Identity(c)
+		var saved database.QuestionVersion
+		var err error
+		if update {
+			id, ok := moduleID(c)
+			if !ok {
+				return
+			}
+			saved, err = h.repo.UpdateQuestion(c.Request.Context(), identity.CompanyID, id, item.Revision, item)
+		} else {
+			saved, err = h.repo.CreateQuestion(c.Request.Context(), identity.CompanyID, item)
+		}
+		status := http.StatusOK
+		if !update {
+			status = http.StatusCreated
+		}
+		writeResult(c, status, saved, err)
+	}
+}
+
+func (h *ModuleHandler) questionPublish(c *gin.Context) {
+	id, ok := moduleID(c)
+	if !ok {
+		return
+	}
+	identity, _ := authhttp.Identity(c)
+	revision, err := strconv.Atoi(c.Query("revision"))
+	if err != nil || revision < 1 {
+		writeError(c, http.StatusBadRequest, "invalid_revision", "A valid question revision is required.")
+		return
+	}
+	err = h.repo.PublishQuestion(c.Request.Context(), identity.CompanyID, id, revision)
+	writeResult(c, http.StatusOK, gin.H{"id": id, "revision": revision, "published": err == nil}, err)
+}
+
+func (h *ModuleHandler) questionArchive(c *gin.Context) {
+	id, ok := moduleID(c)
+	if !ok {
+		return
+	}
+	identity, _ := authhttp.Identity(c)
+	err := h.repo.ArchiveQuestion(c.Request.Context(), identity.CompanyID, id)
+	if err != nil {
+		writeResult(c, http.StatusOK, nil, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
 }
 
 func (h *ModuleHandler) list(library bool) gin.HandlerFunc {
@@ -45,7 +143,8 @@ func (h *ModuleHandler) list(library bool) gin.HandlerFunc {
 }
 
 func (h *ModuleHandler) problems(c *gin.Context) {
-	items, err := h.repo.Problems(c.Request.Context())
+	identity, _ := authhttp.Identity(c)
+	items, err := h.repo.Problems(c.Request.Context(), identity.CompanyID)
 	writeResult(c, http.StatusOK, items, err)
 }
 

@@ -297,7 +297,7 @@ func moduleSnapshot(ctx context.Context, tx pgx.Tx, company, id string) (domain.
 	if module.Published || module.CopiedFrom != nil {
 		return module.Definition, nil
 	}
-	if err := prepareModuleDefinition(ctx, tx, &module.Definition); err != nil {
+	if err := prepareModuleDefinition(ctx, tx, company, &module.Definition); err != nil {
 		var invalid *domain.InvalidModuleError
 		if errors.As(err, &invalid) {
 			return domain.Definition{}, &domain.InvalidPipelineError{Reason: fmt.Sprintf("module %s: %s", id, invalid.Reason)}

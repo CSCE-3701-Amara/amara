@@ -23,6 +23,7 @@ export interface CandidateQuestion {
     "multiple_choice" | "short_text" | "long_text" | "code" | "video";
   options?: string[] | null;
   position: number;
+  maxResponseLength?: number;
 }
 export interface AssessmentAttempt {
   savedResponses?: Record<string, CandidateSubmission["response"]>;

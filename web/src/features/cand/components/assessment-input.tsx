@@ -76,7 +76,11 @@ export function QuestionInput({
         spellCheck={question.responseFormat !== "code"}
         value={typeof value === "string" ? value : ""}
         onChange={(event) => onChange(event.target.value)}
-        maxLength={question.responseFormat === "code" ? undefined : 2000}
+        maxLength={
+          question.responseFormat === "code"
+            ? undefined
+            : question.maxResponseLength ?? 2000
+        }
         rows={
           question.responseFormat === "short_text"
             ? 2
@@ -93,9 +97,10 @@ export function QuestionInput({
               : "Explain your approach, investigation steps and trade-offs…"
         }
       />
-      {question.responseFormat === "long_text" && (
+      {(question.responseFormat === "long_text" ||
+        question.responseFormat === "short_text") && (
         <small>
-          {typeof value === "string" ? value.length : 0} / 2,000 characters
+          {typeof value === "string" ? value.length : 0} / {question.maxResponseLength ?? 2000} characters
         </small>
       )}
     </div>

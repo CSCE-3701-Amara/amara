@@ -1227,6 +1227,122 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /v1/modules/bank/questions:
+    get:
+      summary: List company and platform question bank revisions
+      operationId: listQuestionBankQuestions
+      tags: [Modules]
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: type
+          in: query
+          schema: {type: string}
+        - name: q
+          in: query
+          schema: {type: string}
+      responses:
+        '200':
+          description: Company drafts and published platform/company question revisions.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/QuestionBankQuestion'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    post:
+      summary: Create a reusable question draft
+      operationId: createQuestionBankQuestion
+      tags: [Modules]
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/QuestionBankQuestionInput'}
+      responses:
+        '201':
+          description: Draft created at revision 1.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/QuestionBankQuestion'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '422': {$ref: '#/components/responses/UnprocessableContent'}
+  /v1/modules/bank/questions/{questionId}:
+    parameters:
+      - name: questionId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    put:
+      summary: Save a new draft revision
+      operationId: updateQuestionBankQuestion
+      tags: [Modules]
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/QuestionBankQuestionInput'}
+      responses:
+        '200':
+          description: New immutable draft revision created.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/QuestionBankQuestion'}
+        '409': {$ref: '#/components/responses/Conflict'}
+    delete:
+      summary: Archive a company-owned question
+      operationId: archiveQuestionBankQuestion
+      tags: [Modules]
+      security:
+        - SessionCookie: []
+      responses:
+        '204': {description: Question archived.}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /v1/modules/bank/questions/{questionId}/publish:
+    parameters:
+      - name: questionId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: revision
+        in: query
+        required: true
+        schema: {type: integer, minimum: 1}
+    post:
+      summary: Publish a question revision
+      operationId: publishQuestionBankRevision
+      tags: [Modules]
+      security:
+        - SessionCookie: []
+      responses:
+        '200': {description: Published revision is available for future module snapshots.}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /v1/modules/bank/assistance-capabilities:
+    get:
+      summary: Read available assessment assistance capabilities
+      operationId: getAssessmentAssistanceCapabilities
+      tags: [Modules]
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Versioned provider availability; false capabilities keep manual workflows enabled.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [schemaVersion, behavioralDrafting, codingRecommendations, responseReview]
+                properties:
+                  schemaVersion: {type: string, const: v1}
+                  behavioralDrafting: {type: boolean}
+                  codingRecommendations: {type: boolean}
+                  responseReview: {type: boolean}
+
   /v1/modules/{moduleId}:
     parameters:
       - $ref: '#/components/parameters/ModuleId'
@@ -3855,46 +3971,41 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
-  /v1/assessment-attempts/{attemptId}/video-uploads:
+  /v1/assessment-attempts/{attemptId}/recordings/{questionId}:
     parameters:
       - $ref: '#/components/parameters/AttemptId'
-    post:
-      summary: Upload a recorded response for an active assessment
-      operationId: uploadAssessmentVideo
+      - $ref: '#/components/parameters/QuestionId'
+    put:
+      summary: Save or replace a recorded response for an active assessment
+      operationId: saveAssessmentRecording
       tags:
         - Assessments
-      description: Authenticated candidate only; records must belong to that candidate. Derive identity from
-        the session. Require an active unsubmitted attempt and an assigned video-format question before accepting
-        content. Validate content and configured limits, then return an owner-authorized storage reference. Save
-        that reference through the answer autosave endpoint; uploading alone is not a final submission. Reject
-        unknown storage references and expired attempts.
-      x-implementation-status: planned
+      description: Candidate-owned active attempt and selected video question only. Accept WebM or MP4 up to 25 MB.
+        Replacing the recording for the same question supports retakes. Saving the recording also updates the answer;
+        it does not submit the assessment. Company staff may read recordings for their company, while interviewers
+        may read only attempts currently assigned to them.
+      x-implementation-status: implemented
       x-erd-entities:
         - ASSESSMENT_ATTEMPTS
-        - ASSESSMENT_SUBMISSIONS
+        - ASSESSMENT_RECORDINGS
       security:
         - SessionCookie: []
+      parameters:
+        - name: X-Recording-Size
+          in: header
+          required: true
+          schema: {type: integer, minimum: 1, maximum: 26214400}
+          description: Exact request body size in bytes.
       requestBody:
         required: true
         content:
-          multipart/form-data:
-            schema:
-              type: object
-              additionalProperties: false
-              properties:
-                questionId:
-                  type: string
-                  format: uuid
-                file:
-                  type: string
-                  format: binary
-                  description: Recorded video; enforce the assigned module's format, duration, and size limits.
-              required:
-                - questionId
-                - file
+          video/webm:
+            schema: {type: string, format: binary}
+          video/mp4:
+            schema: {type: string, format: binary}
       responses:
-        '201':
-          description: Upload a recorded response for an active assessment.
+        '200':
+          description: Recording saved and associated with the candidate answer.
           content:
             application/json:
               schema:
@@ -3917,6 +4028,31 @@ paths:
           $ref: '#/components/responses/UnprocessableContent'
         '500':
           $ref: '#/components/responses/InternalServerError'
+
+  /v1/assessment-recordings/{recordingId}:
+    parameters:
+      - name: recordingId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      summary: Read an authorized assessment recording
+      operationId: getAssessmentRecording
+      tags: [Assessments]
+      description: Candidate owner and company staff can read the recording. Interviewers need a current review
+        assignment for its attempt. Return 404 when the recording is absent or the caller is not authorized.
+      x-implementation-status: implemented
+      x-erd-entities: [ASSESSMENT_RECORDINGS, ASSESSMENT_ATTEMPTS]
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Video bytes with the stored WebM or MP4 content type.
+          content:
+            video/webm: {schema: {type: string, format: binary}}
+            video/mp4: {schema: {type: string, format: binary}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
 
   /v1/assessment-attempts/{attemptId}/submission:
     parameters:
@@ -4008,6 +4144,44 @@ paths:
         '409':
           $ref: '#/components/responses/Conflict'
 
+  /v1/assessment-attempts/{attemptId}/reviewer-assignment:
+    parameters:
+      - $ref: '#/components/parameters/AttemptId'
+    put:
+      summary: Assign or reassign a pending response review
+      operationId: assignAssessmentReviewer
+      tags: [Grading]
+      description: Company staff may assign one active interviewer from their own company. Interviewers can read
+        and finalize only attempts currently assigned to them.
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reviewerId]
+              properties:
+                reviewerId: {type: string, format: uuid}
+      responses:
+        '204': {description: Reviewer assignment saved.}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+    delete:
+      summary: Clear a pending response review assignment
+      operationId: unassignAssessmentReviewer
+      tags: [Grading]
+      security:
+        - SessionCookie: []
+      responses:
+        '204': {description: Reviewer assignment cleared.}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+
   /v1/assessment-attempts/{attemptId}/extensions:
     parameters:
       - $ref: '#/components/parameters/AttemptId'
@@ -4094,14 +4268,12 @@ paths:
   # Human grading
   /v1/grading/submissions:
     get:
-      summary: List submissions assigned to the current grader
+      summary: List pending assessment responses for company staff or an assigned interviewer
       operationId: listAssignedSubmissions
       tags:
         - Grading
-      description: Authenticated Hiring Managers or Interviewers see only their assigned answers within their
-        company. Apply pipeline anonymity before identity reveal. Omit candidate identity/contact/profile links
-        until reveal; never include private interviewer notes or other candidates' data in candidate responses.
-      x-implementation-status: planned
+      description: Company staff see the company's pending review queue. Interviewers see only attempts assigned
+        to them. Responses remain anonymous and include the rubric and qualitative/scored review mode.
       x-erd-entities:
         - ASSESSMENT_SUBMISSIONS
         - ASSESSMENT_QUESTIONS
@@ -4110,19 +4282,9 @@ paths:
       parameters:
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Offset'
-        - name: gradingStatus
-          in: query
-          required: false
-          description: Filter grading state.
-          schema:
-            type: string
-            enum:
-              - pending
-              - evaluation_pending
-              - graded
       responses:
         '200':
-          description: List submissions assigned to the current grader.
+          description: Company staff see the company queue; interviewers see attempts assigned to them.
           content:
             application/json:
               schema:
@@ -6478,7 +6640,7 @@ components:
         description: {type: string}
         type:
           type: string
-          enum: [coding, programming_language, behavioral, recorded_video]
+          enum: [coding, programming_language, behavioral, recorded_video, english, aptitude]
         published: {type: boolean}
     ModuleAuthoringInput:
       type: object
@@ -6488,7 +6650,7 @@ components:
         description: {type: string}
         type:
           type: string
-          enum: [coding, programming_language, behavioral, recorded_video]
+          enum: [coding, programming_language, behavioral, recorded_video, english, aptitude]
         behavioral:
           type: boolean
           description: Marks a recorded-video module as unscored behavioral evaluation.
@@ -6519,7 +6681,23 @@ components:
                 type: array
                 items: {type: string}
               amara: {type: string}
+              competency: {type: string}
+              reviewer_guidance: {type: string, maxLength: 4000}
+              evaluation_criteria:
+                type: array
+                maxItems: 12
+                items: {type: string, minLength: 1, maxLength: 300}
               difficulty: {type: string}
+              correct_options:
+                type: array
+                items: {type: integer, minimum: 0}
+              points:
+                type: integer
+                minimum: 1
+              max_response_length:
+                type: integer
+                minimum: 1
+                maximum: 20000
               minimum_cases_passed:
                 type: integer
                 minimum: 1
@@ -6533,6 +6711,14 @@ components:
                     input: {type: string}
                     expected_output: {type: string}
                     weight: {type: integer, minimum: 1}
+        question_versions:
+          type: array
+          items:
+            type: object
+            required: [id, revision]
+            properties:
+              id: {type: string, format: uuid}
+              revision: {type: integer, minimum: 1}
         amarat:
           type: array
           items:
@@ -9821,13 +10007,75 @@ components:
       description: Authorized storage reference usable only in a video answer for this attempt; uploading does
         not submit an answer.
 
+    QuestionBankQuestionInput:
+      type: object
+      additionalProperties: false
+      required: [title, type, question]
+      properties:
+        title: {type: string, minLength: 1, maxLength: 200}
+        type:
+          type: string
+          enum: [coding, programming_language, behavioral, recorded_video, english, aptitude]
+        tags:
+          type: array
+          maxItems: 20
+          items: {type: string, maxLength: 80}
+        revision:
+          type: integer
+          minimum: 1
+          description: Required for updates as an optimistic concurrency revision.
+        question:
+          type: object
+          additionalProperties: true
+          required: [prompt, format]
+          properties:
+            prompt: {type: string, minLength: 1}
+            format: {type: string, enum: [multiple_choice, short_text, long_text, code, video]}
+            options: {type: array, items: {type: string}}
+            amara: {type: string}
+            competency: {type: string}
+            reviewer_guidance: {type: string, maxLength: 4000}
+            evaluation_criteria:
+              type: array
+              maxItems: 12
+              items: {type: string, minLength: 1, maxLength: 300}
+            difficulty: {type: string}
+            correct_options: {type: array, items: {type: integer, minimum: 0}}
+            points: {type: integer, minimum: 1}
+            max_response_length: {type: integer, minimum: 1, maximum: 20000}
+            test_cases:
+              type: array
+              items:
+                type: object
+                required: [input, expected_output, weight]
+                properties:
+                  input: {type: string}
+                  expected_output: {type: string}
+                  weight: {type: integer, minimum: 1}
+
+    QuestionBankQuestion:
+      type: object
+      additionalProperties: false
+      required: [id, company_id, title, type, tags, revision, published, current, question, shared]
+      properties:
+        id: {type: string, format: uuid}
+        company_id: {type: string, description: Empty for platform-owned shared questions.}
+        title: {type: string}
+        type: {type: string, enum: [coding, programming_language, behavioral, recorded_video, english, aptitude]}
+        tags: {type: array, items: {type: string}}
+        revision: {type: integer, minimum: 1}
+        published: {type: boolean}
+        current: {type: boolean}
+        question: {$ref: '#/components/schemas/QuestionBankQuestionInput/properties/question'}
+        shared: {type: boolean}
+
     GradingSubmission:
       type: object
       additionalProperties: false
       properties:
         id:
           type: string
-          format: uuid
+          description: Stable attempt/question composite identifier.
         attemptId:
           type: string
           format: uuid
@@ -9838,6 +10086,33 @@ components:
           type: string
           format: uuid
         prompt:
+          type: string
+        competency:
+          type: string
+        reviewerGuidance:
+          type: string
+        evaluationCriteria:
+          type: array
+          items:
+            type: string
+        options:
+          type: array
+          items: {type: string}
+        rubric:
+          type: array
+          items:
+            type: object
+            required: [description, amara]
+            properties:
+              description: {type: string}
+              amara: {type: string}
+        qualitative:
+          type: boolean
+          description: Qualitative reviews require written observations and omit the numeric score.
+        reviewerId:
+          type: string
+          format: uuid
+        reviewerName:
           type: string
         response:
           oneOf:
@@ -9871,8 +10146,8 @@ components:
             authorized uploaded video reference for video. Null clears an unsubmitted draft. Match the assigned
             question response format.
         maxPoints:
-          type: number
-          exclusiveMinimum: 0
+          type: integer
+          minimum: 1
         earnedPoints:
           type:
             - number
@@ -9895,6 +10170,7 @@ components:
         - questionId
         - anonymousIdentifier
         - prompt
+        - qualitative
         - maxPoints
         - gradingStatus
       description: Assigned-grader projection. Enforce anonymity and do not expose unassigned submissions. Grading

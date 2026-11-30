@@ -11,6 +11,8 @@ const moduleTypes = {
   programming_language: "Programming language",
   behavioral: "Behavioral",
   recorded_video: "Recorded video",
+  english: "English proficiency",
+  aptitude: "Aptitude assessment",
 };
 
 export function PipelineModulePicker({
@@ -62,7 +64,10 @@ export function PipelineModulePicker({
       <legend>Assessment modules</legend>
       <label className={styles.field}>
         Source
-        <select value={source} onChange={(event) => setSource(event.target.value)}>
+        <select
+          value={source}
+          onChange={(event) => setSource(event.target.value)}
+        >
           <option value="company">Company modules</option>
           <option value="library">Published module library</option>
         </select>
@@ -72,24 +77,38 @@ export function PipelineModulePicker({
         <select value={type} onChange={(event) => setType(event.target.value)}>
           <option value="">All types</option>
           {Object.entries(moduleTypes).map(([value, label]) => (
-            <option key={value} value={value}>{label}</option>
+            <option key={value} value={value}>
+              {label}
+            </option>
           ))}
         </select>
       </label>
       <BusyState loading={copying} />
       <ApiFeedback error={error} />
       {!visible.length && <p>No matching modules.</p>}
-      {visible.map((module) => source === "library" && !modules.some((item) => item.id === module.id) ? (
-        <button key={module.id} type="button" disabled={disabled || copying} onClick={() => void attach(module.id)}>
-          Copy and attach {module.name} · {moduleTypes[module.type]}
-        </button>
-      ) : (
-        <label className={styles.check} key={module.id}>
-          <input type="checkbox" disabled={disabled || copying} checked={selected.includes(module.id)}
-            onChange={(event) => onToggle(module.id, event.target.checked)} />
-          {module.name} · {moduleTypes[module.type]}
-        </label>
-      ))}
+      {visible.map((module) =>
+        source === "library" &&
+        !modules.some((item) => item.id === module.id) ? (
+          <button
+            key={module.id}
+            type="button"
+            disabled={disabled || copying}
+            onClick={() => void attach(module.id)}
+          >
+            Copy and attach {module.name} · {moduleTypes[module.type]}
+          </button>
+        ) : (
+          <label className={styles.check} key={module.id}>
+            <input
+              type="checkbox"
+              disabled={disabled || copying}
+              checked={selected.includes(module.id)}
+              onChange={(event) => onToggle(module.id, event.target.checked)}
+            />
+            {module.name} · {moduleTypes[module.type]}
+          </label>
+        ),
+      )}
     </fieldset>
   );
 }

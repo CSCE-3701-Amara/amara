@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -31,6 +32,9 @@ func NewAssessmentHandler(repo *database.AssessmentRepository, sessions authport
 
 func (h *AssessmentHandler) RegisterRoutes(v1 *gin.RouterGroup) {
 	company := authhttp.CompanyAuth(h.sessions, writeError)
+	v1.GET("/grading/submissions", authhttp.AuthenticatedAuth(h.sessions), h.pendingGrading)
+	v1.PUT("/assessment-attempts/:attemptId/reviewer-assignment", company, h.assignReviewer)
+	v1.DELETE("/assessment-attempts/:attemptId/reviewer-assignment", company, h.unassignReviewer)
 	v1.POST("/stage-executions/:stageExecutionId/decisions", company, h.stageDecision(false))
 	v1.POST("/pipeline-stages/:stageId/decisions", company, h.stageDecision(true))
 	v1.GET("/jobs/:id/pipeline/dashboard", company, h.pipelineDashboard)
@@ -52,10 +56,69 @@ func (h *AssessmentHandler) RegisterRoutes(v1 *gin.RouterGroup) {
 	v1.GET("/assessment-attempts/:attemptId", candidate, h.attempt("attemptId", false, false))
 	v1.POST("/assessment-attempts/:attemptId/submission", candidate, h.attempt("attemptId", false, true))
 	v1.PUT("/assessment-attempts/:attemptId/submissions/:questionId", candidate, h.save)
-	v1.POST("/assessment-attempts/:attemptId/evaluation", authhttp.CompanyAuth(h.sessions, writeError), h.evaluate)
+	v1.POST("/assessment-attempts/:attemptId/evaluation", authhttp.AuthenticatedAuth(h.sessions), h.evaluate)
 	v1.GET("/assessment-attempts/:attemptId/evaluation", authhttp.CompanyAuth(h.sessions, writeError), h.review)
 	v1.POST("/assessment-attempts/:attemptId/result-disclosure", authhttp.CompanyAuth(h.sessions, writeError), h.releaseResult)
 	v1.POST("/interviews/:interviewId/outcome", authhttp.AuthenticatedAuth(h.sessions), h.interviewOutcome)
+}
+
+func (h *AssessmentHandler) pendingGrading(c *gin.Context) {
+	identity, ok := authhttp.Identity(c)
+	if !ok || identity.CompanyID == "" {
+		writeError(c, http.StatusForbidden, "forbidden", "A company interviewer account is required.")
+		return
+	}
+	reviewer := ""
+	switch identity.AccountType {
+	case authdomain.AccountTypeCompany:
+	case authdomain.AccountTypeInterviewer:
+		reviewer = identity.AccountID
+	default:
+		writeError(c, http.StatusForbidden, "forbidden", "A company interviewer account is required.")
+		return
+	}
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "20"))
+	offset, _ := strconv.Atoi(c.DefaultQuery("offset", "0"))
+	page, err := h.repo.PendingHumanGrading(c.Request.Context(), identity.CompanyID, reviewer, limit, offset)
+	writeAssessment(c, page, err)
+}
+
+func (h *AssessmentHandler) assignReviewer(c *gin.Context) {
+	id, ok := assessmentID(c, "attemptId")
+	if !ok {
+		return
+	}
+	var body struct {
+		ReviewerID string `json:"reviewerId" binding:"required"`
+	}
+	if c.ShouldBindJSON(&body) != nil {
+		writeError(c, http.StatusBadRequest, "invalid_reviewer", "Choose an interviewer to assign this review.")
+		return
+	}
+	var reviewer pgtype.UUID
+	if reviewer.Scan(body.ReviewerID) != nil || !reviewer.Valid {
+		writeError(c, http.StatusBadRequest, "invalid_reviewer", "Choose a valid interviewer.")
+		return
+	}
+	identity, _ := authhttp.Identity(c)
+	if err := h.repo.AssignHumanGrader(c.Request.Context(), identity.CompanyID, id, reviewer.String()); err != nil {
+		writeAssessment(c, nil, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func (h *AssessmentHandler) unassignReviewer(c *gin.Context) {
+	id, ok := assessmentID(c, "attemptId")
+	if !ok {
+		return
+	}
+	identity, _ := authhttp.Identity(c)
+	if err := h.repo.UnassignHumanGrader(c.Request.Context(), identity.CompanyID, id); err != nil {
+		writeAssessment(c, nil, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
 }
 
 func (h *AssessmentHandler) listInstances(c *gin.Context) {
@@ -137,12 +200,24 @@ func (h *AssessmentHandler) evaluate(c *gin.Context) {
 	}
 	identity, _ := authhttp.Identity(c)
 	if identity.CompanyID == "" {
-		writeError(c, http.StatusForbidden, "forbidden", "A company account is required.")
+		writeError(c, http.StatusForbidden, "forbidden", "A company interviewer account is required.")
 		return
 	}
-	err := h.repo.FinalizeEvidence(c.Request.Context(), id, identity.CompanyID, body.Evidence)
-	if err == database.ErrAssessmentConflict {
-		err = h.repo.SaveMixedEvidence(c.Request.Context(), id, identity.CompanyID, body.Evidence)
+	var err error
+	switch identity.AccountType {
+	case authdomain.AccountTypeCompany:
+		err = h.repo.FinalizeEvidence(c.Request.Context(), id, identity.CompanyID, body.Evidence)
+		if err == database.ErrAssessmentConflict {
+			err = h.repo.SaveMixedEvidence(c.Request.Context(), id, identity.CompanyID, body.Evidence)
+		}
+	case authdomain.AccountTypeInterviewer:
+		err = h.repo.FinalizeAssignedEvidence(c.Request.Context(), id, identity.CompanyID, identity.AccountID, body.Evidence)
+		if err == database.ErrAssessmentConflict {
+			err = h.repo.SaveAssignedMixedEvidence(c.Request.Context(), id, identity.CompanyID, identity.AccountID, body.Evidence)
+		}
+	default:
+		writeError(c, http.StatusForbidden, "forbidden", "Only assigned interviewers can review assessment responses.")
+		return
 	}
 	if err != nil {
 		writeAssessment(c, nil, err)

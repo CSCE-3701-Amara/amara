@@ -21,6 +21,39 @@ func TestBehavioralPublicationRequiresNeitherScoreNorThreshold(t *testing.T) {
 	}
 }
 
+func TestBehavioralMultipleChoiceCannotCarryObjectiveAnswerKey(t *testing.T) {
+	question := Question{
+		Prompt: "Tell us about a time you helped a teammate.",
+		Format: "multiple_choice", Options: []string{"First", "Second"},
+		CorrectOptions: []int{0},
+	}
+	if err := question.ValidateForAssessment(Behavioral); err == nil {
+		t.Fatal("behavioral questions with answer keys must stay in human review")
+	}
+}
+
+func TestBehavioralReviewerGuidanceAndCriteriaValidation(t *testing.T) {
+	question := Question{
+		Prompt:             "Tell us about a time you helped a teammate.",
+		Format:             "long_text",
+		ReviewerGuidance:   "Ask about the candidate's actions and outcome.",
+		EvaluationCriteria: []string{"Specific context and role", "Outcome supported by evidence"},
+	}
+	if err := question.ValidateForAssessment(Behavioral); err != nil {
+		t.Fatalf("valid behavioral reviewer guidance was rejected: %v", err)
+	}
+	if err := question.ValidateForAssessment(English); err == nil {
+		t.Fatal("behavioral reviewer guidance must not be accepted for other assessment types")
+	}
+	question.EvaluationCriteria = make([]string, 13)
+	for index := range question.EvaluationCriteria {
+		question.EvaluationCriteria[index] = "A valid criterion"
+	}
+	if err := question.ValidateForAssessment(Behavioral); err == nil {
+		t.Fatal("more than twelve evaluation criteria must be rejected")
+	}
+}
+
 func TestRecordedVideoPublicationRequiresMappedRubric(t *testing.T) {
 	threshold := 70
 	module := Definition{

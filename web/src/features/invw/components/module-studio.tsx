@@ -21,6 +21,7 @@ import {
   updateModule,
   publishModule,
   copyModule,
+  createQuestion,
 } from "../api/invw.api";
 import type {
   Amara,
@@ -35,7 +36,21 @@ const kinds: Record<ModuleDefinition["type"], string> = {
   programming_language: "Question assessment",
   behavioral: "Behavioral assessment",
   recorded_video: "Video response",
+  english: "English proficiency",
+  aptitude: "Aptitude assessment",
 };
+function isBlankQuestion(question: Question) {
+  return !question.prompt.trim() &&
+    !question.options?.some((option) => option.trim()) &&
+    !question.test_cases?.some((test) => test.input.trim() || test.expected_output.trim()) &&
+    !question.competency?.trim() &&
+    !question.reviewer_guidance?.trim() &&
+    !question.evaluation_criteria?.some((criterion) => criterion.trim()) &&
+    !question.difficulty?.trim() &&
+    !question.amara?.trim() &&
+    !question.correct_options?.length &&
+    !question.minimum_cases_passed;
+}
 export function ModuleLibrary({
   library = false,
   problems = false,
@@ -267,6 +282,11 @@ export function ModuleLibrary({
         <Link href="/employer/modules/new" className={e.primary}>
           Create module
         </Link>
+        {!library && !problems && (
+          <Link href="/employer/modules/new?type=behavioral">
+            Create behavioral assessment
+          </Link>
+        )}
         <Link
           href={library ? "/employer/modules" : "/employer/modules/library"}
         >
@@ -293,28 +313,45 @@ export function ModuleLibrary({
 function DefinitionEditor({
   module,
   video = false,
+  initialType,
   onSaved,
 }: {
   module?: AssessmentModule;
   video?: boolean;
+  initialType?: ModuleDefinition["type"];
   onSaved: (module: AssessmentModule) => void;
 }) {
+  const startingType =
+    module?.type || initialType || (video ? "recorded_video" : "behavioral");
+  const defaultFormat = (kind: ModuleDefinition["type"]): Question["format"] =>
+    kind === "recorded_video"
+      ? "video"
+      : kind === "coding" || kind === "programming_language"
+        ? "code"
+        : "short_text";
   const [amarat, setAmarat] = useState<Amara[]>(() => module?.amarat ?? []);
   const amaraOptionsId = useId();
   const [questions, setQuestions] = useState<Question[]>(
     () =>
       module?.questions || [
-        { prompt: "", format: video ? "video" : "short_text" },
+        { prompt: "", format: defaultFormat(startingType) },
       ],
   );
   const [rubric, setRubric] = useState(() => module?.rubric ?? []);
+  const [library, setLibrary] = useState<ModuleDefinition["library"]>(
+    module?.library,
+  );
+  const [questionTitle, setQuestionTitle] = useState("");
+  const [questionSaved, setQuestionSaved] = useState(false);
+  const [questionVersions, setQuestionVersions] = useState(
+    module?.question_versions ?? [],
+  );
   const [selected, setSelected] = useState(0);
   const [view, setView] = useState<"questions" | "settings" | "preview">(
     "questions",
   );
-  const [type, setType] = useState<ModuleDefinition["type"]>(
-    module?.type || (video ? "recorded_video" : "behavioral"),
-  );
+  const [type, setType] = useState<ModuleDefinition["type"]>(startingType);
+  const [behavioralMode,setBehavioralMode]=useState(!!module?.behavioral);
   const [error, setError] = useState<Error>();
   const [busy, setBusy] = useState(false);
   const [publish, setPublish] = useState(false);
@@ -322,9 +359,17 @@ function DefinitionEditor({
   const pending = useRef(false);
   const locked = !!(module?.published || module?.copied_from_module_id);
   const codeModule = type === "coding" || type === "programming_language";
+  const qualitative = type === "behavioral" || (type === "recorded_video" && behavioralMode);
+  const bank = useApiResource<LibraryProblem[] | null>(
+    codeModule ? "/v1/modules/library/problems" : null,
+  );
+  const reusableQuestions = useApiResource<
+    import("../types/invw.types").BankQuestion[]
+  >("/v1/modules/bank/questions");
   const defaultAmara =
     codeModule && amarat.length === 1 ? amarat[0].name.trim() : "";
   function update(patch: Partial<Question>) {
+    setQuestionSaved(false);
     setQuestions((items) =>
       items.map((item, index) =>
         index === selected ? { ...item, ...patch } : item,
@@ -366,13 +411,19 @@ function DefinitionEditor({
     const definition: ModuleDefinition = {
       amarat: awards,
       rubric: type === "recorded_video" ? rubric : undefined,
-      library: module?.library,
+      library:
+        codeModule &&
+        (library?.problems?.length ||
+          Object.keys(library?.difficulty_mix ?? {}).length)
+          ? library
+          : undefined,
+      question_versions: questionVersions,
       name: String(data.get("name") || "").trim(),
       description: String(data.get("description") || ""),
       type,
-      behavioral: type === "recorded_video" ? module?.behavioral : undefined,
+      behavioral: type === "recorded_video" ? behavioralMode : undefined,
       minimum_tests_passed: codeModule
-        ? module?.minimum_tests_passed
+        ? Number(data.get("minimum_tests_passed")) || undefined
         : undefined,
       active_minutes:
         type === "recorded_video"
@@ -380,7 +431,7 @@ function DefinitionEditor({
           : Number(data.get("active_minutes")) || undefined,
       threshold:
         type === "behavioral" ||
-        (type === "recorded_video" && module?.behavioral) ||
+        (type === "recorded_video" && behavioralMode) ||
         data.get("threshold") === ""
           ? undefined
           : Number(data.get("threshold")),
@@ -478,6 +529,19 @@ function DefinitionEditor({
                   readOnly={locked}
                 />
               </label>
+              {codeModule && (
+                <label className={e.field}>
+                  Minimum questions passing
+                  <input
+                    name="minimum_tests_passed"
+                    type="number"
+                    min={1}
+                    max={questions.length + (library?.problems?.length ?? 0)}
+                    defaultValue={module?.minimum_tests_passed}
+                    readOnly={locked}
+                  />
+                </label>
+              )}
               <label className={e.field}>
                 Type
                 <select
@@ -515,7 +579,8 @@ function DefinitionEditor({
                   />
                 </label>
               )}
-              <label className={e.field}>
+              {type === "recorded_video" && <label className={e.check}><input type="checkbox" checked={behavioralMode} disabled={locked} onChange={event=>setBehavioralMode(event.target.checked)}/><span>Qualitative behavioral review (no numeric pass threshold)</span></label>}
+              {type !== "behavioral" && !(type === "recorded_video" && behavioralMode) && <label className={e.field}>
                 Pass threshold (%)
                 <input
                   name="threshold"
@@ -525,7 +590,7 @@ function DefinitionEditor({
                   defaultValue={module?.threshold}
                   readOnly={locked}
                 />
-              </label>
+              </label>}
             </div>
           </section>
           {type === "recorded_video" && (
@@ -648,12 +713,13 @@ function DefinitionEditor({
               </button>
             )}
           </section>
-          {video && (
-            <UnavailableNotice>
-              Prompt recording limits, retakes, human grader assignment, and
-              stage scheduling need backend support. Video questions can be
-              authored and saved; publication must follow the server’s checks.
-            </UnavailableNotice>
+          {type === "recorded_video" && (
+            <p className={e.panel}>
+              Candidates can retake before submitting; each saved recording
+              replaces the previous response. Uploads are limited to 25 MB.
+              Configure the review rubric here, then assign an interviewer
+              from Assessment review after submission.
+            </p>
           )}
         </div>
         <div className={b.questionLayout} hidden={view !== "questions"}>
@@ -704,42 +770,102 @@ function DefinitionEditor({
                       })
                     }
                   >
-                    {[
-                      "short_text",
-                      "long_text",
-                      "multiple_choice",
-                      "code",
-                      "video",
-                    ].map((format) => (
+                    {Array.from(
+                      new Set([
+                        question.format,
+                        ...(type === "recorded_video"
+                          ? ["video"]
+                          : codeModule
+                            ? ["code"]
+                            : ["short_text", "long_text", "multiple_choice"]),
+                      ]),
+                    ).map((format) => (
                       <option value={format} key={format}>
                         {format.replaceAll("_", " ")}
                       </option>
                     ))}
                   </select>
                 </label>
-                <label className={e.field}>
-                  amara skill
-                  <input
-                    list={amaraOptionsId}
-                    placeholder={defaultAmara || "Choose or type an Amara"}
-                    value={question.amara ?? ""}
-                    readOnly={locked}
-                    onChange={(event) => update({ amara: event.target.value })}
-                    onBlur={(event) => {
-                      const value = event.target.value;
-                      if (!locked)
-                        setAmarat((items) => addQuestionAmara(items, value));
-                    }}
-                  />
-                  <datalist id={amaraOptionsId}>
-                    {amarat.map(
-                      (amara, index) =>
-                        amara.name.trim() && (
-                          <option key={index} value={amara.name.trim()} />
-                        ),
-                    )}
-                  </datalist>
-                </label>
+                {((type === "recorded_video" && question.format !== "video") ||
+                  (codeModule && question.format !== "code") ||
+                  (type === "behavioral" &&
+                    !["short_text", "long_text", "multiple_choice"].includes(
+                      question.format,
+                    ))) && (
+                  <p role="alert">
+                    Choose a response format supported by this assessment type.
+                  </p>
+                )}
+                {qualitative ? (
+                  <>
+                    <label className={e.field}>
+                      Competency
+                      <input
+                        value={question.competency ?? ""}
+                        readOnly={locked}
+                        onChange={(event) => update({ competency: event.target.value })}
+                        placeholder="Ownership, collaboration, judgment…"
+                      />
+                    </label>
+                    <label className={`${e.field} ${e.full}`}>
+                      Interviewer guidance
+                      <textarea
+                        maxLength={4000}
+                        value={question.reviewer_guidance ?? ""}
+                        readOnly={locked}
+                        onChange={(event) => update({ reviewer_guidance: event.target.value })}
+                        placeholder="Listen for specific actions, ownership, and a concrete outcome."
+                      />
+                    </label>
+                    <label className={`${e.field} ${e.full}`}>
+                      Evaluation criteria (one per line)
+                      <textarea
+                        value={question.evaluation_criteria?.join("\n") ?? ""}
+                        readOnly={locked}
+                        onChange={(event) => update({ evaluation_criteria: event.target.value.split("\n").slice(0, 12) })}
+                        placeholder="Specific context and the candidate’s role\nActions that demonstrate the competency\nOutcome and learning supported by evidence"
+                      />
+                    </label>
+                  </>
+                ) : (
+                  <label className={e.field}>
+                    Amara skill
+                    <input
+                      list={amaraOptionsId}
+                      placeholder={defaultAmara || "Choose or type an Amara"}
+                      value={question.amara ?? ""}
+                      readOnly={locked}
+                      onChange={(event) => update({ amara: event.target.value })}
+                      onBlur={(event) => {
+                        const value = event.target.value;
+                        if (!locked)
+                          setAmarat((items) => addQuestionAmara(items, value));
+                      }}
+                    />
+                    <datalist id={amaraOptionsId}>
+                      {amarat.map(
+                        (amara, index) =>
+                          amara.name.trim() && (
+                            <option key={index} value={amara.name.trim()} />
+                          ),
+                      )}
+                    </datalist>
+                  </label>
+                )}
+                {(question.format === "short_text" || question.format === "long_text") && (
+                  <label className={e.field}>
+                    Response limit (characters)
+                    <input
+                      type="number"
+                      min={1}
+                      max={20000}
+                      required
+                      value={question.max_response_length ?? 2000}
+                      readOnly={locked}
+                      onChange={(event) => update({ max_response_length: Number(event.target.value) })}
+                    />
+                  </label>
+                )}
                 <label className={e.field}>
                   Difficulty
                   <select
@@ -767,6 +893,38 @@ function DefinitionEditor({
                     />
                   </label>
                 )}
+                {(type === "english" || type === "aptitude") &&
+                  question.format === "multiple_choice" && (
+                    <div className={e.full}>
+                      <p>Answer key</p>
+                      {(question.options ?? []).map((option, index) => (
+                        <label className={e.check} key={`${index}:${option}`}>
+                          <input
+                            type="radio"
+                            name={`answer-key-${selected}`}
+                            checked={
+                              question.correct_options?.includes(index) ?? false
+                            }
+                            disabled={locked}
+                            onChange={() => update({ correct_options: [index] })}
+                          />
+                          {option || `Option ${index + 1}`}
+                        </label>
+                      ))}
+                      <label className={e.field}>
+                        Points
+                        <input
+                          type="number"
+                          min={1}
+                          value={question.points ?? 1}
+                          disabled={locked}
+                          onChange={(event) =>
+                            update({ points: Number(event.target.value) })
+                          }
+                        />
+                      </label>
+                    </div>
+                  )}
                 {question.format === "code" && (
                   <div className={e.full}>
                     <h3>Weighted test cases</h3>
@@ -817,6 +975,22 @@ function DefinitionEditor({
                     >
                       Add test case
                     </button>
+                    <label className={e.field}>
+                      Minimum test cases passing
+                      <input
+                        type="number"
+                        min={1}
+                        max={question.test_cases?.length ?? 1}
+                        value={question.minimum_cases_passed ?? ""}
+                        disabled={locked}
+                        onChange={(event) =>
+                          update({
+                            minimum_cases_passed:
+                              Number(event.target.value) || undefined,
+                          })
+                        }
+                      />
+                    </label>
                   </div>
                 )}
               </div>
@@ -831,12 +1005,12 @@ function DefinitionEditor({
             onClick={() => {
               setQuestions((items) => [
                 ...items,
-                { prompt: "", format: video ? "video" : "short_text" },
+                { prompt: "", format: defaultFormat(type) },
               ]);
               setSelected(questions.length);
             }}
           >
-            Add {video ? "prompt" : "question"}
+            Add {type === "recorded_video" ? "prompt" : "question"}
           </button>
           <button
             type="button"
@@ -860,7 +1034,41 @@ function DefinitionEditor({
           >
             Remove question
           </button>
-          <Link href="/employer/modules/library">Select from library</Link>
+          <Link href="/employer/modules/questions">Question bank</Link>
+          <label className={e.field}>
+            Save selected question to bank
+            <input
+              value={questionTitle}
+              disabled={locked || !question}
+              onChange={(event) => { setQuestionTitle(event.target.value); setQuestionSaved(false); }}
+              placeholder="Question title"
+            />
+          </label>
+          <button
+            type="button"
+            disabled={locked || busy || !question || !questionTitle.trim()}
+            onClick={async () => {
+              if (!question || busy) return;
+              setError(undefined);
+              try {
+                await createQuestion({
+                  title: questionTitle.trim(),
+                  type,
+                  tags: question.competency
+                    ? [question.competency]
+                    : question.amara
+                      ? [question.amara]
+                      : [],
+                  question,
+                });
+                setQuestionSaved(true);
+              } catch (cause) {
+                setError(toError(cause));
+              }
+            }}
+          >
+            {questionSaved ? "Saved to question bank" : "Save question"}
+          </button>
           <button className={e.primary} type="submit" disabled={locked || busy}>
             {busy ? "Saving…" : "Save draft"}
           </button>
@@ -876,6 +1084,140 @@ function DefinitionEditor({
             Publish module
           </button>
         </div>
+        {codeModule && (
+          <section className={e.panel}>
+            <h2>Coding problem library</h2>
+            <p>
+              Choose published problems from your company to include in this
+              assessment.
+            </p>
+            <BusyState loading={bank.loading} />
+            <ApiFeedback error={bank.error} retry={bank.reload} />
+            {bank.data?.length === 0 && (
+              <p>No published coding problems are available yet.</p>
+            )}
+            {bank.data?.map((problem) => {
+              const chosen =
+                library?.problems?.some(
+                  (ref) =>
+                    ref.module_id === problem.module_id &&
+                    ref.position === problem.position,
+                ) ?? false;
+              return (
+                <label
+                  className={e.check}
+                  key={`${problem.module_id}:${problem.position}`}
+                >
+                  <input
+                    type="checkbox"
+                    disabled={locked}
+                    checked={chosen}
+                    onChange={(event) => {
+                      const current = library?.problems ?? [];
+                      const problems = event.target.checked
+                        ? [
+                            ...current,
+                            {
+                              module_id: problem.module_id,
+                              position: problem.position,
+                            },
+                          ]
+                        : current.filter(
+                            (ref) =>
+                              ref.module_id !== problem.module_id ||
+                              ref.position !== problem.position,
+                          );
+                      setLibrary({
+                        problems,
+                        amara: library?.amara ?? defaultAmara,
+                      });
+                    }}
+                  />
+                  <span>
+                    {problem.prompt} · {problem.difficulty}
+                  </span>
+                </label>
+              );
+            })}
+            {!!library?.problems?.length && (
+              <label className={e.field}>
+                Skill for selected problems
+                <select
+                  disabled={locked}
+                  value={library.amara}
+                  onChange={(event) =>
+                    setLibrary({ ...library, amara: event.target.value })
+                  }
+                >
+                  <option value="">Choose a skill</option>
+                  {amarat
+                    .filter((amara) => amara.name.trim())
+                    .map((amara, index) => (
+                      <option key={index} value={amara.name.trim()}>
+                        {amara.name.trim()}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            )}
+          </section>
+        )}
+        <section className={e.panel}>
+          <h2>Reuse questions from your bank</h2>
+          <BusyState loading={reusableQuestions.loading} />
+          <ApiFeedback
+            error={reusableQuestions.error}
+            retry={reusableQuestions.reload}
+          />
+          {reusableQuestions.data
+            ?.filter((item) => item.type === type || (type === "programming_language" && item.type === "coding"))
+            .map((item) => {
+            const selectedVersion = questionVersions.some(
+              (ref) => ref.id === item.id && ref.revision === item.revision,
+            );
+            return (
+              <label className={e.check} key={`${item.id}:${item.revision}`}>
+                <input
+                  type="checkbox"
+                  disabled={locked || !item.published}
+                  checked={selectedVersion}
+                  onChange={(event) => {
+                    const checked = event.target.checked;
+                    const nextVersions = checked
+                      ? [...questionVersions.filter((ref) => ref.id !== item.id), { id: item.id, revision: item.revision }]
+                      : questionVersions.filter((ref) => ref.id !== item.id);
+                    setQuestionVersions(nextVersions);
+                    setQuestions((current) => {
+                      if (checked && current.length === 1 && isBlankQuestion(current[0])) return [];
+                      if (!checked && current.length === 0 && nextVersions.length === 0)
+                        return [{ prompt: "", format: defaultFormat(type) }];
+                      return current;
+                    });
+                    setSelected(0);
+                    const skill = item.question.amara?.trim();
+                    if (
+                      checked &&
+                      skill &&
+                      !amarat.some(
+                        (a) =>
+                          a.name.trim().toLowerCase() === skill.toLowerCase(),
+                      )
+                    )
+                      setAmarat((current) => [
+                        ...current,
+                        { name: skill, crest: "", domain: "", description: "" },
+                      ]);
+                  }}
+                />
+                <span>
+                  {item.title} · {item.type.replaceAll("_", " ")} · rev{" "}
+                  {item.revision}
+                  {!item.published ? " · publish first" : ""}
+                </span>
+              </label>
+            );
+          })}
+        </section>
       </form>
       {publish && module && (
         <ConfirmDialog
@@ -906,6 +1248,11 @@ export function ModuleStudio({ id }: { id?: string }) {
   const video =
     params.get("type") === "recorded_video" ||
     resource.data?.type === "recorded_video";
+  const requestedType = params.get("type");
+  const initialType =
+    requestedType && requestedType in kinds
+      ? (requestedType as ModuleDefinition["type"])
+      : undefined;
   return (
     <>
       <ProductHeading
@@ -930,6 +1277,7 @@ export function ModuleStudio({ id }: { id?: string }) {
           key={resource.data?.id || "new"}
           module={resource.data}
           video={video}
+          initialType={initialType}
           onSaved={(saved) => {
             if (!id)
               router.push(

@@ -46,6 +46,10 @@ func run() error {
 		return fmt.Errorf("connect database: %w", err)
 	}
 	defer dbSvc.Close()
+	var grading sync.WaitGroup
+	repo := invwdatabase.NewAssessmentRepository(dbSvc.Pool())
+	grading.Go(func() { gradeObjective(ctx, logger, repo) })
+	defer grading.Wait()
 
 	if baseURL := strings.TrimSpace(os.Getenv("JUDGE0_URL")); baseURL != "" {
 		var languages map[string]int
@@ -59,11 +63,9 @@ func run() error {
 		if err != nil {
 			return err
 		}
-		var grading sync.WaitGroup
 		grading.Go(func() {
-			gradeCode(ctx, logger, invwdatabase.NewAssessmentRepository(dbSvc.Pool()), runner)
+			gradeCode(ctx, logger, repo, runner)
 		})
-		defer grading.Wait()
 	}
 
 	ticker := time.NewTicker(15 * time.Second)
@@ -82,6 +84,24 @@ func run() error {
 		}
 	}
 
+}
+
+func gradeObjective(ctx context.Context, logger *slog.Logger, repo *invwdatabase.AssessmentRepository) {
+	for ctx.Err() == nil {
+		claimed, err := repo.GradeNextObjectiveAttempt(ctx)
+		if err != nil && ctx.Err() == nil {
+			logger.Error("objective assessment grading failed", "error", err)
+		}
+		if claimed {
+			continue
+		}
+		timer := time.NewTimer(5 * time.Second)
+		select {
+		case <-ctx.Done():
+		case <-timer.C:
+		}
+		timer.Stop()
+	}
 }
 
 func gradeCode(ctx context.Context, logger *slog.Logger, repo *invwdatabase.AssessmentRepository, runner invwdatabase.CodeRunner) {

@@ -3,6 +3,7 @@ package database
 import (
 	"context"
 	"errors"
+
 	"github.com/jackc/pgx/v5"
 )
 
@@ -46,5 +47,20 @@ func (r *AssessmentRepository) Recording(ctx context.Context, account, company, 
 	var kind string
 	err := r.pool.QueryRow(ctx, `SELECT r.content,r.content_type FROM assessment_recordings r JOIN assessment_attempts a ON a.id=r.attempt_id JOIN stage_executions se ON se.id=a.stage_execution_id JOIN pipeline_executions pe ON pe.id=se.pipeline_execution_id JOIN applications app ON app.id=pe.application_id JOIN job_postings j ON j.id=app.posting_id
  WHERE r.id=$1::uuid AND (a.candidate_id::text=$2 OR ($3<>'' AND j.company_id::text=$3))`, id, account, company).Scan(&content, &kind)
+	return content, kind, err
+}
+
+func (r *AssessmentRepository) AssignedRecording(ctx context.Context, reviewer, company, id string) ([]byte, string, error) {
+	var content []byte
+	var kind string
+	err := r.pool.QueryRow(ctx, `SELECT r.content,r.content_type
+FROM assessment_recordings r
+JOIN assessment_attempts a ON a.id=r.attempt_id
+JOIN stage_executions se ON se.id=a.stage_execution_id
+JOIN pipeline_executions pe ON pe.id=se.pipeline_execution_id
+JOIN applications app ON app.id=pe.application_id
+JOIN job_postings j ON j.id=app.posting_id
+JOIN assessment_review_assignments ra ON ra.attempt_id=a.id AND ra.company_id=j.company_id
+WHERE r.id=$1::uuid AND j.company_id=$2::uuid AND ra.interviewer_id=$3::uuid`, id, company, reviewer).Scan(&content, &kind)
 	return content, kind, err
 }

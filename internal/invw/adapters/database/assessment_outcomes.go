@@ -113,7 +113,8 @@ func (r *AssessmentRepository) CandidateAttempt(ctx context.Context, candidate, 
 			CASE WHEN a.started_at IS NULL THEN '[]'::jsonb ELSE coalesce((
 				SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
 					'id', q.id, 'prompt', q.question->'prompt', 'responseFormat', q.question->'format',
-					'options', q.question->'options', 'position', q.question_ordinal - 1))
+					'options', q.question->'options', 'position', q.question_ordinal - 1,
+					'maxResponseLength', coalesce((q.question->>'max_response_length')::int,2000)))
 					ORDER BY q.module_ordinal, q.question_ordinal)
 				FROM (`+snapshotQuestions+`) q
 			), '[]'::jsonb) END, a.saved_responses
@@ -147,8 +148,8 @@ func (r *AssessmentRepository) SaveAnswer(ctx context.Context, candidate, attemp
 			AND EXISTS (
 				SELECT 1 FROM (`+snapshotQuestions+`) q WHERE q.id = $3::uuid
 				AND ($4::jsonb = 'null'::jsonb OR CASE q.question->>'format'
-					WHEN 'short_text' THEN jsonb_typeof($4::jsonb) = 'string'
-					WHEN 'long_text' THEN jsonb_typeof($4::jsonb) = 'string'
+					WHEN 'short_text' THEN jsonb_typeof($4::jsonb) = 'string' AND length($4::jsonb #>> '{}') <= coalesce((q.question->>'max_response_length')::int,2000)
+					WHEN 'long_text' THEN jsonb_typeof($4::jsonb) = 'string' AND length($4::jsonb #>> '{}') <= coalesce((q.question->>'max_response_length')::int,2000)
 					WHEN 'code' THEN jsonb_typeof($4::jsonb->'code') = 'string'
 						AND jsonb_typeof($4::jsonb->'language') = 'string'
 						AND nullif(btrim($4::jsonb->>'language'), '') IS NOT NULL
@@ -185,6 +186,19 @@ type QuestionEvidence struct {
 }
 
 func (r *AssessmentRepository) FinalizeEvidence(ctx context.Context, attemptID, company string, evidence []QuestionEvidence) error {
+	return r.finalizeEvidence(ctx, attemptID, company, "", evidence)
+}
+
+// FinalizeAssignedEvidence limits human evaluation to the reviewer assigned to
+// this attempt. Company evaluators and workers use FinalizeEvidence.
+func (r *AssessmentRepository) FinalizeAssignedEvidence(ctx context.Context, attemptID, company, reviewer string, evidence []QuestionEvidence) error {
+	if company == "" || reviewer == "" {
+		return ErrAssessmentConflict
+	}
+	return r.finalizeEvidence(ctx, attemptID, company, reviewer, evidence)
+}
+
+func (r *AssessmentRepository) finalizeEvidence(ctx context.Context, attemptID, company, reviewer string, evidence []QuestionEvidence) error {
 	if len(evidence) == 0 {
 		return ErrAssessmentConflict
 	}
@@ -211,8 +225,9 @@ func (r *AssessmentRepository) FinalizeEvidence(ctx context.Context, attemptID, 
 		JOIN assessment_attempts a ON a.stage_execution_id = se.id
 		JOIN job_postings j ON j.id = app.posting_id
 		WHERE a.id = $1::uuid AND ($2 = '' OR j.company_id::text = $2)
+			AND ($3 = '' OR EXISTS (SELECT 1 FROM assessment_review_assignments ra WHERE ra.attempt_id=a.id AND ra.company_id=j.company_id AND ra.interviewer_id::text=$3))
 		FOR NO KEY UPDATE OF app
-	`, attemptID, company); err != nil {
+	`, attemptID, company, reviewer); err != nil {
 		return err
 	}
 	var lockedID string
@@ -226,9 +241,10 @@ func (r *AssessmentRepository) FinalizeEvidence(ctx context.Context, attemptID, 
 			UPDATE assessment_attempts a
 			SET status = 'scored', final_evidence = $2::jsonb, evaluated_at = statement_timestamp(),
 				final_score = (
-					SELECT CASE WHEN count(*) = count(item->>'score')
-						THEN round(avg((item->>'score')::numeric))::int END
+					SELECT CASE WHEN count(*) = count(item->>'score') AND sum(coalesce((q.question->>'points')::numeric,1)) > 0
+						THEN round(sum((item->>'score')::numeric * coalesce((q.question->>'points')::numeric,1)) / sum(coalesce((q.question->>'points')::numeric,1)))::int END
 					FROM jsonb_array_elements($2::jsonb) item
+					JOIN (`+snapshotQuestions+`) q ON q.id::text=item->>'questionId'
 				)
 			WHERE a.id = $1::uuid AND (a.status IN ('pending_grading', 'submitted') OR ($3='' AND a.status='scored' AND a.final_score IS NULL))
 				AND a.submitted_at IS NOT NULL
@@ -240,6 +256,7 @@ func (r *AssessmentRepository) FinalizeEvidence(ctx context.Context, attemptID, 
 					WHERE se.id = a.stage_execution_id
 						AND (pe.status = 'active' OR se.status IN ('passed', 'rejected'))
 						AND ($3 = '' OR j.company_id::text = $3)
+						AND ($4 = '' OR EXISTS (SELECT 1 FROM assessment_review_assignments ra WHERE ra.attempt_id=a.id AND ra.company_id=j.company_id AND ra.interviewer_id::text=$4))
 				)
 				AND jsonb_array_length($2::jsonb) = (SELECT count(*) FROM (`+snapshotQuestions+`) q)
 				AND NOT EXISTS (
@@ -251,12 +268,13 @@ func (r *AssessmentRepository) FinalizeEvidence(ctx context.Context, attemptID, 
 					) e ON true
 					WHERE e.copies <> 1 OR CASE
 						WHEN q.question->>'format' = 'code' THEN
-							$3 <> '' OR coalesce(jsonb_array_length(q.question->'test_cases'), 0) = 0
+							($3 <> '' OR $4 <> '') OR coalesce(jsonb_array_length(q.question->'test_cases'), 0) = 0
 							OR (e.item->>'totalCases')::int IS DISTINCT FROM jsonb_array_length(q.question->'test_cases')
 							OR NOT coalesce((e.item->>'passedCases')::int BETWEEN 0 AND (e.item->>'totalCases')::int, false)
 						ELSE
 							e.item ? 'passedCases' OR e.item ? 'totalCases'
 							OR ((`+behavioralQuestion+`) = (e.item ? 'score'))
+							OR ((`+behavioralQuestion+`) AND nullif(btrim(e.item->>'notes'), '') IS NULL)
 						END
 				)
 			RETURNING instance_id, status
@@ -272,8 +290,9 @@ func (r *AssessmentRepository) FinalizeEvidence(ctx context.Context, attemptID, 
 			JOIN job_postings j ON j.id = app.posting_id
 			WHERE a.id = $1::uuid AND a.status = 'scored' AND a.final_evidence = $2::jsonb
 				AND ($3 = '' OR j.company_id::text = $3)
+				AND ($4 = '' OR EXISTS (SELECT 1 FROM assessment_review_assignments ra WHERE ra.attempt_id=a.id AND ra.company_id=j.company_id AND ra.interviewer_id::text=$4))
 		)
-	`, attemptID, evidence, company).Scan(&finalized)
+	`, attemptID, evidence, company, reviewer).Scan(&finalized)
 	if err != nil {
 		return err
 	}

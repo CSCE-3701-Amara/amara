@@ -1,111 +1,260 @@
 "use client";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { usePathname } from "next/navigation";
+import { apiRequest, resourceId } from "@/shared/lib/api-client";
+import { toError } from "@/shared/lib/errors";
 import { useApiResource } from "@/shared/lib/use-api-resource";
 import type { GradingSubmissionPage } from "@/shared/lib/contract.types";
+import type { InterviewerPage } from "@/shared/lib/contract.types";
 import { ApiFeedback, BusyState } from "@/shared/ui/workspace";
 import {
-  ConfirmDialog,
   EmptyState,
   ProductHeading,
-  UnavailableNotice,
   WorkspaceFooter,
 } from "@/shared/ui/product-ui";
 import e from "@/shared/ui/editor.module.css";
 
 const art = { src: "/figma/hiring-dag.svg", width: 200.16, height: 138.96 };
 export function AssignedGrading() {
-  const [dialog, setDialog] = useState<string | null>(null);
+  const pathname = usePathname();
+  const interviewerView = pathname.startsWith("/interviewer/");
   const [selected, setSelected] = useState("");
   const [offset, setOffset] = useState(0);
+  const [scores, setScores] = useState<Record<string, string>>({});
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [reviewers, setReviewers] = useState<Record<string, string>>({});
+  const [assigning, setAssigning] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<Error>();
   const resource = useApiResource<GradingSubmissionPage>(
     `/v1/grading/submissions?limit=20&offset=${offset}`,
   );
-  const active = resource.data?.data.find((x) => x.id === selected);
+  const interviewerResource = useApiResource<InterviewerPage>(
+    interviewerView ? null : "/v1/companies/me/interviewers?limit=100&offset=0",
+  );
+  const attempts = useMemo(
+    () =>
+      Array.from(new Set(resource.data?.data.map((x) => x.attemptId) ?? [])),
+    [resource.data],
+  );
+  const current = selected || attempts[0] || "";
+  const questions =
+    resource.data?.data.filter((x) => x.attemptId === current) ?? [];
+  const complete =
+    questions.length > 0 &&
+    questions.every(
+      (q) => q.qualitative
+        ? (notes[q.questionId] ?? "").trim().length > 0
+        : scores[q.questionId] !== undefined && scores[q.questionId] !== "",
+    );
+  async function submit() {
+    if (!complete || saving) return;
+    setSaving(true);
+    setError(undefined);
+    try {
+      const evidence = questions.map((q) => ({
+        questionId: q.questionId,
+        ...(!q.qualitative
+          ? { score: Math.round((Number(scores[q.questionId]) * 100) / q.maxPoints) }
+          : {}),
+        notes: notes[q.questionId] ?? "",
+      }));
+      await apiRequest<void>(
+        `/v1/assessment-attempts/${resourceId(current)}/evaluation`,
+        { method: "POST", body: { evidence } },
+      );
+      setScores({});
+      setNotes({});
+      setSelected("");
+      resource.reload();
+    } catch (cause) {
+      setError(toError(cause));
+    } finally {
+      setSaving(false);
+    }
+  }
+  async function assignReviewer() {
+    const reviewerId = reviewers[current] ?? questions[0]?.reviewerId ?? "";
+    if (!reviewerId || assigning) return;
+    setAssigning(true);
+    setError(undefined);
+    try {
+      await apiRequest<void>(
+        `/v1/assessment-attempts/${resourceId(current)}/reviewer-assignment`,
+        { method: "PUT", body: { reviewerId } },
+      );
+      resource.reload();
+    } catch (cause) {
+      setError(toError(cause));
+    } finally {
+      setAssigning(false);
+    }
+  }
+  async function unassignReviewer() {
+    if (assigning) return;
+    setAssigning(true);
+    setError(undefined);
+    try {
+      await apiRequest<void>(
+        `/v1/assessment-attempts/${resourceId(current)}/reviewer-assignment`,
+        { method: "DELETE" },
+      );
+      resource.reload();
+    } catch (cause) {
+      setError(toError(cause));
+    } finally {
+      setAssigning(false);
+    }
+  }
   return (
     <>
       <ProductHeading
-        title="Interviewer workspace"
-        description="Assigned grading"
+        title="Assessment review"
+        description={interviewerView
+          ? "Review submissions assigned to you by your company."
+          : "Review assessment answers and assign each submission to an interviewer."}
         compact
         artwork={art}
       />
-      <UnavailableNotice>
-        Grades cannot be saved yet. Only assigned, authorized submissions belong
-        in this workspace.
-      </UnavailableNotice>
-      <BusyState loading={resource.loading} />
-      {resource.error?.status !== 404 && (
-        <ApiFeedback error={resource.error} retry={resource.reload} />
-      )}
-      <div className={e.tableWrap}>
-        <table className={e.table}>
-          <thead>
-            <tr>
-              <th scope="col">Submission</th>
-              <th scope="col">Assessment</th>
-              <th scope="col">Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            {resource.data?.data.map((row) => (
-              <tr key={row.id}>
-                <td>
-                  <button
-                    aria-pressed={selected === row.id}
-                    onClick={() => setSelected(row.id)}
-                  >
-                    Candidate {row.anonymousIdentifier}
-                  </button>
-                </td>
-                <td>{row.prompt}</td>
-                <td>{row.gradingStatus.replaceAll("_", " ")}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <BusyState loading={resource.loading || saving} />
+      <ApiFeedback error={resource.error || error} retry={resource.reload} />
       {!resource.loading && !resource.data?.data.length && (
         <EmptyState
-          title="No submissions assigned"
-          description="Your assigned answers will appear here when grading becomes available."
+          title="No answers waiting for review"
+          description="Submitted written responses will appear here."
         />
       )}
-      <section className={e.section}>
-        <h2>Selected answer</h2>
-        <p>Question: {active?.prompt || "Select a submission"}</p>
-        <div className={e.panel}>
-          {typeof active?.response === "string" ? (
-            active.response
-          ) : active?.response && "code" in active.response ? (
-            <pre>{active.response.code}</pre>
-          ) : Array.isArray(active?.response) ? (
-            active.response.join(", ")
-          ) : (
-            "No written response available"
-          )}
+      {!!attempts.length && (
+        <div className={e.grid}>
+          <nav className={e.panel} aria-label="Submissions awaiting review">
+            <h2>Submissions</h2>
+            {attempts.map((id) => {
+              const first = resource.data!.data.find(
+                (q) => q.attemptId === id,
+              )!;
+              return (
+                <button
+                  className={e.check}
+                  type="button"
+                  key={id}
+                  aria-pressed={current === id}
+                  onClick={() => setSelected(id)}
+                >
+                  Candidate {first.anonymousIdentifier.slice(0, 8)} ·{" "}
+                  {resource.data!.data.filter((q) => q.attemptId === id).length}{" "}
+                  answers
+                </button>
+              );
+            })}
+          </nav>
+          <section className={e.section}>
+            <h2>Candidate answers</h2>
+            {!interviewerView && (
+              <div className={e.panel}>
+                <label className={e.field}>
+                  Assigned reviewer
+                  <select
+                    value={reviewers[current] ?? questions[0]?.reviewerId ?? ""}
+                    onChange={(event) => setReviewers((old) => ({ ...old, [current]: event.target.value }))}
+                    disabled={assigning || interviewerResource.loading}
+                  >
+                    <option value="">Choose an interviewer</option>
+                    {interviewerResource.data?.data
+                      .filter((person) => person.accountStatus === "active")
+                      .map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
+                  </select>
+                </label>
+                <button type="button" disabled={assigning || !(reviewers[current] ?? questions[0]?.reviewerId)} onClick={() => void assignReviewer()}>
+                  {assigning ? "Saving…" : "Assign review"}
+                </button>
+                {questions[0]?.reviewerId && (
+                  <button type="button" disabled={assigning} onClick={() => void unassignReviewer()}>
+                    Clear assignment
+                  </button>
+                )}
+                <ApiFeedback error={interviewerResource.error} retry={interviewerResource.reload} />
+              </div>
+            )}
+            {questions.map((q) => (
+              <article className={e.panel} key={q.questionId}>
+                <h3>{q.prompt}</h3>
+                {q.competency && <p><strong>Competency:</strong> {q.competency}</p>}
+                {q.reviewerGuidance && (
+                  <div className={e.panel}>
+                    <h4>Interviewer guidance</h4>
+                    <p>{q.reviewerGuidance}</p>
+                  </div>
+                )}
+                {!!q.evaluationCriteria?.length && (
+                  <div className={e.panel}>
+                    <h4>Evaluation criteria</h4>
+                    <ul>{q.evaluationCriteria.map((criterion, index) => <li key={`${criterion}:${index}`}>{criterion}</li>)}</ul>
+                  </div>
+                )}
+                {!!q.rubric?.length && (
+                  <div className={e.panel}>
+                    <h4>Review rubric</h4>
+                    <ul>{q.rubric.map((criterion, index) => <li key={`${criterion.description}:${index}`}><strong>{criterion.amara}:</strong> {criterion.description}</li>)}</ul>
+                  </div>
+                )}
+                <div className={e.panel}>
+                  {typeof q.response === "string" ? (
+                    q.response
+                  ) : Array.isArray(q.response) ? (
+                    q.response
+                      .map(
+                        (index) => q.options?.[index] ?? `Option ${index + 1}`,
+                      )
+                      .join(", ")
+                  ) : q.response && "videoUrl" in q.response ? (
+                    <video
+                      controls
+                      src={q.response.videoUrl}
+                      aria-label="Candidate video response"
+                    />
+                  ) : q.response && "code" in q.response ? (
+                    <pre>{q.response.code}</pre>
+                  ) : (
+                    "No response"
+                  )}
+                </div>
+                {!q.qualitative && (
+                  <label className={e.field}>
+                    Points earned (0–{q.maxPoints})
+                    <input
+                      type="number"
+                      min={0}
+                      max={q.maxPoints}
+                      value={scores[q.questionId] ?? ""}
+                      onChange={(event) => setScores((old) => ({ ...old, [q.questionId]: event.target.value }))}
+                    />
+                  </label>
+                )}
+                <label className={e.field}>
+                  {q.qualitative ? "Reviewer observations (required)" : "Review notes"}
+                  <textarea
+                    value={notes[q.questionId] ?? ""}
+                    onChange={(event) =>
+                      setNotes((old) => ({
+                        ...old,
+                        [q.questionId]: event.target.value,
+                      }))
+                    }
+                  />
+                </label>
+              </article>
+            ))}
+            <button
+              className={e.primary}
+              type="button"
+              disabled={!complete || saving}
+              onClick={() => void submit()}
+            >
+              Finalize review
+            </button>
+          </section>
         </div>
-        <label className={e.field}>
-          Earned points{active ? ` (out of ${active.maxPoints})` : ""}
-          <input
-            key={active?.id || "empty"}
-            type="number"
-            min={0}
-            max={active?.maxPoints}
-            step="any"
-            defaultValue={active?.earnedPoints ?? ""}
-            disabled={!active}
-          />
-        </label>
-        <div className={e.actions}>
-          <button
-            className={e.primary}
-            disabled={!active}
-            onClick={() => setDialog("submit")}
-          >
-            Review grade
-          </button>
-        </div>
-      </section>
+      )}
       {resource.data && (
         <div className={e.actions}>
           <button
@@ -115,7 +264,7 @@ export function AssignedGrading() {
             Previous page
           </button>
           <button
-            disabled={offset + 20 >= resource.data!.pagination.total}
+            disabled={offset + 20 >= resource.data.pagination.total}
             onClick={() => setOffset((n) => n + 20)}
           >
             Next page
@@ -123,15 +272,6 @@ export function AssignedGrading() {
         </div>
       )}
       <WorkspaceFooter />
-      {dialog && (
-        <ConfirmDialog
-          title="Submit grading results?"
-          description="Review earned points and the candidate response before submitting. Scores remain private until released through the supported hiring workflow."
-          confirmLabel="Submit grades"
-          unavailable="Saving grades is not available yet."
-          onClose={() => setDialog(null)}
-        />
-      )}
     </>
   );
 }
