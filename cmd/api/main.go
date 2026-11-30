@@ -256,6 +256,9 @@ func run() error {
 		func(group *gin.RouterGroup) { jobhttp.RegisterPostingPreviewRoutes(group, postingService, authRepo) },
 		postingListHandler.RegisterRoutes,
 		postingReportHandler.RegisterRoutes,
+		func(group *gin.RouterGroup) {
+			registerEvaluationReportRoutes(group, dbSvc.Pool(), authRepo)
+		},
 		applicationHandler.RegisterRoutes,
 		moduleHandler.RegisterRoutes,
 		assessmentHandler.RegisterRoutes,
