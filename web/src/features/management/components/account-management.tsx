@@ -341,6 +341,11 @@ export function AccountManagement() {
                 Company ban and reinstatement are currently unavailable.
               </p>
             )}
+            {account.accountType === "company" && account.companyBanAvailable === true && (
+              <p className={e.note}>
+                Banning a company archives its published postings, pauses their active applications, and pauses assessment clocks. Reinstating it restores only postings archived because of that ban and resumes applications with their remaining assessment time. Interviews that need rescheduling require a newly agreed slot and meeting link. A restored posting past its application deadline stays closed to new applications.
+              </p>
+            )}
             {mutationError && <p role="alert">{mutationError}</p>}
             <div className={e.actions}>
               {actionsFor(account).map((action) => (
@@ -372,9 +377,17 @@ export function AccountManagement() {
         <ConfirmDialog
           title={`${actionLabels[pendingAction]}?`}
           description={
-            pendingAction === "reset_credentials"
-              ? `Send a one-time account code to ${account.email}. If the account is awaiting activation, this sends a replacement activation code.`
-              : `This action changes the status of ${account.name}. Review the reason before continuing.`
+            pendingAction === "ban" &&
+            account.accountType === "company" &&
+            account.companyBanAvailable === true
+              ? `Banning ${account.name} archives its published postings, pauses active applications and assessment clocks, and may require new interview slots and meeting links after reinstatement.`
+              : pendingAction === "unban" &&
+                  account.accountType === "company" &&
+                  account.companyBanAvailable === true
+                ? `Reinstating ${account.name} restores only postings archived because of this ban, resumes applications with remaining assessment time, and keeps past-deadline postings closed. Interviews needing rescheduling require a newly agreed slot and meeting link.`
+                : pendingAction === "reset_credentials"
+                  ? `Send a one-time account code to ${account.email}. If the account is awaiting activation, this sends a replacement activation code.`
+                  : `This action changes the status of ${account.name}. Review the reason before continuing.`
           }
           confirmLabel={actionLabels[pendingAction]}
           intent={pendingAction === "ban" || pendingAction === "delete" ? "danger" : "warning"}

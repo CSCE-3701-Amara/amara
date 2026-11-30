@@ -91,6 +91,11 @@ export function ApplicationDetail({
       <ApiFeedback error={detail.error} retry={detail.reload} />
       {detail.data && (
         <>
+          {detail.data.status === "suspended" && (
+            <p className={styles.listSummary} role="status">
+              A company ban paused this application. Your assessment time is preserved. If an interview needs to be rescheduled after the company is reinstated, you will agree on a new time.
+            </p>
+          )}
           <div className={progress ? styles.progressLayout : styles.detailGrid}>
             <section className={styles.panel}>
               <h2>{detail.data.jobTitle}</h2>
@@ -128,7 +133,7 @@ export function ApplicationDetail({
                       retry={stageProgress.reload}
                     />
                   )}
-                  <StatusBadge>
+                  <StatusBadge tone={detail.data.status === "suspended" ? "warning" : "neutral"}>
                     {detail.data.status.replaceAll("_", " ")}
                   </StatusBadge>
                   <div className={styles.actions}>
@@ -192,13 +197,15 @@ export function ApplicationDetail({
               )}
             </section>
             <aside className={styles.statusPanel}>
-              <StatusBadge>
+              <StatusBadge tone={detail.data.status === "suspended" ? "warning" : "neutral"}>
                 {detail.data.status.replaceAll("_", " ")}
               </StatusBadge>
               <h2>
                 {detail.data.closed
                   ? "Application closed"
-                  : "Your application is in progress"}
+                  : detail.data.status === "suspended"
+                    ? "Application paused"
+                    : "Your application is in progress"}
               </h2>
               <h3>Assessments</h3>
               <BusyState loading={assessments.loading} />

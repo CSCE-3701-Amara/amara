@@ -77,6 +77,7 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("create auth repository: %w", err)
 	}
+	configureCompanyBanPostingEffects(authRepo)
 	passwordChecker, err := authpassword.NewHIBPChecker(&http.Client{Timeout: 10 * time.Second})
 	if err != nil {
 		return fmt.Errorf("create password compromise checker: %w", err)
@@ -229,9 +230,7 @@ func run() error {
 		func(group *gin.RouterGroup) { authhttp.RegisterCurrentSessionRoutes(group, authRepo) },
 		logoutHandler.RegisterRoutes,
 		accountActionHandler.RegisterRoutes,
-		func(group *gin.RouterGroup) {
-			authhttp.RegisterManagedAccountRoutes(group, authRepo, authRepo, managedCredentials)
-		},
+		func(group *gin.RouterGroup) { registerManagedAccountRoutes(group, authRepo, managedCredentials) },
 		func(group *gin.RouterGroup) {
 			authhttp.RegisterManagedCredentialRoutes(group, authRepo, managedCredentials)
 		},
@@ -255,4 +254,12 @@ func run() error {
 	}
 
 	return server.Run(ctx)
+}
+
+func configureCompanyBanPostingEffects(repo *authdatabase.RegistrationRepository) {
+	repo.ConfigureCompanyBanPostingEffects(jobdatabase.ApplyCompanyBanPostings)
+}
+
+func registerManagedAccountRoutes(group *gin.RouterGroup, repo *authdatabase.RegistrationRepository, credentials *authapplication.ManagedCredentialService) {
+	authhttp.RegisterManagedAccountRoutes(group, repo, repo, credentials)
 }
