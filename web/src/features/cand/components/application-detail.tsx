@@ -4,7 +4,7 @@ import {
   CandidatePipeline,
   type CandidatePipelineData,
 } from "./candidate-pipeline";
-import type { AssessmentInstance } from "../types/product.types";
+import type { AssessmentInstance, AssessmentResult } from "../types/product.types";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { resourceId } from "@/shared/lib/api-client";
@@ -42,7 +42,20 @@ export function ApplicationDetail({
   const assessments = useApiResource<AssessmentInstance[]>(
     `/v1/applications/${resourceId(id)}/assessment-instances`,
   );
+  const results = useApiResource<{ items: AssessmentResult[] }>(
+    `/v1/applications/${resourceId(id)}/assessments/results`,
+  );
+  const legacyResults = results.data?.items.filter(
+    (result) => !assessments.data?.some((instance) => instance.id === result.assessment_id),
+  ) ?? [];
   function assessmentLink(instance: AssessmentInstance) {
+    if (["submitted", "pending_grading", "scored"].includes(instance.status)) {
+      return (
+        <Link href={`/candidate/assessments/${resourceId(instance.id)}?state=result&application=${resourceId(id)}`}>
+          View assessment result
+        </Link>
+      );
+    }
     return (
       <Link
         href={`/candidate/assessments/${resourceId(instance.id)}?state=availability&application=${resourceId(id)}`}
@@ -206,13 +219,21 @@ export function ApplicationDetail({
                 error={assessments.error}
                 retry={assessments.reload}
               />
+              <ApiFeedback error={results.error} retry={results.reload} />
               {assessments.data?.map((instance) => (
                 <p key={instance.id}>
                   {assessmentLink(instance)} ·{" "}
                   {instance.status.replaceAll("_", " ")}
                 </p>
               ))}
-              {assessments.data?.length === 0 && (
+              {legacyResults.map((result, index) => (
+                <p key={result.assessment_id}>
+                  <Link href={`/candidate/assessments/${resourceId(result.assessment_id)}?state=result&application=${resourceId(id)}`}>
+                    View assessment result{legacyResults.length > 1 ? ` ${index + 1}` : ""}
+                  </Link>
+                </p>
+              ))}
+              {assessments.data?.length === 0 && results.data?.items.length === 0 && (
                 <p>No assessments assigned.</p>
               )}
               {detail.data.finalFeedback && (
