@@ -79,6 +79,29 @@ export function AssessmentTelemetry({
 
   useEffect(() => {
     if (!enabled) return;
+
+    const hasFocus = () =>
+      document.visibilityState === "visible" && document.hasFocus();
+    let focused = hasFocus();
+    const update = () => {
+      const next = hasFocus();
+      if (next === focused) return;
+      focused = next;
+      record({ kind: focused ? "focus_return" : "focus_loss" });
+    };
+
+    window.addEventListener("focus", update);
+    window.addEventListener("blur", update);
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      window.removeEventListener("focus", update);
+      window.removeEventListener("blur", update);
+      document.removeEventListener("visibilitychange", update);
+    };
+  }, [enabled, record]);
+
+  useEffect(() => {
+    if (!enabled) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     let delay = intervalMs;
@@ -144,6 +167,30 @@ export function AssessmentTelemetry({
         {error && <p role="status">{error}</p>}
       </fieldset>
       <div
+        onKeyDownCapture={(event) => {
+          if (
+            event.target instanceof HTMLTextAreaElement &&
+            event.nativeEvent.isTrusted &&
+            !event.nativeEvent.isComposing &&
+            !event.repeat &&
+            !event.altKey &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            (event.key.length === 1 || ["Backspace", "Delete", "Enter"].includes(event.key))
+          ) {
+            record({ kind: "keystroke" });
+          }
+        }}
+        onPasteCapture={(event) => {
+          if (
+            !enabled ||
+            !(event.target instanceof HTMLTextAreaElement) ||
+            !event.nativeEvent.isTrusted
+          ) return;
+
+          const pasteSize = Math.min(event.clipboardData.getData("text/plain").length, 65536);
+          if (pasteSize > 0) record({ kind: "paste", pasteSize });
+        }}
         onInput={(event) => {
           // One event per composition or direct edit, without reading editor contents.
           const input = event.nativeEvent as InputEvent;
