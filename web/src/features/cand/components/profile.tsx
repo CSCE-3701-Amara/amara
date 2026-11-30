@@ -2,6 +2,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
+import { CandidateCredentials } from "./credentials";
 import { useApiResource } from "@/shared/lib/use-api-resource";
 import { useProfileUpdate } from "@/shared/lib/use-profile-update";
 import { ApiFeedback, BusyState } from "@/shared/ui/workspace";
@@ -324,19 +325,7 @@ function CandidateProfileForm({
             <Link href="/candidate/profile/resume" className={s.button}>
               View dynamic resume
             </Link>
-            {current.loading ? (
-              <p>Loading awards…</p>
-            ) : current.error ? (
-              <p>Your awards couldn’t be loaded.</p>
-            ) : current.data?.amarat?.length ? (
-              <ul>
-                {current.data.amarat.map((title) => (
-                  <li key={title}>{title}</li>
-                ))}
-              </ul>
-            ) : (
-              <p>No awards yet.</p>
-            )}
+            <CandidateCredentials />
           </section>
         </>
       )}

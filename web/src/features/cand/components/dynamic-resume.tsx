@@ -3,6 +3,7 @@
 import { useApiResource } from "@/shared/lib/use-api-resource";
 import { ApiFeedback, BusyState } from "@/shared/ui/workspace";
 import type { CandidateProfile } from "./profile";
+import { CandidateCredentials } from "./credentials";
 import styles from "./candidate.module.css";
 
 export function DynamicResume() {
@@ -36,18 +37,7 @@ export function DynamicResume() {
               ))}
             </ul>
           )}
-          <section aria-labelledby="resume-amarat">
-            <h3 id="resume-amarat">Earned Amarat</h3>
-            {profile.amarat?.length ? (
-              <ul>
-                {profile.amarat.map((title) => (
-                  <li key={title}>{title}</li>
-                ))}
-              </ul>
-            ) : (
-              <p>No Amarat earned yet.</p>
-            )}
-          </section>
+          <CandidateCredentials showSkills />
         </article>
       )}
     </section>
