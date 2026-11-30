@@ -27,6 +27,7 @@ const trackingColumns = `
 	CASE
 		WHEN a.withdrawn_at IS NOT NULL THEN 'withdrawn'
 		WHEN a.screened_out IS TRUE THEN 'screened_out'
+		WHEN a.company_ban_suspended_at IS NOT NULL THEN 'suspended'
 		WHEN e.status <> 'active' THEN e.status
 		WHEN a.final_decision IS FALSE THEN 'rejected'
 		WHEN a.final_decision IS TRUE THEN 'completed'

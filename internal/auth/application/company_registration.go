@@ -61,7 +61,7 @@ func (s *CompanyRegistrationService) Register(ctx context.Context, registration 
 	}
 	account, err := s.repository.CreateCompanyRegistration(ctx, ports.CompanyRegistrationRecord{
 		CompanyName: registration.CompanyName, RegistrationNumber: registration.RegistrationNumber,
-		Email:        registration.Email,
+		RequesterName: registration.RequesterName, Email: registration.Email,
 		PasswordHash: argon2.IDKey([]byte(registration.Password), salt, 3, 64*1024, 1, 32),
 		Salt:         salt, CreatedAt: s.now().UTC(), AutoApprove: s.autoApprove,
 	})

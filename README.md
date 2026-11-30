@@ -217,3 +217,11 @@ make gosec
 make govulncheck
 semgrep scan --config p/default --error --strict --metrics=off .
 ```
+
+### Provision a system administrator
+
+After applying the database migrations, run `go run ./cmd/provision-admin -email operator@example.com`
+with `DATABASE_URL` set for the intended environment and the administrator password supplied on
+standard input by your secret manager. The command creates an administrator account and prints its ID.
+Sign in through `POST /v1/auth/sessions` with the administrator email and password, then submit the
+same credentials with the MFA code delivered to that email.

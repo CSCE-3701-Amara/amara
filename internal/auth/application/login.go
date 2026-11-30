@@ -48,44 +48,9 @@ func NewLoginService(credentials ports.CredentialRepository, sessions ports.Sess
 }
 
 func (s *LoginService) Login(ctx context.Context, login domain.Login) (domain.Session, error) {
-	login.Email = strings.ToLower(strings.TrimSpace(login.Email))
-	if login.Email == "" || login.Password == "" {
-		return domain.Session{}, domain.ErrInvalidCredentials
-	}
-	if !s.attempts.allow(login.Email, s.now()) {
-		return domain.Session{}, domain.ErrLoginRateLimited
-	}
-	loginSucceeded := false
-	defer func() {
-		if loginSucceeded {
-			s.attempts.reset(login.Email)
-		}
-	}()
-	select {
-	case s.passwords <- struct{}{}:
-	case <-ctx.Done():
-		return domain.Session{}, ctx.Err()
-	}
-	defer func() { <-s.passwords }()
-	credentials, err := s.credentials.FindCredentials(ctx, login.Email)
+	credentials, err := s.verifyCredentials(ctx, login)
 	if err != nil {
-		if errors.Is(err, domain.ErrInvalidCredentials) {
-			return domain.Session{}, err
-		}
-		return domain.Session{}, fmt.Errorf("find login credentials: %w", err)
-	}
-	passwordValid := verifyPassword(login.Password, credentials.PasswordHash, credentials.Salt)
-	if !passwordValid {
-		return domain.Session{}, domain.ErrInvalidCredentials
-	}
-	if credentials.Banned {
-		return domain.Session{}, domain.ErrAccountForbidden
-	}
-	if credentials.Deactivated || credentials.Status != "active" {
-		return domain.Session{}, domain.ErrAccountInactive
-	}
-	if credentials.AccountType == domain.AccountTypeInterviewer && !credentials.CompanyApproved {
-		return domain.Session{}, domain.ErrAccountForbidden
+		return domain.Session{}, err
 	}
 	if err := s.mfa.verifyLogin(ctx, credentials.ID, credentials.AccountType, credentials.Email, login.MFACode); err != nil {
 		return domain.Session{}, err
@@ -99,14 +64,52 @@ func (s *LoginService) Login(ctx context.Context, login domain.Login) (domain.Se
 	token := base64.RawURLEncoding.EncodeToString(tokenBytes)
 	if err := s.sessions.CreateSession(ctx, ports.Session{
 		Token: token, AccountID: credentials.ID, AccountType: credentials.AccountType, ExpiresAt: expiresAt,
+		AuthenticatedPasswordHash: credentials.PasswordHash,
 	}); err != nil {
 		return domain.Session{}, fmt.Errorf("create session: %w", err)
 	}
-	loginSucceeded = true
+	s.attempts.reset(strings.ToLower(strings.TrimSpace(login.Email)))
 	return domain.Session{
 		Token: token, AccountID: credentials.ID, AccountType: credentials.AccountType,
 		Email: credentials.Email, ExpiresAt: expiresAt.Format(time.RFC3339),
 	}, nil
+}
+
+func (s *LoginService) verifyCredentials(ctx context.Context, login domain.Login) (ports.Credentials, error) {
+	login.Email = strings.ToLower(strings.TrimSpace(login.Email))
+	if login.Email == "" || login.Password == "" {
+		return ports.Credentials{}, domain.ErrInvalidCredentials
+	}
+	if !s.attempts.allow(login.Email, s.now()) {
+		return ports.Credentials{}, domain.ErrLoginRateLimited
+	}
+	select {
+	case s.passwords <- struct{}{}:
+	case <-ctx.Done():
+		return ports.Credentials{}, ctx.Err()
+	}
+	defer func() { <-s.passwords }()
+	credentials, err := s.credentials.FindCredentials(ctx, login.Email)
+	if err != nil {
+		if errors.Is(err, domain.ErrInvalidCredentials) {
+			return ports.Credentials{}, err
+		}
+		return ports.Credentials{}, fmt.Errorf("find login credentials: %w", err)
+	}
+	passwordValid := verifyPassword(login.Password, credentials.PasswordHash, credentials.Salt)
+	if !passwordValid {
+		return ports.Credentials{}, domain.ErrInvalidCredentials
+	}
+	if credentials.Banned {
+		return ports.Credentials{}, domain.ErrAccountForbidden
+	}
+	if credentials.Deactivated || credentials.Status != "active" {
+		return ports.Credentials{}, domain.ErrAccountInactive
+	}
+	if credentials.AccountType == domain.AccountTypeInterviewer && !credentials.CompanyApproved {
+		return ports.Credentials{}, domain.ErrAccountForbidden
+	}
+	return credentials, nil
 }
 
 type loginAttempt struct {

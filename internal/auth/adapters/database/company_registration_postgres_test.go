@@ -23,7 +23,7 @@ func TestCompanyRegistrationApprovalPolicyPostgres(t *testing.T) {
 			}
 			record := ports.CompanyRegistrationRecord{
 				CompanyName: "Example Company", RegistrationNumber: "REG-APPROVAL",
-				Email: "company@example.test", PasswordHash: []byte("hash"), Salt: []byte("salt"),
+				RequesterName: "Sample Requester", Email: "company@example.test", PasswordHash: []byte("hash"), Salt: []byte("salt"),
 				CreatedAt: time.Now().UTC(), AutoApprove: autoApprove,
 			}
 			account, err := repo.CreateCompanyRegistration(t.Context(), record)
@@ -33,13 +33,16 @@ func TestCompanyRegistrationApprovalPolicyPostgres(t *testing.T) {
 			if account.Status != wantAccountStatus || account.Email != record.Email {
 				t.Fatalf("registration returned %+v; want status %s and email %s", account, wantAccountStatus, record.Email)
 			}
-			var status string
+			var status, requesterName string
 			var reviewed, activeCompany bool
-			err = pool.QueryRow(t.Context(), `SELECT status, reviewed_at IS NOT NULL,
+			err = pool.QueryRow(t.Context(), `SELECT status, requester_name, reviewed_at IS NOT NULL,
  EXISTS(SELECT 1 FROM companies WHERE id = $1::uuid AND approved)
- FROM auth_company_registration_requests WHERE id = $1::uuid`, account.ID).Scan(&status, &reviewed, &activeCompany)
+ FROM auth_company_registration_requests WHERE id = $1::uuid`, account.ID).Scan(&status, &requesterName, &reviewed, &activeCompany)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if requesterName != record.RequesterName {
+				t.Fatalf("persisted requester name=%q; want %q", requesterName, record.RequesterName)
 			}
 			if status != wantRequestStatus || reviewed != autoApprove || activeCompany != autoApprove {
 				t.Fatalf("persisted status=%s reviewed=%t activeCompany=%t; want %s, %t, %t",

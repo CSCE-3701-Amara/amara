@@ -1,8 +1,14 @@
-export type EmploymentType =
-  | "on-site full-time"
-  | "on-site part-time"
-  | "remote full-time"
-  | "remote part-time";
+export type EmploymentType = string;
+export type TaxonomyKind = "job-grades" | "job-types";
+export interface TaxonomyValue {
+  id: string;
+  code: string;
+  label: string;
+  retiredAt?: string;
+}
+export interface TaxonomyList {
+  values: TaxonomyValue[];
+}
 export interface PostingInput {
   title: string;
   description?: string | null;

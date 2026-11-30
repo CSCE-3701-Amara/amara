@@ -49,10 +49,10 @@ func (r *JobFeedRepository) ListPublished(ctx context.Context, filter ports.JobF
 		add("currency = $%d", filter.Currency)
 	}
 	if filter.SeniorityLevel != "" {
-		add("seniority_level = $%d", filter.SeniorityLevel)
+		add("lower(btrim(seniority_level)) = lower($%d)", filter.SeniorityLevel)
 	}
 	if filter.EmploymentType != "" {
-		add("employment_type = $%d", filter.EmploymentType)
+		add("lower(btrim(employment_type)) = lower($%d)", filter.EmploymentType)
 	}
 	if filter.Location != "" {
 		add("location ILIKE $%d", "%"+filter.Location+"%")

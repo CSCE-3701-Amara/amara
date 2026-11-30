@@ -77,6 +77,7 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("create auth repository: %w", err)
 	}
+	configureCompanyBanPostingEffects(authRepo)
 	passwordChecker, err := authpassword.NewHIBPChecker(&http.Client{Timeout: 10 * time.Second})
 	if err != nil {
 		return fmt.Errorf("create password compromise checker: %w", err)
@@ -88,6 +89,10 @@ func run() error {
 	})
 	if err != nil {
 		return fmt.Errorf("create verification sender: %w", err)
+	}
+	managedCredentials, err := authapplication.NewManagedCredentialService(authRepo, passwordChecker, verificationSender)
+	if err != nil {
+		return fmt.Errorf("create managed credential service: %w", err)
 	}
 	registration, err := authapplication.NewRegistrationService(authRepo, passwordChecker, verificationSender)
 	if err != nil {
@@ -118,7 +123,8 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("create MFA service: %w", err)
 	}
-	mfaService.ConfigureCompanyEmail(authRepo, verificationSender)
+	mfaService.ConfigureEmailLogin(authRepo, verificationSender)
+	mfaService.ConfigureInterviewerEnrollment(authRepo)
 	loginService, err := authapplication.NewLoginService(authRepo, authRepo, mfaService)
 	if err != nil {
 		return fmt.Errorf("create login service: %w", err)
@@ -164,6 +170,8 @@ func run() error {
 	postingRepo := jobdatabase.NewPostingManagementRepository(dbSvc.Pool())
 	postingService := jobapplication.NewPostingManagement(postingRepo)
 	postingHandler := jobhttp.NewPostingHandler(postingService, authhttp.AuthenticatedAuth(authRepo))
+	postingReportRepo := jobdatabase.NewPostingReportRepository(dbSvc.Pool())
+	postingReportHandler := jobhttp.NewPostingReportHandler(jobapplication.NewPostingReport(postingReportRepo), authhttp.SystemAdminAuth(authRepo))
 	applicationRepo := jobdatabase.NewApplicationRepository(dbSvc.Pool())
 	applicationService := jobapplication.NewApplicationAdmission(applicationRepo)
 	candidateAuth := authhttp.CandidateAuth(authRepo)
@@ -200,6 +208,9 @@ func run() error {
 		assessmentHandler.ConfigureRunner(runner)
 	}
 
+	taxonomyService := jobapplication.NewTaxonomies(jobdatabase.NewTaxonomyRepository(dbSvc.Pool()))
+	taxonomyHandler := jobhttp.NewTaxonomyHandler(taxonomyService, authhttp.SystemAdminAuth(authRepo))
+
 	trackingRepo := canddatabase.NewApplicationTrackingRepository(dbSvc.Pool())
 	trackingHandler := candhttp.NewApplicationTrackingHandler(trackingRepo, authRepo)
 
@@ -213,20 +224,36 @@ func run() error {
 		registrationHandler.RegisterRoutes,
 		verificationHandler.RegisterRoutes,
 		companyRegistrationHandler.RegisterRoutes,
+		authhttp.NewCompanyRegistrationReviewHandler(authRepo, authRepo).RegisterRoutes,
 		loginHandler.RegisterRoutes,
+		func(group *gin.RouterGroup) {
+			authhttp.RegisterInterviewerMFAEnrollmentRoutes(group, loginService, mfaService)
+		},
 		func(group *gin.RouterGroup) { authhttp.RegisterCurrentSessionRoutes(group, authRepo) },
 		logoutHandler.RegisterRoutes,
 		accountActionHandler.RegisterRoutes,
+		func(group *gin.RouterGroup) { registerManagedAccountRoutes(group, authRepo, managedCredentials) },
+		func(group *gin.RouterGroup) {
+			authhttp.RegisterManagedCredentialRoutes(group, authRepo, managedCredentials)
+		},
 		profileHandler.RegisterRoutes,
+		func(group *gin.RouterGroup) {
+			admin := group.Group("/admin", authhttp.SystemAdminAuth(authRepo))
+			profileHandler.RegisterAdminRoutes(admin)
+			postingHandler.RegisterAdminRoutes(admin)
+			moduleHandler.RegisterAdminRoutes(admin)
+		},
 		feedHandler.RegisterRoutes,
 		assessmentProgressHandler.RegisterRoutes,
 		assessmentResultHandler.RegisterRoutes,
 		postingHandler.RegisterRoutes,
 		func(group *gin.RouterGroup) { jobhttp.RegisterPostingPreviewRoutes(group, postingService, authRepo) },
 		postingListHandler.RegisterRoutes,
+		postingReportHandler.RegisterRoutes,
 		applicationHandler.RegisterRoutes,
 		moduleHandler.RegisterRoutes,
 		assessmentHandler.RegisterRoutes,
+		taxonomyHandler.RegisterRoutes,
 		trackingHandler.RegisterRoutes,
 		pipelineHandler.RegisterRoutes,
 		pipelineProgressHandler.RegisterRoutes,
@@ -236,4 +263,12 @@ func run() error {
 	}
 
 	return server.Run(ctx)
+}
+
+func configureCompanyBanPostingEffects(repo *authdatabase.RegistrationRepository) {
+	repo.ConfigureCompanyBanPostingEffects(jobdatabase.ApplyCompanyBanPostings)
+}
+
+func registerManagedAccountRoutes(group *gin.RouterGroup, repo *authdatabase.RegistrationRepository, credentials *authapplication.ManagedCredentialService) {
+	authhttp.RegisterManagedAccountRoutes(group, repo, repo, credentials)
 }

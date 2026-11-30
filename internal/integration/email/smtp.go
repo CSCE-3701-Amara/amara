@@ -65,6 +65,18 @@ func (s *SMTPSender) SendLoginCode(ctx context.Context, recipient, code string) 
 	return s.send(ctx, recipient, message)
 }
 
+func (s *SMTPSender) SendManagedCredentialCode(ctx context.Context, recipient, code string, activation bool) error {
+	if len(code) != 64 || !isVerificationCode(code) {
+		return errors.New("invalid credential code")
+	}
+	purpose := "password reset"
+	if activation {
+		purpose = "account activation"
+	}
+	message := []byte(fmt.Sprintf("Subject: AMARA %s\r\n\r\nYour AMARA %s code is: %s\r\nIt expires in 30 minutes.\r\n", purpose, purpose, code))
+	return s.send(ctx, recipient, message)
+}
+
 func (s *SMTPSender) send(ctx context.Context, recipient string, message []byte) error {
 	if err := ctx.Err(); err != nil {
 		return err

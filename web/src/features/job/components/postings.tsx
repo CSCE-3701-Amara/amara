@@ -114,6 +114,11 @@ export function Postings() {
                       {job.status[0].toUpperCase() + job.status.slice(1)}
                     </StatusBadge>
                   </header>
+                  {job.status === "archived" && (
+                    <p className={styles.muted}>
+                      Archived postings are closed to new applications. If a company ban caused this archive, reinstating the company restores this posting and resumes its applications and assessment time. Interviews may need a new agreed slot, and a posting past its deadline stays closed to new applications.
+                    </p>
+                  )}
                   <div className={styles.actions}>
                     <Link
                       href={`/employer/jobs/${resourceId(job.id)}${job.status === "draft" ? "" : "/preview"}`}

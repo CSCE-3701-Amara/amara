@@ -14,6 +14,7 @@ const (
 	AccountTypeCandidate   AccountType = "candidate"
 	AccountTypeInterviewer AccountType = "interviewer"
 	AccountTypeCompany     AccountType = "company"
+	AccountTypeSystemAdmin AccountType = "system_admin"
 )
 
 const PendingVerification = "pending_verification"

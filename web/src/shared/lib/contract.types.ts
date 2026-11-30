@@ -54,6 +54,7 @@ export type CompanyRegistrationReview = {
   id: string;
   companyName: string;
   registrationNumber: string;
+  requesterName?: string;
   email: string;
   status: "pending_review" | "approved" | "rejected";
   createdAt: string;
@@ -75,6 +76,7 @@ export type ManagedAccount = {
   companyId?: string | null;
   approved?: boolean | null;
   banned?: boolean | null;
+  companyBanAvailable?: boolean;
   banReason?: string | null;
   deactivatedAt?: string | null;
   deletedAt?: string | null;
