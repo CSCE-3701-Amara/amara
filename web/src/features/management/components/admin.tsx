@@ -198,6 +198,7 @@ export function Administration({ accounts = false }: { accounts?: boolean }) {
             ["reject", "ban", "delete"].includes(dialog) ? "danger" : "success"
           }
           reason
+          reasonMaxLength={2000}
           unavailable={accounts ? "This account action is not available yet." : undefined}
           onConfirm={accounts ? undefined : async (decisionReason) => {
             if (!active) throw new Error("Select a registration request first.");
@@ -209,9 +210,9 @@ export function Administration({ accounts = false }: { accounts?: boolean }) {
             requestDetail.reload();
             setSelected("");
             setNotice(dialog === "approve"
-              ? "Company registration approved. The requester can now sign in with MFA."
+              ? "Company registration approved. An approval email has been queued; the requester can now sign in with MFA."
               : dialog === "reject"
-                ? "Company registration rejected. The requester was notified."
+                ? "Company registration rejected. A notification email has been queued."
                 : "More information requested. The request remains pending.");
           }}
           onClose={() => setDialog(null)}

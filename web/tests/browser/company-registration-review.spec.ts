@@ -37,12 +37,14 @@ test("administrator reviews request details and can retry a failed approval", as
   await expect(page.getByText("Reviewed", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Approve request" }).click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByLabel("Decision reason").fill("Registry verified");
+  const reasonField = dialog.getByLabel("Decision reason");
+  await expect(reasonField).toHaveAttribute("maxlength", "2000");
+  await reasonField.fill("Registry verified");
   await dialog.getByRole("button", { name: "Approve", exact: true }).click();
   await expect(dialog.getByRole("alert")).toHaveText("Review service unavailable");
   await dialog.getByRole("button", { name: "Approve", exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(page.getByRole("status")).toContainText("registration approved");
+  await expect(page.locator('[aria-live="polite"]')).toContainText("approval email has been queued");
   expect(approvals).toBe(2);
 });
 
@@ -78,5 +80,5 @@ test("administrator can request more information while keeping the request pendi
   await dialog.getByLabel("Decision reason").fill("Please attach your registration certificate");
   await dialog.getByRole("button", { name: "Request more information", exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(page.getByRole("status")).toContainText("request remains pending");
+  await expect(page.locator('[aria-live="polite"]')).toContainText("request remains pending");
 });
