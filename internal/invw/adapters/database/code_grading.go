@@ -15,10 +15,6 @@ import (
 )
 
 type CodeRunner interface {
-	Run(ctx context.Context, language, source, input string) (stdout string, succeeded bool, err error)
-}
-
-type GradingCaseRunner interface {
 	RunGradingCase(ctx context.Context, language, source, input string) (invwdomain.CodeGradingResult, error)
 }
 
@@ -90,7 +86,7 @@ func (r *AssessmentRepository) SaveMixedEvidence(ctx context.Context, attempt, c
 
 // GradeNextCodeAttempt claims one submitted attempt. The retry timestamp also
 // acts as a lease so concurrent workers do not grade the same attempt.
-func (r *AssessmentRepository) GradeNextCodeAttempt(ctx context.Context, runner GradingCaseRunner) (bool, error) {
+func (r *AssessmentRepository) GradeNextCodeAttempt(ctx context.Context, runner CodeRunner) (bool, error) {
 	var attempt string
 	var lease time.Time
 	var questions []codeGradingQuestion
@@ -170,6 +166,7 @@ func (r *AssessmentRepository) GradeNextCodeAttempt(ctx context.Context, runner 
 					if err != nil {
 						return true, fmt.Errorf("grade attempt %s, question %s: %w", attempt, q.ID, err)
 					}
+					item.TestCaseRuntimesMs = append(item.TestCaseRuntimesMs, result.RuntimeMs)
 					if result.RuntimeErrorStatus != 0 {
 						scorecard.RuntimeFailures = append(scorecard.RuntimeFailures, anadomain.RuntimeFailure{
 							QuestionID: q.ID, CaseNumber: index + 1, SandboxStatus: result.RuntimeErrorStatus,

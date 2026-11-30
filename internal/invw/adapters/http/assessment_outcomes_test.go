@@ -238,7 +238,7 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 	<-handler.runs
 	<-handler.runs
 	runResult := request(http.MethodPost, codingPath+"/run", "candidate", runBody, http.StatusOK)
-	if !strings.Contains(string(runResult), `"stdout":"hello"`) {
+	if !strings.Contains(string(runResult), `"stdout":"hello"`) || !strings.Contains(string(runResult), `"runtimeMs":17`) {
 		t.Fatalf("execution output: %s", runResult)
 	}
 	request(http.MethodPost, codingPath+"/run", "candidate", strings.Replace(runBody, question, "00000000-0000-0000-0000-000000000099", 1), http.StatusNotFound)
@@ -640,14 +640,9 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 
 type codeRunStub struct{ fail bool }
 
-func (s codeRunStub) Run(ctx context.Context, language, source, input string) (string, bool, error) {
-	result, err := s.RunGradingCase(ctx, language, source, input)
-	return result.Output, result.Succeeded, err
-}
-
 func (s codeRunStub) RunGradingCase(_ context.Context, _, _, input string) (domain.CodeGradingResult, error) {
 	if s.fail {
 		return domain.CodeGradingResult{}, errors.New("provider unavailable")
 	}
-	return domain.CodeGradingResult{Output: input, Succeeded: true}, nil
+	return domain.CodeGradingResult{Output: input, Succeeded: true, RuntimeMs: new(int64(17))}, nil
 }

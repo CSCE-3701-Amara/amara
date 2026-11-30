@@ -110,7 +110,7 @@ func run() error {
 
 }
 
-func gradeCode(ctx context.Context, logger *slog.Logger, repo *invwdatabase.AssessmentRepository, runner invwdatabase.GradingCaseRunner) {
+func gradeCode(ctx context.Context, logger *slog.Logger, repo *invwdatabase.AssessmentRepository, runner invwdatabase.CodeRunner) {
 	for ctx.Err() == nil {
 		claimed, err := repo.GradeNextCodeAttempt(ctx, runner)
 		if err != nil && ctx.Err() == nil {
