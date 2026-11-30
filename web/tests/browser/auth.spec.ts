@@ -181,6 +181,15 @@ for (const company of [false, true]) {
         name: company ? "Registration under review" : "Verification pending",
       }),
     ).toBeVisible();
+    if (company) {
+      await expect(
+        page.getByText(
+          "Your company registration was received. Sign-in is available after approval.",
+        ),
+      ).toBeVisible();
+      await page.getByRole("button", { name: "Back to company sign-in" }).click();
+      await expect(page).toHaveURL(/\/login\?account=company$/);
+    }
   });
 }
 
