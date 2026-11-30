@@ -14,6 +14,7 @@ const (
 )
 
 var ErrModuleNotFound = errors.New("test module not found")
+var ErrModuleInUse = errors.New("test module is in use")
 var ErrModuleLocked = errors.New("published and copied test modules are locked")
 
 type InvalidModuleError struct {

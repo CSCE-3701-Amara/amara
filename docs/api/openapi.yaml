@@ -542,6 +542,481 @@ paths:
           $ref: '#/components/responses/InternalServerError'
 
 
+  /v1/admin/candidates/{candidateId}:
+    parameters:
+      - name: candidateId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      summary: Get a candidate profile as an administrator
+      operationId: adminGetCandidateProfile
+      tags: [Administration]
+      description: System administrator only. Returns profile information for the selected candidate.
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Get a candidate profile as an administrator.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CandidateProfile'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    patch:
+      summary: Update a candidate profile as an administrator
+      operationId: adminUpdateCandidateProfile
+      tags: [Administration]
+      description: System administrator only. Applies the standard candidate profile field validation.
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CandidateProfileUpdateRequest'
+      responses:
+        '200':
+          description: Update a candidate profile as an administrator.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CandidateProfile'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/admin/companies/{companyId}:
+    parameters:
+      - name: companyId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      summary: Get a company profile as an administrator
+      operationId: adminGetCompanyProfile
+      tags: [Administration]
+      description: System administrator only. Returns profile information for the selected company.
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Get a company profile as an administrator.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompanyProfile'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    patch:
+      summary: Update a company profile as an administrator
+      operationId: adminUpdateCompanyProfile
+      tags: [Administration]
+      description: System administrator only. Applies the standard company profile field validation.
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompanyProfileUpdate'
+      responses:
+        '200':
+          description: Update a company profile as an administrator.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompanyProfile'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/admin/companies/{companyId}/jobs:
+    parameters:
+      - name: companyId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      summary: List company job postings as an administrator
+      operationId: adminListJobPostings
+      tags: [Administration]
+      description: System administrator only. Lists entities assigned to the selected company.
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: List company job postings as an administrator.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminPostingList'
+        '400':
+          $ref: '#/components/responses/PostingError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          description: Authentication or entity management is temporarily unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PostingErrorResponse'
+    post:
+      summary: Create a draft for the selected company
+      operationId: adminCreateJobPosting
+      tags: [Administration]
+      description: System administrator only. Uses standard authoring validation and assigns the draft to the selected company.
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JobPostingRequest'
+      responses:
+        '201':
+          description: Create a draft for the selected company.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobPosting'
+        '400':
+          $ref: '#/components/responses/PostingError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/PostingError'
+        '500':
+          description: Authentication or entity management is temporarily unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PostingErrorResponse'
+
+  /v1/admin/companies/{companyId}/jobs/{postingId}:
+    parameters:
+      - name: companyId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: postingId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      summary: Get the selected company entity
+      operationId: adminGetJobPosting
+      tags: [Administration]
+      description: System administrator only. The entity must belong to the selected company.
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Get the selected company entity.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobPosting'
+        '400':
+          $ref: '#/components/responses/PostingError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/PostingError'
+        '500':
+          description: Authentication or entity management is temporarily unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PostingErrorResponse'
+    put:
+      summary: Replace the selected company entity
+      operationId: adminUpdateJobPosting
+      tags: [Administration]
+      description: System administrator only. Replaces editable fields under the selected company.
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JobPostingRequest'
+      responses:
+        '200':
+          description: Replace the selected company entity.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobPosting'
+        '400':
+          $ref: '#/components/responses/PostingError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/PostingError'
+        '500':
+          description: Authentication or entity management is temporarily unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PostingErrorResponse'
+    delete:
+      summary: Delete the selected company entity
+      operationId: adminDeleteJobPosting
+      tags: [Administration]
+      description: System administrator only. Soft-deletes the selected posting and preserves related records.
+      security:
+        - SessionCookie: []
+      responses:
+        '204':
+          description: Delete the selected company entity.
+        '400':
+          $ref: '#/components/responses/PostingError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/PostingError'
+        '500':
+          description: Authentication or entity management is temporarily unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PostingErrorResponse'
+
+  /v1/admin/companies/{companyId}/modules:
+    parameters:
+      - name: companyId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      summary: List company reusable modules as an administrator
+      operationId: adminListAssessmentModules
+      tags: [Administration]
+      description: System administrator only. Lists entities assigned to the selected company.
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: List company reusable modules as an administrator.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ModuleAuthoringSummary'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    post:
+      summary: Create a draft for the selected company
+      operationId: adminCreateAssessmentModule
+      tags: [Administration]
+      description: System administrator only. Uses standard authoring validation and assigns the draft to the selected company.
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModuleAuthoringInput'
+      responses:
+        '201':
+          description: Create a draft for the selected company.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModuleAuthoringDetails'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/admin/companies/{companyId}/modules/{moduleId}:
+    parameters:
+      - name: companyId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: moduleId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      summary: Get the selected company entity
+      operationId: adminGetAssessmentModule
+      tags: [Administration]
+      description: System administrator only. The entity must belong to the selected company.
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Get the selected company entity.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModuleAuthoringDetails'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    put:
+      summary: Replace the selected company entity
+      operationId: adminUpdateAssessmentModule
+      tags: [Administration]
+      description: System administrator only. Published and copied modules stay immutable.
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModuleAuthoringInput'
+      responses:
+        '200':
+          description: Replace the selected company entity.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModuleAuthoringDetails'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    delete:
+      summary: Delete the selected company entity
+      operationId: adminDeleteAssessmentModule
+      tags: [Administration]
+      description: System administrator only. Only unused unpublished originals can be deleted. Published, copied, and referenced modules return a conflict.
+      security:
+        - SessionCookie: []
+      responses:
+        '204':
+          description: Delete the selected company entity.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   # Company and interviewer profiles
   /v1/companies/me:
     get:
@@ -7993,6 +8468,15 @@ components:
           type: string
           format: uri-reference
           description: Application submission path under /v1/jobs/{id}/apply.
+
+    AdminPostingList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/JobPosting'
 
     PostingErrorResponse:
       type: object

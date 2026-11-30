@@ -235,6 +235,12 @@ func run() error {
 			authhttp.RegisterManagedCredentialRoutes(group, authRepo, managedCredentials)
 		},
 		profileHandler.RegisterRoutes,
+		func(group *gin.RouterGroup) {
+			admin := group.Group("/admin", authhttp.SystemAdminAuth(authRepo))
+			profileHandler.RegisterAdminRoutes(admin)
+			postingHandler.RegisterAdminRoutes(admin)
+			moduleHandler.RegisterAdminRoutes(admin)
+		},
 		feedHandler.RegisterRoutes,
 		assessmentProgressHandler.RegisterRoutes,
 		assessmentResultHandler.RegisterRoutes,

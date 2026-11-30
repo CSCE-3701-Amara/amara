@@ -1,0 +1,15 @@
+.intro { max-width: 70ch; margin: 0 0 1.25rem; color: var(--muted, #5d6673); line-height: 1.6; }
+.controls { display: flex; flex-wrap: wrap; gap: 1rem; margin: 1.25rem 0; }
+.controls label, .panel label { display: grid; gap: 0.4rem; font-weight: 600; }
+.controls select, .panel input, .panel select, .panel textarea { min-width: 16rem; padding: 0.65rem 0.75rem; border: 1px solid var(--border, #dce1e8); border-radius: 0.5rem; background: var(--surface, #fff); color: inherit; font: inherit; }
+.panel textarea { min-height: 6rem; resize: vertical; }
+.panel label.checkbox { display: flex; align-items: center; gap: 0.6rem; }
+.panel label.checkbox input { min-width: auto; }
+.panel { margin: 1.25rem 0; padding: 1.25rem; border: 1px solid var(--border, #dce1e8); border-radius: 1rem; background: var(--surface, #fff); }
+.list { display: grid; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
+.list li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.85rem 0; border-bottom: 1px solid var(--border, #dce1e8); }
+.list li:last-child { border-bottom: 0; }
+.list li div { display: grid; gap: 0.25rem; }
+.list li span { color: var(--muted, #5d6673); font-size: 0.9rem; }
+.panel form, .panel label { margin-bottom: 0.85rem; }
+.notice { padding: 0.75rem 1rem; border-radius: 0.5rem; background: #edf8f1; color: #195b36; }
