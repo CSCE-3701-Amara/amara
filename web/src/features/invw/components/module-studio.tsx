@@ -90,7 +90,14 @@ export function ModuleLibrary({
       setBusy(false);
     }
   }
-  const chosen = modules.data?.find((x) => x.id === selected);
+  const filteredModules = (modules.data ?? []).filter(
+    (module) =>
+      (status === "all" || (status === "published") === module.published) &&
+      `${module.name} ${kinds[module.type]}`
+        .toLowerCase()
+        .includes(search.trim().toLowerCase()),
+  );
+  const chosen = filteredModules.find((x) => x.id === selected);
   return (
     <>
       <ProductHeading
@@ -188,33 +195,24 @@ export function ModuleLibrary({
                 </tr>
               </thead>
               <tbody>
-                {modules.data
-                  ?.filter(
-                    (module) =>
-                      (status === "all" ||
-                        (status === "published") === module.published) &&
-                      `${module.name} ${kinds[module.type]}`
-                        .toLowerCase()
-                        .includes(search.toLowerCase()),
-                  )
-                  .map((module) => (
-                    <tr key={module.id}>
-                      <td>
-                        <button
-                          onClick={() => setSelected(module.id)}
-                          aria-pressed={selected === module.id}
-                        >
-                          {module.name}
-                        </button>
-                      </td>
-                      <td>{kinds[module.type]}</td>
-                      <td>
-                        <StatusBadge>
-                          {module.published ? "Published" : "Draft"}
-                        </StatusBadge>
-                      </td>
-                    </tr>
-                  ))}
+                {filteredModules.map((module) => (
+                  <tr key={module.id}>
+                    <td>
+                      <button
+                        onClick={() => setSelected(module.id)}
+                        aria-pressed={selected === module.id}
+                      >
+                        {module.name}
+                      </button>
+                    </td>
+                    <td>{kinds[module.type]}</td>
+                    <td>
+                      <StatusBadge>
+                        {module.published ? "Published" : "Draft"}
+                      </StatusBadge>
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
@@ -232,6 +230,27 @@ export function ModuleLibrary({
                 : "Create a module to start building reusable assessments."
             }
           />
+        )}
+      {!problems &&
+        !modules.loading &&
+        !resourceError &&
+        !!modules.data?.length &&
+        !filteredModules.length && (
+          <EmptyState
+            title="No matching assessments"
+            description="Try a different search or publication status."
+          >
+            <button
+              type="button"
+              className={e.primary}
+              onClick={() => {
+                setSearch("");
+                setStatus("all");
+              }}
+            >
+              Clear search and filters
+            </button>
+          </EmptyState>
         )}
       {library && chosen ? (
         <>
@@ -256,12 +275,13 @@ export function ModuleLibrary({
           </section>
         </>
       ) : (
-        !problems && (
+        library &&
+        !!filteredModules.length && (
           <section className={e.section}>
-            <h2>Published modules</h2>
+            <h2>Copy a published module</h2>
             <p>
-              Create a new version to edit a published definition. Published and
-              copied definitions remain locked by the server.
+              Select a module above to review it before copying it into your
+              company workspace. The published source stays unchanged.
             </p>
           </section>
         )
@@ -825,7 +845,9 @@ function DefinitionEditor({
                         value={question.evaluation_criteria?.join("\n") ?? ""}
                         readOnly={locked}
                         onChange={(event) => update({ evaluation_criteria: event.target.value.split("\n").slice(0, 12) })}
-                        placeholder="Specific context and the candidate’s role\nActions that demonstrate the competency\nOutcome and learning supported by evidence"
+                        placeholder={
+                          "Specific context and the candidate’s role\nActions that demonstrate the competency\nOutcome and learning supported by evidence"
+                        }
                       />
                     </label>
                   </>
@@ -1260,10 +1282,12 @@ export function ModuleStudio({ id }: { id?: string }) {
       <ProductHeading
         title={
           video
-            ? "Behavioral response · Video module"
+            ? "Video response module"
             : id
               ? "Module question editor"
-              : "Question module setup"
+              : initialType
+                ? `${kinds[initialType]} setup`
+                : "Question module setup"
         }
         description={
           resource.data

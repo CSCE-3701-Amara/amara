@@ -157,7 +157,7 @@ export function QuestionBank() {
               </label>
               <label className={`${e.field} ${e.full}`}>
                 Evaluation criteria (one per line)
-                <textarea value={question.evaluation_criteria?.join("\n") ?? ""} onChange={(event) => updateQuestion({ evaluation_criteria: event.target.value.split("\n").slice(0, 12) })} placeholder="Specific context and the candidate’s role\nActions that demonstrate the competency\nOutcome and learning supported by evidence" />
+                <textarea value={question.evaluation_criteria?.join("\n") ?? ""} onChange={(event) => updateQuestion({ evaluation_criteria: event.target.value.split("\n").slice(0, 12) })} placeholder={"Specific context and the candidate’s role\nActions that demonstrate the competency\nOutcome and learning supported by evidence"} />
               </label>
             </>
           )}
