@@ -647,6 +647,34 @@ Owner: All | Status: Draft | Last updated: 2026-10-18 | Jira: AMARA-32
 | Postconditions    | Each application reflects the Candidate's finalist, offer, or rejection state. Offer content, delivery, deadline, response or expiry, and any withdrawal are recorded. Rejected Finalists enter the configured rejection-feedback flow. |
 | Business Rules    | Only Candidates who pass every assessment stage on every path qualify as Finalists (FR-INVW-107). The JOB finalist target is not a cap on the Finalist list. Capacity is configured by JOB and read by INVW. The default Finalist mean uses available numeric scores from completed assessment modules and live interviews; Candidates with no numeric scores are shown without a mean (FR-INVW-108). A Candidate may have at most one pending offer per posting (FR-INVW-118). An over-capacity offer proceeds only after explicit Hiring Manager confirmation (FR-INVW-116). |
 
+#### UC-INVW-018: Draft a Complete Pipeline Graph with AI
+
+| Field | Description |
+| --- | --- |
+| Actor(s) | Hiring Manager, System, AI Provider |
+| Description | A Hiring Manager asks the system to design a complete candidate pipeline using the posting, seniority levels, optional natural-language instructions, company modules, and selected interviewers. |
+| Preconditions | The Hiring Manager owns an unpublished pipeline and the posting has a description. AI assistance is enabled for local development. |
+| Trigger | The Hiring Manager confirms the external data transfer and selects Generate complete graph. |
+| Main Flow | 1. The Hiring Manager enters seniority levels, optional instructions, and interviewers eligible for proposed live-interview stages.<br>2. The system reads the owned job description and available company module summaries.<br>3. The configured provider returns a complete stages-and-links proposal synchronously.<br>4. The system validates stage count, unique names, company module references, interviewer assignment, connectivity, acyclic topology, and manual advancement.<br>5. The editor replaces its current in-memory graph with the complete proposal and clearly marks it unsaved.<br>6. The Hiring Manager reviews and edits the graph, then explicitly saves and publishes it through the existing workflow (FR-INVW-119, FR-INVW-120). |
+| Alternative Flows | 1a. No seniority level is supplied: the system uses the level on the posting.<br>1b. No interviewer is selected: the provider may propose assessment-only stages.<br>5a. The graph editor already contains changes: the system asks for confirmation before replacing those in-memory changes. |
+| Exception Flows | E1. The provider is disabled, times out, or returns an invalid graph: the system shows a safe error and leaves the editor graph unchanged.<br>E2. The posting has no description, there are no eligible modules or interviewers, or an interviewer is no longer active: the system explains what must be fixed before generation.<br>E3. The Hiring Manager closes the confirmation dialog: no request is made and the graph remains unchanged. |
+| Postconditions | A validated complete graph is displayed as an unpublished, unsaved editor proposal. The pipeline remains unchanged in storage until the Hiring Manager saves it. |
+| Business Rules | AI may not assign score thresholds, rejection rules, interviewer identities, or automatic advancement; the system supplies selected interviewer identities and manual advancement. Provider output is never persisted automatically. |
+
+#### UC-INVW-019: Review Assessment Responses with AI Assistance
+
+| Field | Description |
+| --- | --- |
+| Actor(s) | Candidate, Interviewer, Hiring Manager, System, AI Provider |
+| Description | After submitting an eligible written or code response, a Candidate may opt in to AI-assisted reviewer observations and an editable candidate-feedback draft. |
+| Preconditions | The candidate opted in before starting; the attempt is submitted; its stage remains reviewable (active, held, passed, or rejected) and the pipeline is active, completed, or rejected; AI assistance is enabled. |
+| Trigger | An assigned reviewer or Hiring Manager requests AI assistance for a response. |
+| Main Flow | 1. The system checks candidate consent, company ownership or interviewer assignment, response type, attempt state, and stage state.<br>2. A worker sends the question, response, criteria, and aggregate code-run evidence to the configured provider; it omits system-held identity fields, private tests, expected outputs, and answer keys.<br>3. The provider returns evidence observations and suggested candidate feedback without a score or hiring decision.<br>4. The worker validates and stores the suggestions; a reviewer edits and saves the combined candidate-facing draft.<br>5. A company manager reviews the final draft and explicitly approves its release after the assessment result is ready (FR-INVW-121). |
+| Alternative Flows | 2a. The Candidate did not opt in: the system blocks the request and the reviewer continues manually.<br>4a. The reviewer does not want to use the AI suggestions: existing human review remains available. |
+| Exception Flows | E1. The provider is unavailable or returns invalid output: the job is retried within its limit or marked failed; manual review remains available.<br>E2. The attempt or stage is no longer eligible: the system does not save or release the AI result.<br>E3. The company manager declines or edits the feedback: only the manager-approved text can be released. |
+| Postconditions | Reviewer observations and a human-editable candidate-facing draft are stored separately; no assessment score, advancement decision, or candidate release occurs automatically. |
+| Business Rules | Coding prompts include aggregate pass counts only; private tests, expected outputs, and identity fields are excluded. AI review is optional and does not replace human grading or hiring decisions. |
+
 ---
 
 ### 4.5 JOB Use Cases

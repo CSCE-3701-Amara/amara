@@ -14,16 +14,22 @@ import (
 	authports "github.com/CSCE-3701-Amara/amara/internal/auth/ports"
 	"github.com/CSCE-3701-Amara/amara/internal/invw/adapters/database"
 	"github.com/CSCE-3701-Amara/amara/internal/invw/domain"
+	"github.com/CSCE-3701-Amara/amara/internal/invw/ports"
 	httpserver "github.com/CSCE-3701-Amara/amara/internal/platform/http"
 )
 
 type ModuleHandler struct {
-	repo     *database.ModuleRepository
-	sessions authports.SessionValidator
+	repo       *database.ModuleRepository
+	sessions   authports.SessionValidator
+	assistance ports.AssistanceProvider
 }
 
 func NewModuleHandler(repo *database.ModuleRepository, sessions authports.SessionValidator) *ModuleHandler {
 	return &ModuleHandler{repo: repo, sessions: sessions}
+}
+
+func NewModuleHandlerWithAssistance(repo *database.ModuleRepository, sessions authports.SessionValidator, assistance ports.AssistanceProvider) *ModuleHandler {
+	return &ModuleHandler{repo: repo, sessions: sessions, assistance: assistance}
 }
 
 func (h *ModuleHandler) RegisterRoutes(v1 *gin.RouterGroup) {
@@ -37,6 +43,8 @@ func (h *ModuleHandler) RegisterRoutes(v1 *gin.RouterGroup) {
 	group.POST("/bank/questions/:id/publish", h.questionPublish)
 	group.DELETE("/bank/questions/:id", h.questionArchive)
 	group.GET("/bank/assistance-capabilities", h.assistanceCapabilities)
+	group.POST("/bank/assistance/behavioral-drafts", h.draftBehavioralQuestions)
+	group.POST("/bank/assistance/coding-recommendations", h.recommendCodingProblems)
 	group.POST("", h.save(false, ownModuleCompany))
 	group.GET("/:id", h.moduleAction("get", ownModuleCompany))
 	group.PUT("/:id", h.save(true, ownModuleCompany))
@@ -45,7 +53,8 @@ func (h *ModuleHandler) RegisterRoutes(v1 *gin.RouterGroup) {
 }
 
 func (h *ModuleHandler) assistanceCapabilities(c *gin.Context) {
-	c.JSON(http.StatusOK, gin.H{"schemaVersion": "v1", "behavioralDrafting": false, "codingRecommendations": false, "responseReview": false})
+	enabled := h.assistance != nil
+	c.JSON(http.StatusOK, gin.H{"schemaVersion": "v1", "behavioralDrafting": enabled, "codingRecommendations": enabled, "pipelineGraphDrafting": enabled, "responseReview": enabled, "candidateOptInRequired": true, "mode": "demo"})
 }
 
 func (h *ModuleHandler) questions(c *gin.Context) {

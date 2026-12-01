@@ -3,6 +3,7 @@ package http
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -18,17 +19,24 @@ import (
 	authdomain "github.com/CSCE-3701-Amara/amara/internal/auth/domain"
 	authports "github.com/CSCE-3701-Amara/amara/internal/auth/ports"
 	"github.com/CSCE-3701-Amara/amara/internal/invw/adapters/database"
+	"github.com/CSCE-3701-Amara/amara/internal/invw/ports"
 )
 
 type AssessmentHandler struct {
-	runner   database.CodeRunner
-	runs     chan struct{}
-	repo     *database.AssessmentRepository
-	sessions authports.SessionValidator
+	runner         database.CodeRunner
+	runs           chan struct{}
+	repo           *database.AssessmentRepository
+	sessions       authports.SessionValidator
+	assistance     ports.AssistanceProvider
+	consentVersion string
 }
 
 func NewAssessmentHandler(repo *database.AssessmentRepository, sessions authports.SessionValidator) *AssessmentHandler {
 	return &AssessmentHandler{repo: repo, sessions: sessions}
+}
+
+func NewAssessmentHandlerWithAssistance(repo *database.AssessmentRepository, sessions authports.SessionValidator, assistance ports.AssistanceProvider, consentVersion string) *AssessmentHandler {
+	return &AssessmentHandler{repo: repo, sessions: sessions, assistance: assistance, consentVersion: consentVersion}
 }
 
 func (h *AssessmentHandler) RegisterRoutes(v1 *gin.RouterGroup) {
@@ -64,6 +72,14 @@ func (h *AssessmentHandler) RegisterRoutes(v1 *gin.RouterGroup) {
 	v1.PUT("/assessment-attempts/:attemptId/submissions/:questionId", candidate, h.save)
 	v1.POST("/assessment-attempts/:attemptId/evaluation", authhttp.AuthenticatedAuth(h.sessions), h.evaluate)
 	v1.GET("/assessment-attempts/:attemptId/evaluation", authhttp.CompanyAuth(h.sessions, writeError), h.review)
+	v1.POST("/assessment-attempts/:attemptId/questions/:questionId/ai-review", authhttp.AuthenticatedAuth(h.sessions), h.queueAIReview)
+	v1.GET("/assessment-attempts/:attemptId/ai-reviews", authhttp.AuthenticatedAuth(h.sessions), h.aiReviews)
+	v1.GET("/assessment-attempts/:attemptId/ai-feedback-draft", authhttp.AuthenticatedAuth(h.sessions), h.aiFeedbackDraft)
+	v1.PUT("/assessment-attempts/:attemptId/ai-feedback-draft", authhttp.AuthenticatedAuth(h.sessions), h.saveAIFeedbackDraft)
+	v1.GET("/grading/ai-feedback-drafts", authhttp.CompanyAuth(h.sessions, writeError), h.pendingAIFeedbackDrafts)
+	v1.GET("/assessment-assistance-capabilities", authhttp.AuthenticatedAuth(h.sessions), func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"schemaVersion": "v1", "responseReview": h.assistance != nil, "candidateOptInRequired": true, "provider": "Google AI Studio / Gemini", "mode": "local_demo_paid_data_terms"})
+	})
 	v1.POST("/assessment-attempts/:attemptId/result-disclosure", authhttp.CompanyAuth(h.sessions, writeError), h.releaseResult)
 	v1.POST("/interviews/:interviewId/outcome", authhttp.AuthenticatedAuth(h.sessions), h.interviewOutcome)
 }
@@ -218,7 +234,28 @@ func (h *AssessmentHandler) attempt(param string, start, submit bool) gin.Handle
 			return
 		}
 		identity, _ := authhttp.Identity(c)
-		attempt, err := h.repo.CandidateAttempt(c.Request.Context(), identity.AccountID, id, start, submit)
+		consentVersion := ""
+		if start {
+			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
+			bodyBytes, err := io.ReadAll(c.Request.Body)
+			if err != nil {
+				writeError(c, http.StatusBadRequest, "invalid_assessment_start", "The assessment start request is invalid.")
+				return
+			}
+			if len(bodyBytes) > 0 {
+				var body struct {
+					AIReviewConsent bool `json:"aiReviewConsent"`
+				}
+				if err := json.Unmarshal(bodyBytes, &body); err != nil {
+					writeError(c, http.StatusBadRequest, "invalid_assessment_start", "The assessment start request is invalid.")
+					return
+				}
+				if body.AIReviewConsent && h.assistance != nil {
+					consentVersion = h.consentVersion
+				}
+			}
+		}
+		attempt, err := h.repo.CandidateAttemptWithConsent(c.Request.Context(), identity.AccountID, id, start, submit, consentVersion)
 		writeAssessment(c, attempt, err)
 	}
 }
@@ -331,7 +368,7 @@ func (h *AssessmentHandler) releaseResult(c *gin.Context) {
 		return
 	}
 	identity, _ := authhttp.Identity(c)
-	if identity.CompanyID == "" {
+	if identity.CompanyID == "" || identity.AccountType != authdomain.AccountTypeCompany {
 		writeError(c, http.StatusForbidden, "forbidden", "A company account is required.")
 		return
 	}
@@ -394,6 +431,8 @@ func writeAssessment(c *gin.Context, result any, err error) {
 		writeError(c, http.StatusConflict, "assessment_conflict", err.Error())
 	case errors.Is(err, database.ErrAssessmentDeadlineConflict):
 		writeError(c, http.StatusConflict, "assessment_deadline_conflict", "This assessment deadline has passed, is no longer active, or cannot be shortened.")
+	case errors.Is(err, database.ErrAssessmentAIReviewNotReady), errors.Is(err, database.ErrAssessmentAIReviewConflict):
+		writeError(c, http.StatusConflict, "ai_review_conflict", "This AI review is no longer available. Refresh and try again.")
 	default:
 		slog.ErrorContext(c.Request.Context(), "assessment request failed", "error", err)
 		writeError(c, http.StatusInternalServerError, "internal_error", "The assessment request failed.")

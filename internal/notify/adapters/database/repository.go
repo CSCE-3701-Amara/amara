@@ -185,6 +185,7 @@ func (r *Repository) DeliverNext(ctx context.Context, sender NotificationMailer,
 		content.FactLabel = metadata["factLabel"]
 		content.FactValue = metadata["factValue"]
 		content.Detail = metadata["detail"]
+		content.Quote = metadata["quote"]
 		if metadata["actionLabel"] != "" {
 			content.ActionLabel = metadata["actionLabel"]
 		}

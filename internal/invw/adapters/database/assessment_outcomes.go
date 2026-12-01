@@ -57,6 +57,10 @@ type AssessmentAttempt struct {
 }
 
 func (r *AssessmentRepository) CandidateAttempt(ctx context.Context, candidate, id string, start, submit bool) (AssessmentAttempt, error) {
+	return r.CandidateAttemptWithConsent(ctx, candidate, id, start, submit, "")
+}
+
+func (r *AssessmentRepository) CandidateAttemptWithConsent(ctx context.Context, candidate, id string, start, submit bool, consentVersion string) (AssessmentAttempt, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return AssessmentAttempt{}, err
@@ -75,6 +79,15 @@ func (r *AssessmentRepository) CandidateAttempt(ctx context.Context, candidate, 
 		FOR UPDATE OF a`, candidate, id, start, submit).Scan(&attemptID)
 	if err != nil {
 		return AssessmentAttempt{}, err
+	}
+	if start && consentVersion != "" {
+		if _, err := tx.Exec(ctx, `
+			UPDATE assessment_attempts SET
+				ai_assistance_consent_at=coalesce(ai_assistance_consent_at,statement_timestamp()),
+				ai_assistance_consent_version=coalesce(ai_assistance_consent_version,$2)
+			WHERE id=$1::uuid AND candidate_id=$3::uuid`, attemptID, consentVersion, candidate); err != nil {
+			return AssessmentAttempt{}, err
+		}
 	}
 	if start || submit {
 		if _, err = tx.Exec(ctx, `
@@ -344,7 +357,15 @@ func persistAssessmentResult(ctx context.Context, tx pgx.Tx, attemptID string) e
 }
 
 func (r *AssessmentRepository) ReleaseAssessmentResult(ctx context.Context, attemptID, company, feedback string, aiGenerated bool) error {
-	tag, err := r.pool.Exec(ctx, `
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var released struct {
+		CandidateID, ApplicationID, InstanceID, Role, Email, DisclosedAt string
+	}
+	err = tx.QueryRow(ctx, `
 		UPDATE assessment_results ar
 		SET feedback = $3,
 			feedback_is_ai_generated = $4,
@@ -357,6 +378,7 @@ func (r *AssessmentRepository) ReleaseAssessmentResult(ctx context.Context, atte
 		JOIN pipeline_executions pe ON pe.id = se.pipeline_execution_id
 		JOIN applications app ON app.id = pe.application_id
 		JOIN job_postings j ON j.id = app.posting_id
+		JOIN candidates c ON c.id = app.cand_id
 		WHERE t.id = $1::uuid AND j.company_id::text = $2
 			AND ar.instance_id = i.id
 			AND t.status = 'scored' AND t.evaluated_at IS NOT NULL
@@ -366,12 +388,52 @@ func (r *AssessmentRepository) ReleaseAssessmentResult(ctx context.Context, atte
 				(ar.disclosed_at IS NULL AND ar.is_disclosed IS NOT TRUE)
 				OR (ar.feedback IS NOT DISTINCT FROM $3 AND ar.feedback_is_ai_generated = $4)
 			)
-	`, attemptID, company, feedback, aiGenerated)
+		RETURNING app.cand_id::text,i.application_id::text,i.id::text,j.title,c.email,ar.disclosed_at::text
+	`, attemptID, company, feedback, aiGenerated).Scan(&released.CandidateID, &released.ApplicationID, &released.InstanceID,
+		&released.Role, &released.Email, &released.DisclosedAt)
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrAssessmentConflict
+		}
 		return fmt.Errorf("release candidate assessment result: %w", err)
 	}
-	if tag.RowsAffected() == 0 {
-		return ErrAssessmentConflict
+	metadata := map[string]string{
+		"factLabel": "Role",
+		"factValue": released.Role,
+	}
+	if len([]rune(feedback)) <= 5000 && strings.TrimSpace(feedback) != "" {
+		metadata["quote"] = feedback
+		metadata["detail"] = "This feedback was approved by the hiring team. Open AMARA to view your full assessment result."
+	} else {
+		metadata["detail"] = "Your approved feedback and assessment result are available in AMARA."
+	}
+	metadataJSON, err := json.Marshal(metadata)
+	if err != nil {
+		return fmt.Errorf("encode released assessment feedback notification: %w", err)
+	}
+	var recipient any = strings.TrimSpace(released.Email)
+	emailStatus := "pending"
+	if recipient == "" {
+		recipient, emailStatus = nil, "skipped"
+	}
+	actionURL := fmt.Sprintf("/candidate/assessments/%s?state=result&application=%s", released.InstanceID, released.ApplicationID)
+	_, err = tx.Exec(ctx, `
+		INSERT INTO notifications (
+			account_type,account_id,event_key,event_type,title,body,action_url,metadata,
+			resource_id,source_revision,email_to,email_subject,email_status,email_next_attempt_at
+		)
+		VALUES ('candidate',$1::uuid,'assessment.feedback_released:'||$2,'assessment.feedback_released',
+			'Your assessment feedback is ready',
+			'Your assessment result and approved feedback for '||$3||' are now available in AMARA.',
+			$4,$5::jsonb,$6::uuid,$7,$8,'Your assessment feedback is ready',$9,
+			CASE WHEN $9='pending' THEN statement_timestamp() ELSE NULL END)
+		ON CONFLICT (event_key) DO NOTHING`, released.CandidateID, attemptID, released.Role, actionURL,
+		metadataJSON, released.InstanceID, released.DisclosedAt, recipient, emailStatus)
+	if err != nil {
+		return fmt.Errorf("queue released assessment feedback notification: %w", err)
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit released assessment feedback: %w", err)
 	}
 	return nil
 }

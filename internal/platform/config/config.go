@@ -14,13 +14,14 @@ import (
 // Config holds process configuration. Secrets are supplied through environment
 // variables by Infisical; the application does not read local .env files.
 type Config struct {
-	Environment string
-	LogLevel    slog.Level
-	HTTP        HTTPConfig
-	Database    DatabaseConfig
-	Auth        AuthConfig
-	Email       EmailConfig
-	LogFormat   string
+	Environment  string
+	LogLevel     slog.Level
+	HTTP         HTTPConfig
+	Database     DatabaseConfig
+	Auth         AuthConfig
+	Email        EmailConfig
+	AIAssistance AIAssistanceConfig
+	LogFormat    string
 }
 
 // HTTPConfig contains transport settings shared by the API server and router.
@@ -85,6 +86,16 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 		return Config{}, err
 	}
 	cfg.Email = emailCfg
+	aiCfg, err := newAIAssistanceConfig(lookup, cfg.Environment)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.AIAssistance = aiCfg
+	if cfg.AIAssistance.Enabled {
+		if _, configured := lookup("HTTP_WRITE_TIMEOUT"); !configured {
+			cfg.HTTP.WriteTimeout = cfg.AIAssistance.Timeout + 5*time.Second
+		}
+	}
 	switch cfg.LogFormat {
 	case "json", "text":
 	default:
@@ -119,6 +130,9 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 			return Config{}, fmt.Errorf("%s must be a positive duration, such as 5s", setting.name)
 		}
 		*setting.target = duration
+	}
+	if cfg.AIAssistance.Enabled && cfg.HTTP.WriteTimeout < cfg.AIAssistance.Timeout+5*time.Second {
+		return Config{}, fmt.Errorf("HTTP_WRITE_TIMEOUT must be at least five seconds longer than GEMINI_TIMEOUT when AI assistance is enabled")
 	}
 
 	origins := ""

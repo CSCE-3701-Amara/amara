@@ -11,6 +11,7 @@ import type {
 } from "@/features/cand/types/product.types";
 import { ApiFeedback, BusyState } from "@/shared/ui/workspace";
 import { IntegrityReviewList } from "@/features/ana/components/integrity-review-list";
+import { AssessmentAICodeReview } from "./assessment-ai-code-review";
 import {
   ConfirmDialog,
   EmptyState,
@@ -276,6 +277,9 @@ export function AssessmentInstances() {
               <p>{active.jobTitle || "Role unavailable"} · {active.stageName || active.stageId}</p>
               <p>Status: {displayStatus(active.status)}</p>
               <p>Current deadline: {active.deadline ? localDateTime(active.deadline) : "Not set"}</p>
+              {active.attemptId && !["available", "in_progress", "missed"].includes(active.status) && (
+                <AssessmentAICodeReview attemptId={active.attemptId} />
+              )}
               {active.status !== "in_progress" && (
                 <p role="note">
                   {active.status === "available"
