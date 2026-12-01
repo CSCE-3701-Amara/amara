@@ -40,6 +40,70 @@ secret manager. Do not put either value in `.env.example`, source control, or
 browser code. Removing an account connection deletes the locally stored refresh
 token; users can also revoke the app in their Google account settings.
 
+## Local end-to-end verification
+
+For a local browser run, use `localhost` consistently. Add this exact redirect
+URI to the development OAuth client's authorized redirects:
+
+```text
+http://localhost:3000/v1/google-calendar/callback
+```
+
+In the Infisical `dev` environment at `/backend`, set:
+
+```text
+WEB_APP_URL=http://localhost:3000
+GOOGLE_OAUTH_REDIRECT_URL=http://localhost:3000/v1/google-calendar/callback
+```
+
+Keep the development client ID, client secret, and token encryption key in that
+same environment. Add each Google account you will use to the OAuth consent
+screen's test users. Open the app as `http://localhost:3000` throughout the
+flow; using `127.0.0.1` in the browser creates a different cookie host and can
+break the authenticated OAuth callback.
+
+The app uses the Supabase project linked by the CLI for persistent data, even
+when the API and web app run on your machine. Confirm the link points to the
+development project, then apply the migration before starting the app:
+
+```sh
+supabase link --project-ref=<development-project-ref> # only if this checkout is not linked
+infisical run --env=dev --path=/backend -- supabase db push
+```
+
+This pushes migrations to the linked remote Supabase database; it does not
+start a local database. If the Supabase CLI asks for a database password, use
+the password for that development project. For the complete local runtime,
+start the API, web app, and email worker under the same Infisical environment:
+
+```sh
+infisical run --env=dev --path=/backend -- docker compose up --build
+```
+
+Then use real test accounts and verify the whole flow:
+
+1. Sign in as a company user or interviewer and connect Google Calendar from
+   Interview Availability or Employer Interviews. Confirm the UI shows the
+   Google account as connected.
+2. Publish a pipeline with a live interview stage, create or use a candidate
+   application that reaches it, and publish interview availability.
+3. Sign in as that candidate, choose an offered time, and confirm the
+   interview. Check the organizer's Google Calendar for the event and Meet
+   link, and confirm Google sent invitations to the candidate and assigned
+   interviewers.
+4. Reschedule the interview and check that the Calendar event and invitations
+   reflect the new time.
+5. Check the candidate test mailbox for the separate AMARA confirmation or
+   reschedule email sent through SMTP. Calendar invitations come from Google;
+   AMARA's notification is sent by the worker through the configured SMTP
+   provider.
+
+Google may return the Calendar event before its Meet conference details are
+ready. AMARA now checks the event for up to eight seconds; if the Meet link is
+still pending, retrying confirmation reuses the same Calendar event instead of
+creating a duplicate. Use test mailboxes and a development calendar for this
+walkthrough.
+
 ## Calendar behavior
 
 Other assigned interviewers and the candidate are invited, and guest lists are

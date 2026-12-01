@@ -25,6 +25,9 @@ const (
 	googleOAuthExchangeEndpoint = "https://oauth2.googleapis.com/token"
 	googleAPIURL                = "https://www.googleapis.com/calendar/v3"
 	googleScope                 = "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.freebusy https://www.googleapis.com/auth/userinfo.email"
+	googleMeetReadyTimeout      = 8 * time.Second
+	googleMeetPollInterval      = 200 * time.Millisecond
+	googleMeetPollMaxInterval   = time.Second
 )
 
 type GoogleConfig struct {
@@ -48,6 +51,35 @@ type Tokens struct {
 type Meeting struct {
 	EventID string `json:"id"`
 	JoinURL string `json:"hangoutLink"`
+}
+
+type calendarEvent struct {
+	EventID        string `json:"id"`
+	JoinURL        string `json:"hangoutLink"`
+	ConferenceData struct {
+		CreateRequest struct {
+			Status struct {
+				Code string `json:"statusCode"`
+			} `json:"status"`
+		} `json:"createRequest"`
+		EntryPoints []struct {
+			Type string `json:"entryPointType"`
+			URI  string `json:"uri"`
+		} `json:"entryPoints"`
+	} `json:"conferenceData"`
+}
+
+func (event calendarEvent) meeting() Meeting {
+	joinURL := event.JoinURL
+	if joinURL == "" {
+		for _, entryPoint := range event.ConferenceData.EntryPoints {
+			if entryPoint.Type == "video" && entryPoint.URI != "" {
+				joinURL = entryPoint.URI
+				break
+			}
+		}
+	}
+	return Meeting{EventID: event.EventID, JoinURL: joinURL}
 }
 
 type eventRequest struct {
@@ -192,8 +224,8 @@ func (g *Google) CreateMeeting(ctx context.Context, access, requestID, title, de
 	request, _ := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
 	request.Header.Set("Authorization", "Bearer "+access)
 	request.Header.Set("Content-Type", "application/json")
-	var meeting Meeting
-	if err := g.doJSON(request, &meeting); err != nil {
+	var event calendarEvent
+	if err := g.doJSON(request, &event); err != nil {
 		var statusErr *googleStatusError
 		if !errors.As(err, &statusErr) || statusErr.code != http.StatusConflict {
 			return Meeting{}, err
@@ -201,14 +233,58 @@ func (g *Google) CreateMeeting(ctx context.Context, access, requestID, title, de
 		// The insert may have succeeded before the caller lost its response or
 		// its database transaction failed. Recover the stable event and align it
 		// to the requested slot instead of creating another calendar event.
-		if err := g.recoverMeeting(ctx, access, eventID, start, end, &meeting); err != nil {
+		meeting, err := g.recoverMeeting(ctx, access, eventID, start, end)
+		if err != nil {
 			return Meeting{}, err
 		}
+		return meeting, nil
 	}
-	if meeting.EventID == "" || meeting.JoinURL == "" {
-		return Meeting{}, errors.New("Google created an event without a Meet link")
+	return g.waitForMeet(ctx, access, event)
+}
+
+func (g *Google) waitForMeet(ctx context.Context, access string, event calendarEvent) (Meeting, error) {
+	meeting := event.meeting()
+	if meeting.EventID == "" {
+		return Meeting{}, errors.New("Google Calendar created an event without an ID")
 	}
-	return meeting, nil
+	if meeting.JoinURL != "" {
+		return meeting, nil
+	}
+	if strings.EqualFold(event.ConferenceData.CreateRequest.Status.Code, "failure") {
+		return Meeting{}, errors.New("Google Calendar could not create a Meet conference")
+	}
+
+	pollCtx, cancel := context.WithTimeout(ctx, googleMeetReadyTimeout)
+	defer cancel()
+	interval := googleMeetPollInterval
+	for {
+		timer := time.NewTimer(interval)
+		select {
+		case <-pollCtx.Done():
+			timer.Stop()
+			return Meeting{}, fmt.Errorf("Google Meet link was not ready before timeout: %w", pollCtx.Err())
+		case <-timer.C:
+		}
+
+		latest, err := g.getCalendarEvent(pollCtx, access, meeting.EventID)
+		if err != nil {
+			return Meeting{}, err
+		}
+		meeting = latest.meeting()
+		if meeting.EventID == "" {
+			return Meeting{}, errors.New("Google Calendar returned an event without an ID")
+		}
+		if meeting.JoinURL != "" {
+			return meeting, nil
+		}
+		if strings.EqualFold(latest.ConferenceData.CreateRequest.Status.Code, "failure") {
+			return Meeting{}, errors.New("Google Calendar could not create a Meet conference")
+		}
+		interval *= 2
+		if interval > googleMeetPollMaxInterval {
+			interval = googleMeetPollMaxInterval
+		}
+	}
 }
 
 func (g *Google) UpdateMeeting(ctx context.Context, access, eventID string, start, end time.Time) error {
@@ -220,17 +296,30 @@ func (g *Google) UpdateMeeting(ctx context.Context, access, eventID string, star
 	return g.doJSON(request, &response)
 }
 
-func (g *Google) recoverMeeting(ctx context.Context, access, eventID string, start, end time.Time, meeting *Meeting) error {
+func (g *Google) getCalendarEvent(ctx context.Context, access, eventID string) (calendarEvent, error) {
 	endpoint := g.calendarURL + "/calendars/primary/events/" + url.PathEscape(eventID)
 	request, _ := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	request.Header.Set("Authorization", "Bearer "+access)
-	if err := g.doJSON(request, meeting); err != nil {
-		return err
+	var event calendarEvent
+	if err := g.doJSON(request, &event); err != nil {
+		return calendarEvent{}, err
 	}
-	if meeting.EventID == "" || meeting.JoinURL == "" {
-		return errors.New("existing Google Calendar event has no Meet link")
+	return event, nil
+}
+
+func (g *Google) recoverMeeting(ctx context.Context, access, eventID string, requestedStart, requestedEnd time.Time) (Meeting, error) {
+	event, err := g.getCalendarEvent(ctx, access, eventID)
+	if err != nil {
+		return Meeting{}, err
 	}
-	return g.UpdateMeeting(ctx, access, eventID, start, end)
+	meeting, err := g.waitForMeet(ctx, access, event)
+	if err != nil {
+		return Meeting{}, err
+	}
+	if err := g.UpdateMeeting(ctx, access, eventID, requestedStart, requestedEnd); err != nil {
+		return Meeting{}, err
+	}
+	return meeting, nil
 }
 
 func (g *Google) FreeBusy(ctx context.Context, access string, calendars []string, start, end time.Time) (map[string][]busyPeriod, error) {

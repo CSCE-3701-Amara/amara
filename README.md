@@ -16,7 +16,7 @@ make run
 The API defaults to `:8080`. Check liveness with:
 
 ```sh
-curl http://localhost:8080/healthz
+curl http://localhost:8080/health
 # {"status":"ok"}
 ```
 
@@ -57,6 +57,10 @@ environment (for example `DATABASE_URL: ${DATABASE_URL}`); a local `.env` file
 stays non-secret. Future provider integrations add their variables to the
 same environment block.
 
+For the Google Calendar/Meet and SMTP localhost walkthrough, including the
+development OAuth callback and real booking checks, see
+[Live interviews](docs/live-interviews.md#local-end-to-end-verification).
+
 ## Database migrations
 
 Schema lives in `supabase/migrations/` and runs against the linked Supabase
@@ -66,14 +70,18 @@ Supabase. See [the ADR](docs/sdd/adr/0001-supabase-postgres.md).
 
 ```sh
 supabase login                      # once per machine
-make db-push                        # apply supabase/migrations to amara-dev
+infisical run --env=dev --path=/backend -- supabase db push
 supabase migration new <name>       # create the next migration file
 ```
 
 `supabase link` was already run for this checkout; new checkouts need
 `supabase link --project-ref=<ref>` plus the database password. Do not apply
 schema changes through the dashboard SQL editor; they must exist as migration
-files in this repository.
+files in this repository. `supabase db push` applies to the linked remote
+project, so confirm the link is the intended development project before
+running it. The Infisical command supplies the `/backend` environment to the
+Supabase CLI as well as the API. If the CLI asks for a database password, use
+the password for that linked project.
 
 ## Infisical
 
