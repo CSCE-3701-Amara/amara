@@ -36,5 +36,5 @@ jobs:
 
       - name: Check public origin headers
         env:
-          PUBLIC_ORIGIN: ${{ variables.PUBLIC_ORIGIN }}
+          PUBLIC_ORIGIN: ${{ vars.PUBLIC_ORIGIN }}
         run: bash scripts/check-security-headers.sh
