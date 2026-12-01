@@ -158,5 +158,32 @@ func SpawnAssessmentInstances(ctx context.Context, pool *pgxpool.Pool) error {
 	`); err != nil {
 		return fmt.Errorf("record completed interview scores: %w", err)
 	}
+	if _, err := tx.Exec(ctx, `
+		WITH ready AS MATERIALIZED (
+			SELECT se.id AS execution_id, s.scheduled_start_at, s.scheduled_end_at,
+				coalesce(s.interview_configuration->'rubric','[]'::jsonb) AS rubric,
+				coalesce(s.interview_configuration->'interviewerIds','[]'::jsonb) AS interviewers
+			FROM stage_executions se
+			JOIN pipeline_executions pe ON pe.id=se.pipeline_execution_id AND pe.status='active'
+			JOIN pipeline_stages s ON s.id=se.stage_id AND s.version_id=pe.pipeline_version_id
+			WHERE se.status='available' AND s.module_type='live_interview'
+				AND s.scheduled_start_at IS NOT NULL AND s.scheduled_end_at IS NOT NULL
+				AND jsonb_array_length(coalesce(s.interview_configuration->'interviewerIds','[]'::jsonb)) > 0
+				AND NOT EXISTS (SELECT 1 FROM interviews i WHERE i.stage_execution_id=se.id)
+			FOR UPDATE OF se SKIP LOCKED
+		), created AS (
+			INSERT INTO interviews(id,stage_execution_id,scheduled_start_at,scheduled_end_at,rubric_snapshot)
+			SELECT gen_random_uuid(),execution_id,scheduled_start_at,scheduled_end_at,rubric FROM ready
+			ON CONFLICT (stage_execution_id) DO NOTHING RETURNING id,stage_execution_id
+		)
+		INSERT INTO interviewer_assignments(interview_id,interviewer_id,interviewer_email)
+		SELECT created.id, assigned.id, assigned.email
+		FROM created JOIN ready ON ready.execution_id=created.stage_execution_id
+		CROSS JOIN LATERAL jsonb_array_elements_text(ready.interviewers) selected(id)
+		JOIN interviewers assigned ON assigned.id=selected.id::uuid
+		ON CONFLICT (interview_id,interviewer_id) DO NOTHING
+	`); err != nil {
+		return fmt.Errorf("create interviews for available pipeline stages: %w", err)
+	}
 	return tx.Commit(ctx)
 }

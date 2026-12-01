@@ -1,7 +1,9 @@
 "use client";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
-import { resourceId } from "@/shared/lib/api-client";
+import { apiRequest, resourceId } from "@/shared/lib/api-client";
+import { toError } from "@/shared/lib/errors";
 import { useApiResource } from "@/shared/lib/use-api-resource";
 import {
   ApiFeedback,
@@ -12,13 +14,19 @@ import {
   ConfirmDialog,
   ProductHeading,
   StatusBadge,
-  UnavailableNotice,
 } from "@/shared/ui/product-ui";
 import type { Offer, OfferPage } from "../types/product.types";
 import styles from "./candidate.module.css";
 export function CandidateOffers({ id }: { id?: string }) {
   const [dialog, setDialog] = useState<string | null>(null);
-  const [offset, setOffset] = useState(0);
+  const params = useSearchParams();
+  const requestedOffset = Number(params.get("offset"));
+  const offset = Number.isSafeInteger(requestedOffset) && requestedOffset >= 0 ? requestedOffset : 0;
+  const requestedReturnOffset = Number(params.get("returnOffset"));
+  const returnOffset = Number.isSafeInteger(requestedReturnOffset) && requestedReturnOffset > 0
+    ? requestedReturnOffset
+    : 0;
+  const offersHref = returnOffset ? `/candidate/offers?offset=${returnOffset}` : "/candidate/offers";
   const list = useApiResource<OfferPage>(
     id ? null : `/v1/offers?limit=20&offset=${offset}`,
   );
@@ -26,6 +34,8 @@ export function CandidateOffers({ id }: { id?: string }) {
     id ? `/v1/offers/${resourceId(id)}` : null,
   );
   const [selected, setSelected] = useState<Offer>();
+  const [actionError, setActionError] = useState<Error>();
+  const [responding, setResponding] = useState(false);
   const offer = detail.data || selected;
   const error = detail.error || list.error;
   return (
@@ -38,20 +48,15 @@ export function CandidateOffers({ id }: { id?: string }) {
             : undefined
         }
       />
-      <UnavailableNotice>
-        Offer review and responses aren’t available yet. Accepting or declining
-        an offer is currently unavailable.
-      </UnavailableNotice>
       <BusyState loading={list.loading || detail.loading} />
-      {error?.status !== 404 && (
-        <ApiFeedback error={error} retry={id ? detail.reload : list.reload} />
-      )}
+      <ApiFeedback error={error} retry={id ? detail.reload : list.reload} />
+      <ApiFeedback error={actionError} />
       {!id && list.data && (
         <>
           {list.data.data.map((item) => (
             <article className={styles.panel} key={item.id}>
               <div className={s.actions}>
-                <h2>{item.jobTitle}</h2>
+              <h2>{item.jobTitle}</h2>
                 <StatusBadge>{item.status}</StatusBadge>
               </div>
               <p>{item.compensationSummary}</p>
@@ -64,7 +69,7 @@ export function CandidateOffers({ id }: { id?: string }) {
                 <button
                   type="button"
                   className={s.primary}
-                  disabled={item.status !== "pending"}
+                  disabled={item.status !== "pending" || responding}
                   onClick={() => {
                     setSelected(item);
                     setDialog("accept");
@@ -74,13 +79,13 @@ export function CandidateOffers({ id }: { id?: string }) {
                 </button>
                 <Link
                   className={s.button}
-                  href={`/candidate/offers/${resourceId(item.id)}`}
+                  href={`/candidate/offers/${resourceId(item.id)}${offset ? `?returnOffset=${offset}` : ""}`}
                 >
                   Details
                 </Link>
                 <button
                   type="button"
-                  disabled={item.status !== "pending"}
+                  disabled={item.status !== "pending" || responding}
                   onClick={() => {
                     setSelected(item);
                     setDialog("decline");
@@ -95,24 +100,20 @@ export function CandidateOffers({ id }: { id?: string }) {
             <p>No offers are available to review.</p>
           )}
           <div className={s.actions}>
-            <button
-              type="button"
-              disabled={offset === 0}
-              onClick={() => setOffset(Math.max(0, offset - 20))}
-            >
-              Previous page
-            </button>
-            <button
-              type="button"
-              disabled={offset + 20 >= list.data.pagination.total}
-              onClick={() => setOffset(offset + 20)}
-            >
-              Next page
-            </button>
+            {offset === 0 ? (
+              <button type="button" disabled>Previous page</button>
+            ) : (
+              <Link href={`?offset=${Math.max(0, offset - 20)}`}>Previous page</Link>
+            )}
+            {offset + 20 >= list.data.pagination.total ? (
+              <button type="button" disabled>Next page</button>
+            ) : (
+              <Link href={`?offset=${offset + 20}`}>Next page</Link>
+            )}
           </div>
         </>
       )}
-      {id && (
+      {id && offer && (
         <div className={styles.detailGrid}>
           <section className={styles.panel}>
             <h2>{offer?.jobTitle || "Offer details"}</h2>
@@ -145,7 +146,7 @@ export function CandidateOffers({ id }: { id?: string }) {
             <div className={s.actions}>
               <button
                 type="button"
-                disabled={!offer || offer.status !== "pending"}
+                disabled={!offer || offer.status !== "pending" || responding}
                 onClick={() => setDialog("decline")}
               >
                 Decline offer
@@ -153,15 +154,18 @@ export function CandidateOffers({ id }: { id?: string }) {
               <button
                 type="button"
                 className={s.primary}
-                disabled={!offer || offer.status !== "pending"}
+                disabled={!offer || offer.status !== "pending" || responding}
                 onClick={() => setDialog("accept")}
               >
                 Accept offer
               </button>
             </div>
-            <Link href="/candidate/offers">Back to offers</Link>
+            <Link href={offersHref}>Back to offers</Link>
           </aside>
         </div>
+      )}
+      {id && !detail.loading && !offer && (
+        <Link href={offersHref}>Back to offers</Link>
       )}
       {dialog && (
         <ConfirmDialog
@@ -175,7 +179,26 @@ export function CandidateOffers({ id }: { id?: string }) {
           }
           confirmLabel={dialog === "decline" ? "Decline offer" : "Accept offer"}
           intent={dialog === "decline" ? "danger" : "success"}
-          unavailable="Offer responses aren’t available yet. Your offer will remain unchanged."
+          onConfirm={async () => {
+            if (!offer) throw new Error("This offer is no longer available.");
+            setResponding(true);
+            setActionError(undefined);
+            try {
+              await apiRequest<Offer>(`/v1/offers/${resourceId(offer.id)}/response`, {
+                method: "POST",
+                body: { response: dialog === "decline" ? "declined" : "accepted" },
+              });
+              setSelected(undefined);
+              if (id) detail.reload();
+              else list.reload();
+            } catch (cause) {
+              const error = toError(cause);
+              setActionError(error);
+              throw error;
+            } finally {
+              setResponding(false);
+            }
+          }}
           onClose={() => setDialog(null)}
         />
       )}

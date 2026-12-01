@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"github.com/CSCE-3701-Amara/amara/internal/invw/adapters/judge0"
@@ -23,6 +24,7 @@ import (
 	candhttp "github.com/CSCE-3701-Amara/amara/internal/cand/adapters/http"
 	candapplication "github.com/CSCE-3701-Amara/amara/internal/cand/application"
 	authemail "github.com/CSCE-3701-Amara/amara/internal/integration/email"
+	"github.com/CSCE-3701-Amara/amara/internal/integration/meetings"
 
 	invwdatabase "github.com/CSCE-3701-Amara/amara/internal/invw/adapters/database"
 	invwhttp "github.com/CSCE-3701-Amara/amara/internal/invw/adapters/http"
@@ -30,6 +32,8 @@ import (
 	jobdatabase "github.com/CSCE-3701-Amara/amara/internal/job/adapters/database"
 	jobhttp "github.com/CSCE-3701-Amara/amara/internal/job/adapters/http"
 	jobapplication "github.com/CSCE-3701-Amara/amara/internal/job/application"
+	notifydatabase "github.com/CSCE-3701-Amara/amara/internal/notify/adapters/database"
+	notifyhttp "github.com/CSCE-3701-Amara/amara/internal/notify/adapters/http"
 	"github.com/CSCE-3701-Amara/amara/internal/platform/config"
 	"github.com/CSCE-3701-Amara/amara/internal/platform/database"
 	httpserver "github.com/CSCE-3701-Amara/amara/internal/platform/http"
@@ -186,6 +190,13 @@ func run() error {
 	pipelineHandler := invwhttp.NewPipelineHandler(invwdatabase.NewPipelineRepository(dbSvc.Pool()), authRepo)
 	moduleHandler := invwhttp.NewModuleHandler(invwdatabase.NewModuleRepository(dbSvc.Pool()), authRepo)
 	assessmentHandler := invwhttp.NewAssessmentHandler(invwdatabase.NewAssessmentRepository(dbSvc.Pool()), authRepo)
+	offerHandler := invwhttp.NewOfferHandler(invwdatabase.NewOfferRepository(dbSvc.Pool()), authRepo)
+	googleMeetingProvider, err := googleCalendarProvider()
+	if err != nil {
+		return err
+	}
+	interviewHandler := invwhttp.NewInterviewHandler(invwdatabase.NewInterviewRepository(dbSvc.Pool()), authRepo, googleMeetingProvider, nil)
+	notificationHandler := notifyhttp.NewHandler(notifydatabase.New(dbSvc.Pool()), authRepo)
 	if baseURL := strings.TrimSpace(os.Getenv("JUDGE0_URL")); baseURL != "" {
 		var languages map[string]int
 		if raw := os.Getenv("JUDGE0_LANGUAGE_IDS"); raw != "" {
@@ -227,6 +238,9 @@ func run() error {
 		applicationHandler.RegisterRoutes,
 		moduleHandler.RegisterRoutes,
 		assessmentHandler.RegisterRoutes,
+		offerHandler.RegisterRoutes,
+		interviewHandler.RegisterRoutes,
+		notificationHandler.RegisterRoutes,
 		trackingHandler.RegisterRoutes,
 		pipelineHandler.RegisterRoutes,
 		pipelineProgressHandler.RegisterRoutes,
@@ -236,4 +250,21 @@ func run() error {
 	}
 
 	return server.Run(ctx)
+}
+
+func googleCalendarProvider() (*meetings.Google, error) {
+	clientID, secret, redirect, key := os.Getenv("GOOGLE_OAUTH_CLIENT_ID"), os.Getenv("GOOGLE_OAUTH_CLIENT_SECRET"), os.Getenv("GOOGLE_OAUTH_REDIRECT_URL"), os.Getenv("GOOGLE_TOKEN_ENCRYPTION_KEY")
+	configured := clientID != "" || secret != "" || redirect != "" || key != ""
+	if !configured {
+		return nil, nil
+	}
+	decoded, err := base64.StdEncoding.DecodeString(key)
+	if err != nil || len(decoded) != 32 {
+		return nil, fmt.Errorf("GOOGLE_TOKEN_ENCRYPTION_KEY must be base64-encoded 32-byte key material")
+	}
+	provider, err := meetings.NewGoogle(meetings.GoogleConfig{ClientID: clientID, ClientSecret: secret, RedirectURL: redirect, TokenKey: decoded})
+	if err != nil {
+		return nil, err
+	}
+	return provider, nil
 }

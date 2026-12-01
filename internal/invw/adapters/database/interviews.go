@@ -302,7 +302,7 @@ func enqueueInterviewParticipantNotice(ctx context.Context, tx pgx.Tx, interview
 	SELECT account_type,account_id,$2||':'||id::text||':'||scheduled_start_at::text||':'||account_type||':'||account_id::text,
 		$2,$3,$4,action_url,
 		jsonb_build_object('factLabel','Interview','factValue',job_title,'detail','Starts '||to_char(scheduled_start_at AT TIME ZONE 'UTC','Dy, Mon DD, YYYY HH12:MI AM')||' UTC. Join via Google Meet: '||coalesce(join_url,'')),
-		id,scheduled_start_at::text,email,$3,CASE WHEN email IS NULL OR btrim(email)='' THEN 'skipped' ELSE 'pending' END,
+		id,scheduled_start_at::text,NULLIF(btrim(email),''),$3,CASE WHEN email IS NULL OR btrim(email)='' THEN 'skipped' ELSE 'pending' END,
 		CASE WHEN email IS NULL OR btrim(email)='' THEN NULL ELSE statement_timestamp() END
 	FROM recipients ON CONFLICT(event_key) DO NOTHING`, interviewID, eventType, title, body)
 	return err

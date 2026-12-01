@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
@@ -51,7 +52,9 @@ func (h *AssessmentHandler) RegisterRoutes(v1 *gin.RouterGroup) {
 		}
 		c.JSON(200, names)
 	})
-	v1.GET("/applications/:application_id/assessment-instances", candidate, h.listInstances)
+	v1.GET("/assessment-instances", company, h.listCompanyInstances)
+	v1.GET("/applications/:application_id/assessment-instances", authhttp.AuthenticatedAuth(h.sessions), h.listInstances)
+	v1.POST("/assessment-attempts/:attemptId/extensions", company, h.extendAttemptDeadline)
 	v1.POST("/assessment-instances/:instanceId/start", candidate, h.attempt("instanceId", true, false))
 	v1.GET("/assessment-attempts/:attemptId", candidate, h.attempt("attemptId", false, false))
 	v1.POST("/assessment-attempts/:attemptId/submission", candidate, h.attempt("attemptId", false, true))
@@ -60,6 +63,34 @@ func (h *AssessmentHandler) RegisterRoutes(v1 *gin.RouterGroup) {
 	v1.GET("/assessment-attempts/:attemptId/evaluation", authhttp.CompanyAuth(h.sessions, writeError), h.review)
 	v1.POST("/assessment-attempts/:attemptId/result-disclosure", authhttp.CompanyAuth(h.sessions, writeError), h.releaseResult)
 	v1.POST("/interviews/:interviewId/outcome", authhttp.AuthenticatedAuth(h.sessions), h.interviewOutcome)
+}
+
+func (h *AssessmentHandler) listCompanyInstances(c *gin.Context) {
+	limit, err := strconv.Atoi(c.DefaultQuery("limit", "20"))
+	if err != nil || limit < 1 || limit > 100 {
+		writeError(c, http.StatusBadRequest, "invalid_pagination", "Limit must be between 1 and 100.")
+		return
+	}
+	offset, err := strconv.Atoi(c.DefaultQuery("offset", "0"))
+	if err != nil || offset < 0 {
+		writeError(c, http.StatusBadRequest, "invalid_pagination", "Offset must be a non-negative integer.")
+		return
+	}
+	application := strings.TrimSpace(c.Query("applicationId"))
+	if application != "" {
+		var id pgtype.UUID
+		if id.Scan(application) != nil || !id.Valid {
+			writeError(c, http.StatusBadRequest, "invalid_application_id", "Provide a valid application ID.")
+			return
+		}
+	}
+	identity, ok := authhttp.Identity(c)
+	if !ok {
+		writeError(c, http.StatusUnauthorized, "authentication_required", "Authentication is required.")
+		return
+	}
+	page, err := h.repo.ListCompanyAssessmentInstances(c.Request.Context(), identity.AccountID, application, limit, offset)
+	writeAssessment(c, page, err)
 }
 
 func (h *AssessmentHandler) pendingGrading(c *gin.Context) {
@@ -126,9 +157,55 @@ func (h *AssessmentHandler) listInstances(c *gin.Context) {
 	if !ok {
 		return
 	}
-	identity, _ := authhttp.Identity(c)
-	items, err := h.repo.ListInstances(c.Request.Context(), identity.AccountID, id)
+	identity, ok := authhttp.Identity(c)
+	if !ok {
+		writeError(c, http.StatusUnauthorized, "authentication_required", "Authentication is required.")
+		return
+	}
+	var items json.RawMessage
+	var err error
+	switch identity.AccountType {
+	case authdomain.AccountTypeCandidate:
+		items, err = h.repo.ListInstances(c.Request.Context(), identity.AccountID, id)
+	case authdomain.AccountTypeCompany:
+		items, err = h.repo.ListInstancesForCompany(c.Request.Context(), identity.AccountID, id)
+	default:
+		writeError(c, http.StatusForbidden, "forbidden", "Only the candidate or hiring company can view these assessment instances.")
+		return
+	}
 	writeAssessment(c, items, err)
+}
+
+func (h *AssessmentHandler) extendAttemptDeadline(c *gin.Context) {
+	attempt, ok := assessmentID(c, "attemptId")
+	if !ok {
+		return
+	}
+	var body struct {
+		AdditionalActiveSeconds int64   `json:"additionalActiveSeconds"`
+		NewDeadline             *string `json:"newDeadline"`
+		Reason                  string  `json:"reason" binding:"required"`
+	}
+	if c.ShouldBindJSON(&body) != nil || strings.TrimSpace(body.Reason) == "" || len(body.Reason) > 2000 || body.AdditionalActiveSeconds < 0 || body.AdditionalActiveSeconds == 0 && body.NewDeadline == nil {
+		writeError(c, http.StatusBadRequest, "invalid_assessment_extension", "Provide additional active seconds or a new deadline, and a reason of at most 2,000 characters.")
+		return
+	}
+	var deadline *time.Time
+	if body.NewDeadline != nil {
+		parsed, err := time.Parse(time.RFC3339, *body.NewDeadline)
+		if err != nil {
+			writeError(c, http.StatusBadRequest, "invalid_assessment_extension", "Provide the new deadline as an ISO 8601 date and time.")
+			return
+		}
+		deadline = &parsed
+	}
+	identity, _ := authhttp.Identity(c)
+	company := identity.AccountID
+	result, err := h.repo.ExtendDeadline(c.Request.Context(), database.AssessmentDeadlineExtension{
+		AttemptID: attempt, CompanyID: company, ActorID: identity.AccountID,
+		AdditionalActiveSeconds: body.AdditionalActiveSeconds, NewDeadline: deadline, Reason: strings.TrimSpace(body.Reason),
+	})
+	writeAssessment(c, result, err)
 }
 
 func (h *AssessmentHandler) attempt(param string, start, submit bool) gin.HandlerFunc {
@@ -312,6 +389,8 @@ func writeAssessment(c *gin.Context, result any, err error) {
 		writeError(c, http.StatusConflict, "stage_threshold_conflict", "The threshold or affected candidates changed. Refresh the dashboard and preview again.")
 	case errors.Is(err, database.ErrAssessmentConflict):
 		writeError(c, http.StatusConflict, "assessment_conflict", err.Error())
+	case errors.Is(err, database.ErrAssessmentDeadlineConflict):
+		writeError(c, http.StatusConflict, "assessment_deadline_conflict", "This assessment deadline has passed, is no longer active, or cannot be shortened.")
 	default:
 		slog.ErrorContext(c.Request.Context(), "assessment request failed", "error", err)
 		writeError(c, http.StatusInternalServerError, "internal_error", "The assessment request failed.")

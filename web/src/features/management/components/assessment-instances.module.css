@@ -1,0 +1,87 @@
+.tableWrap .table {
+  min-width: 0;
+  table-layout: fixed;
+}
+
+.table th:first-child,
+.table td:first-child {
+  width: 58%;
+}
+
+.table th:nth-child(2),
+.table td:nth-child(2) {
+  width: 17%;
+}
+
+.table th:last-child,
+.table td:last-child {
+  width: 25%;
+}
+
+.candidateCell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+}
+
+.candidateDetails {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.reference {
+  margin: 0;
+  font-weight: 650;
+}
+
+.assessmentDetail {
+  margin: 0;
+  color: var(--workspace-muted);
+  font-size: 13px;
+}
+
+.review {
+  white-space: nowrap;
+}
+
+@media (max-width: 760px) {
+  .table th:first-child,
+  .table td:first-child {
+    width: 48%;
+  }
+
+  .table th:nth-child(2),
+  .table td:nth-child(2) {
+    width: 25%;
+  }
+
+  .table th:last-child,
+  .table td:last-child {
+    width: 27%;
+  }
+
+  .table td,
+  .table th {
+    padding-inline: 8px;
+  }
+
+  .candidateCell {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    gap: 8px;
+  }
+
+  .reference {
+    font-size: 13px;
+  }
+
+  .assessmentDetail {
+    font-size: 12px;
+  }
+
+  .review {
+    justify-self: start;
+  }
+}

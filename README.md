@@ -184,6 +184,10 @@ SMTP server. Set `SMTP_HOST`, `SMTP_PORT`, and `SMTP_FROM`; authenticated
 servers also require `SMTP_USERNAME` and `SMTP_PASSWORD`. Both endpoints use
 the shared request ID, logging, recovery, and CORS middleware.
 
+The worker also needs `WEB_APP_URL` to build trusted links in notification
+emails. Local Compose defaults it to `http://localhost:3000`; staging and
+production must set it to the public AMARA workspace URL using HTTPS.
+
 The `gosec` executable must be installed before running `make gosec`.
 [.gosec.json](.gosec.json) excludes only G101 (hardcoded credentials) in the
 generated `auth_registration.sql.go`, `login.sql.go`, and `mfa.sql.go` files:

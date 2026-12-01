@@ -1,15 +1,20 @@
 package email
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"errors"
 	"fmt"
 	"html"
 	"io"
+	"mime"
+	"mime/multipart"
+	"mime/quotedprintable"
 	"net"
 	"net/mail"
 	"net/smtp"
+	"net/textproto"
 	"strings"
 	"time"
 )
@@ -63,6 +68,77 @@ func (s *SMTPSender) SendLoginCode(ctx context.Context, recipient, code string) 
 	}
 	message := []byte(fmt.Sprintf("Subject: AMARA sign-in code\r\n\r\nYour AMARA sign-in code is: %s\r\nIt expires in 10 minutes.\r\n", code))
 	return s.send(ctx, recipient, message)
+}
+
+// SendInterviewNotification sends a plain text scheduling message through the
+// same configured SMTP relay used for account email. The subject is validated
+// separately because it becomes an RFC 5322 header.
+func (s *SMTPSender) SendInterviewNotification(ctx context.Context, recipient, subject, body string) error {
+	plain := strings.TrimSpace(body)
+	content := NotificationEmail{
+		Eyebrow: "Interview update", Heading: subject,
+		Intro: plain, ActionLabel: "Open interview details",
+		ActionPath: "/candidate/applications",
+	}
+	return s.SendBrandedNotification(ctx, recipient, subject, content, "")
+}
+
+// SendBrandedNotification sends an accessible multipart email. Dynamic content
+// is rendered by RenderNotificationEmail, which escapes every HTML value.
+func (s *SMTPSender) SendBrandedNotification(ctx context.Context, recipient, subject string, content NotificationEmail, appURL string) error {
+	subject = strings.TrimSpace(subject)
+	if subject == "" || len(subject) > 180 || strings.ContainsAny(subject, "\r\n") {
+		return errors.New("notification email subject is invalid")
+	}
+	htmlBody, textBody, err := RenderNotificationEmail(content, appURL)
+	if err != nil {
+		return err
+	}
+	message, err := buildAlternativeMessage(subject, textBody, htmlBody)
+	if err != nil {
+		return err
+	}
+	return s.send(ctx, recipient, message)
+}
+
+func buildAlternativeMessage(subject, textBody, htmlBody string) ([]byte, error) {
+	if len(textBody) > 24<<10 || len(htmlBody) > 48<<10 {
+		return nil, errors.New("notification email body is too large")
+	}
+	var message bytes.Buffer
+	writer := multipart.NewWriter(&message)
+	if err := writer.SetBoundary("amara-" + writer.Boundary()); err != nil {
+		return nil, err
+	}
+	encodedSubject := mime.QEncoding.Encode("UTF-8", subject)
+	if _, err := fmt.Fprintf(&message,
+		"Subject: %s\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=%q\r\n\r\n",
+		encodedSubject, writer.Boundary()); err != nil {
+		return nil, err
+	}
+	for _, part := range []struct{ mediaType, body string }{
+		{"text/plain; charset=UTF-8", textBody},
+		{"text/html; charset=UTF-8", htmlBody},
+	} {
+		header := make(textproto.MIMEHeader)
+		header.Set("Content-Type", part.mediaType)
+		header.Set("Content-Transfer-Encoding", "quoted-printable")
+		body, err := writer.CreatePart(header)
+		if err != nil {
+			return nil, err
+		}
+		quoted := quotedprintable.NewWriter(body)
+		if _, err := quoted.Write([]byte(strings.ReplaceAll(strings.ReplaceAll(part.body, "\r\n", "\n"), "\r", "\n"))); err != nil {
+			return nil, err
+		}
+		if err := quoted.Close(); err != nil {
+			return nil, err
+		}
+	}
+	if err := writer.Close(); err != nil {
+		return nil, err
+	}
+	return message.Bytes(), nil
 }
 
 func (s *SMTPSender) send(ctx context.Context, recipient string, message []byte) error {

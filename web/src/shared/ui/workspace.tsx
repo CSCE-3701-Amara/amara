@@ -2,14 +2,16 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Suspense, useId, useRef, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { deleteCurrentSession } from "@/features/auth/api/auth.api";
+import { NOTIFICATIONS_CHANGED_EVENT } from "@/shared/lib/notification-events";
 import { ApiError } from "@/shared/lib/api-client";
 import { toError } from "@/shared/lib/errors";
 import { sessionHome } from "@/features/auth/lib/session-home";
 import { Brand } from "./brand";
 import { RouteDialog } from "./route-dialog";
 import { WorkspaceBack } from "./workspace-back";
+import { useApiResource } from "@/shared/lib/use-api-resource";
 import styles from "./workspace.module.css";
 export { styles as workspaceStyles };
 export type WorkspaceRole = "candidate" | "company" | "interviewer" | "admin";
@@ -20,6 +22,7 @@ const destinations: Record<
   candidate: [
     ["/candidate/applications", "Applications"],
     ["/candidate/offers", "Offers"],
+    ["/candidate/notifications", "Notifications"],
     ["/candidate/profile", "Profile"],
     ["/candidate/dashboard", "Feed"],
   ],
@@ -27,14 +30,17 @@ const destinations: Record<
     ["/employer/jobs", "Job postings"],
     ["/employer/pipelines", "Pipeline studio"],
     ["/employer/modules", "Assessment library"],
+    ["/employer/assessments", "Assessment deadlines"],
     ["/employer/interviewers", "Interview team"],
     ["/employer/interviews", "Interviews"],
     ["/employer/grading", "Grading"],
     ["/employer/offers", "Offers"],
+    ["/employer/notifications", "Notifications"],
     ["/employer/profile", "Company profile"],
   ],
   interviewer: [
     ["/interviewer/interviews", "Interviews"],
+    ["/interviewer/notifications", "Notifications"],
     ["/interviewer/grading", "Assigned grading"],
     ["/interviewer/availability", "Availability"],
     ["/interviewer/profile", "Profile"],
@@ -78,6 +84,23 @@ function WorkspaceNavigation({
   onNavigate: () => void;
 }) {
   const path = usePathname();
+  const [notificationRevision, setNotificationRevision] = useState(0);
+  const notificationPath = role === "candidate"
+    ? "/candidate/notifications"
+    : role === "company"
+      ? "/employer/notifications"
+      : role === "interviewer"
+        ? "/interviewer/notifications"
+        : null;
+  const notifications = useApiResource<{ unreadCount: number }>(
+    notificationPath ? "/v1/notifications?limit=1&offset=0" : null,
+    String(notificationRevision),
+  );
+  useEffect(() => {
+    const refreshCount = () => setNotificationRevision((revision) => revision + 1);
+    window.addEventListener(NOTIFICATIONS_CHANGED_EVENT, refreshCount);
+    return () => window.removeEventListener(NOTIFICATIONS_CHANGED_EVENT, refreshCount);
+  }, []);
   return (
     <nav aria-label="Workspace navigation" className={styles.navigation}>
       {destinations[role].map(([href, label]) => (
@@ -92,7 +115,12 @@ function WorkspaceNavigation({
               : undefined
           }
         >
-          {label}
+          <span>{label}</span>
+          {href === notificationPath && Boolean(notifications.data?.unreadCount) && (
+            <span className={styles.notificationCount} aria-label={`${notifications.data?.unreadCount} unread`}>
+              {notifications.data!.unreadCount > 99 ? "99+" : notifications.data!.unreadCount}
+            </span>
+          )}
         </Link>
       ))}
     </nav>

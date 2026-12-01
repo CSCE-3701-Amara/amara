@@ -38,6 +38,8 @@ tags:
     description: Feedback authoring, approval, release and result disclosure.
   - name: Offers
     description: Offer creation, candidate responses and deadlines.
+  - name: Notifications
+    description: Durable in-app alerts and deadline reminders for the authenticated account.
   - name: Administration
     description: Company registration review and account administration.
 
@@ -3739,6 +3741,59 @@ paths:
           $ref: '#/components/responses/InternalServerError'
 
 
+  # Company assessment deadlines
+  /v1/assessment-instances:
+    get:
+      summary: List assessment instances for a hiring company
+      operationId: listCompanyAssessmentInstances
+      tags:
+        - Assessments
+      description: Returns assessment instances belonging to the authenticated hiring company. Results are ordered by deadline, then application and stage. The optional applicationId filter supports direct links from missed-deadline notifications. Candidate names are not returned.
+      x-implementation-status: implemented
+      x-erd-entities:
+        - ASSESSMENT_INSTANCES
+        - ASSESSMENT_ATTEMPTS
+        - APPLICATIONS
+      security:
+        - SessionCookie: []
+      parameters:
+        - in: query
+          name: limit
+          description: Maximum number of assessment instances to return.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - in: query
+          name: offset
+          description: Number of matching instances to skip.
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - in: query
+          name: applicationId
+          description: Restrict results to one application.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Company assessment instances and total pagination count.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssessmentInstancePage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   # Candidate assessment delivery
   /v1/applications/{applicationId}/assessment-instances:
     parameters:
@@ -3748,9 +3803,7 @@ paths:
       operationId: listApplicationAssessments
       tags:
         - Assessments
-      description: Authenticated candidate only; records must belong to that candidate. Derive identity from
-        the session. Return the complete set of visible current/completed assessment instances, not future hidden
-        stages.
+      description: Authenticated candidate or the owning hiring company. Candidate records must belong to that candidate; company records must belong to that company. Derive identity from the session. Return the complete set of visible current/completed assessment instances, not future hidden stages.
       x-implementation-status: implemented
       x-erd-entities:
         - ASSESSMENT_INSTANCES
@@ -4190,11 +4243,10 @@ paths:
       operationId: extendAssessmentAttempt
       tags:
         - Assessments
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
+      description: Owning-company Hiring Manager only; validate ownership
         through the resource relationship chain. Only started, unsubmitted attempts are eligible. Extensions
         may exceed the scheduled stage end when authorized. Record actor, reason and old/new deadlines in extension
         history; notification failure does not undo the extension.
-      x-implementation-status: planned
       x-erd-entities:
         - ASSESSMENT_ATTEMPTS
       security:
@@ -4210,11 +4262,11 @@ paths:
               reason: Approved connectivity accommodation.
       responses:
         '200':
-          description: Grant additional assessment time.
+          description: The updated attempt deadline and audit history.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AssessmentAttempt'
+                $ref: '#/components/schemas/AssessmentDeadlineExtensionResult'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -4384,6 +4436,125 @@ paths:
 
 
   # Live interviews and private scorecards
+  /v1/applications/{applicationId}/interviews:
+    get:
+      summary: List the candidate's active application interviews
+      operationId: listApplicationInterviews
+      tags:
+        - Interviews
+      x-implementation-status: implemented
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: applicationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Interviews attached to the authenticated candidate's active pipeline.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Interview'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /v1/google-calendar/connect:
+    get:
+      summary: Start Google Calendar OAuth
+      operationId: connectGoogleCalendar
+      tags:
+        - Interviews
+      description: Company or interviewer session only. State is random, short-lived, one-time, and stored hashed.
+      x-implementation-status: implemented
+      security:
+        - SessionCookie: []
+      responses:
+        '302':
+          description: Redirect to Google authorization.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          description: Google integration is not configured in this environment.
+
+  /v1/google-calendar/callback:
+    get:
+      summary: Complete Google Calendar OAuth
+      operationId: googleCalendarCallback
+      tags:
+        - Interviews
+      description: Authenticated callback. The session must belong to the company or interviewer account that started authorization.
+      x-implementation-status: implemented
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: code
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: state
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '302':
+          description: Redirect to the connected account's calendar management screen.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '502':
+          description: Google authorization could not be completed.
+
+  /v1/google-calendar/status:
+    get:
+      summary: Read Google Calendar connection status
+      operationId: googleCalendarStatus
+      tags:
+        - Interviews
+      x-implementation-status: implemented
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Provider configuration and current account connection.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GoogleCalendarStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/google-calendar/connection:
+    delete:
+      summary: Disconnect Google Calendar
+      operationId: disconnectGoogleCalendar
+      tags:
+        - Interviews
+      x-implementation-status: implemented
+      security:
+        - SessionCookie: []
+      responses:
+        '204':
+          description: The refresh token was removed from the application.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
   /v1/interviews:
     get:
       summary: List the current actor's interviews
@@ -4392,7 +4563,7 @@ paths:
         - Interviews
       description: Candidates see only their own interviews; interviewers see assignments; company Hiring Managers
         see only their company's interviews.
-      x-implementation-status: planned
+      x-implementation-status: implemented
       x-erd-entities:
         - INTERVIEWS
         - INTERVIEWER_ASSIGNMENTS
@@ -4401,31 +4572,6 @@ paths:
       parameters:
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Offset'
-        - name: status
-          in: query
-          required: false
-          description: Filter meeting state.
-          schema:
-            type: string
-            enum:
-              - pending_confirmation
-              - confirmed
-              - completed
-              - cancelled
-        - name: from
-          in: query
-          required: false
-          description: Inclusive scheduled start lower bound.
-          schema:
-            type: string
-            format: date-time
-        - name: until
-          in: query
-          required: false
-          description: Exclusive scheduled start upper bound.
-          schema:
-            type: string
-            format: date-time
       responses:
         '200':
           description: List the current actor's interviews.
@@ -4451,9 +4597,9 @@ paths:
       tags:
         - Interviews
       description: Only the owning candidate, assigned interviewers, or owning company Hiring Manager may access
-        this meeting. Apply pipeline anonymity before identity reveal. Omit candidate identity/contact/profile
-        links until reveal; never include private interviewer notes or other candidates' data in candidate responses.
-      x-implementation-status: planned
+        this meeting. Projections retain the pipeline's anonymous identifier and omit candidate contact details,
+        private interviewer notes, rubric snapshots, and other candidates' data.
+      x-implementation-status: implemented
       x-erd-entities:
         - INTERVIEWS
       security:
@@ -4484,9 +4630,9 @@ paths:
       operationId: listInterviewAssignments
       tags:
         - Interviews
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain. Return the complete set ordered by interviewer ID.
-      x-implementation-status: planned
+      description: Owning-company Hiring Manager only; validate ownership through the resource relationship chain.
+        Return assignments, scorecard status, private hiring-team feedback, and waiver reasons ordered by interviewer ID.
+      x-implementation-status: implemented
       x-erd-entities:
         - INTERVIEWER_ASSIGNMENTS
       security:
@@ -4565,10 +4711,9 @@ paths:
       operationId: getInterviewAvailability
       tags:
         - Interviews
-      description: Only the owning candidate, assigned interviewers, or owning Hiring Manager may read common
-        availability. Return the intersection of assigned availability within the stage range, without exposing
-        private calendars.
-      x-implementation-status: planned
+      description: An assigned interviewer sees only their own availability windows; the owning candidate and
+        company see concrete common slots that match interview duration. Never expose private calendar events.
+      x-implementation-status: implemented
       x-erd-entities:
         - INTERVIEWER_ASSIGNMENTS
       security:
@@ -4599,7 +4744,7 @@ paths:
         - Interviews
       description: Only an interviewer assigned to this meeting may replace their own slots. The session selects
         the assignment; the client cannot write another interviewer's calendar. Return the actor's saved slots.
-      x-implementation-status: planned
+      x-implementation-status: implemented
       x-erd-entities:
         - INTERVIEWER_ASSIGNMENTS
       security:
@@ -4651,7 +4796,7 @@ paths:
         and create the provider meeting before confirming; on provider failure keep the meeting unconfirmed and
         return 503. Repeating a confirmed identical selection returns the existing meeting without duplicate
         provider creation or notices.
-      x-implementation-status: planned
+      x-implementation-status: implemented
       x-erd-entities:
         - INTERVIEWS
         - INTERVIEWER_ASSIGNMENTS
@@ -4704,7 +4849,7 @@ paths:
         meeting start. The new common slot must be within the stage range. Coordinate provider update, increment
         the counter and append history only after success. Reject stale or conflicting requests with 409; failed
         provider updates return 503 without falsely confirming a change.
-      x-implementation-status: planned
+      x-implementation-status: implemented
       x-erd-entities:
         - INTERVIEWS
       security:
@@ -4796,7 +4941,7 @@ paths:
       description: Only the owning company Hiring Manager and assigned interviewers may read the rubric captured
         for this interview. Candidates are forbidden. Return all criteria in snapshot order so assigned interviewers
         can draft a complete scorecard.
-      x-implementation-status: planned
+      x-implementation-status: implemented
       x-erd-entities:
         - INTERVIEWS
       security:
@@ -4866,8 +5011,8 @@ paths:
       tags:
         - Interviews
       description: Only the authenticated assigned interviewer may read their scorecard through this resource.
-        Return 404 until a draft is saved.
-      x-implementation-status: planned
+        Return an empty object until a draft is saved.
+      x-implementation-status: implemented
       x-erd-entities:
         - INTERVIEW_FEEDBACK
       security:
@@ -4894,10 +5039,10 @@ paths:
       operationId: saveOwnInterviewFeedback
       tags:
         - Interviews
-      description: Only the authenticated assigned interviewer may upsert their draft. Timestamp note changes
-        on the server. Do not allow clients to choose interviewerId or submittedAt. Submitted scorecards cannot
-        be overwritten; return 200 for first save or replacement.
-      x-implementation-status: planned
+      description: Only the authenticated assigned interviewer may upsert a draft during a confirmed interview or
+        after a held outcome. Timestamp note changes on the server. Do not allow clients to choose interviewerId or
+        submittedAt. Submitted scorecards cannot be overwritten; return 200 for first save or replacement.
+      x-implementation-status: implemented
       x-erd-entities:
         - INTERVIEW_FEEDBACK
       security:
@@ -4944,12 +5089,13 @@ paths:
       operationId: submitOwnInterviewScorecard
       tags:
         - Interviews
-      description: Only the authenticated assigned interviewer may submit. Require every rubric criterion rated
+      description: Only the authenticated assigned interviewer may submit after the hiring team records a held
+        outcome. Require every rubric criterion rated
         1–5 and a nonblank recommendation; retain private notes. Record submission time and assignment state.
         Once every assignment is submitted or waived and at least one submitted, normalize the mean rating using
         round(((mean - 1) / 4) * 100). No submitted scorecard means no score and a Hiring Manager hold. Repeated
         identical submission returns the recorded scorecard.
-      x-implementation-status: planned
+      x-implementation-status: implemented
       x-erd-entities:
         - INTERVIEW_FEEDBACK
         - INTERVIEWER_ASSIGNMENTS
@@ -4987,11 +5133,11 @@ paths:
       operationId: waiveInterviewScorecard
       tags:
         - Interviews
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain. Only missing/unsubmitted scorecards may be waived. Record company
+      description: Owning-company Hiring Manager only; validate ownership through the resource relationship chain.
+        Only missing/unsubmitted scorecards for completed held interviews may be waived. Record company
         actor, time and nonblank reason. Recompute interview readiness and score without treating waived ratings
         as zero.
-      x-implementation-status: planned
+      x-implementation-status: implemented
       x-erd-entities:
         - INTERVIEWER_ASSIGNMENTS
         - INTERVIEWS
@@ -5006,12 +5152,8 @@ paths:
             example:
               reason: Interviewer is unavailable; remaining submitted scorecard is sufficient.
       responses:
-        '200':
-          description: Waive a missing interviewer scorecard.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/InterviewAssignment'
+        '204':
+          description: Missing scorecard waived.
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -5377,6 +5519,64 @@ paths:
           $ref: '#/components/responses/InternalServerError'
 
 
+  # Notifications
+  /v1/notifications:
+    get:
+      summary: List notifications for the current account
+      operationId: listNotifications
+      tags: [Notifications]
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Notifications belonging only to the authenticated candidate, company, or interviewer.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/notifications/read-all:
+    post:
+      summary: Mark all current-account notifications as read
+      operationId: markAllNotificationsRead
+      tags: [Notifications]
+      security:
+        - SessionCookie: []
+      responses:
+        '204':
+          description: All visible unread notifications were marked read.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/notifications/{notificationId}/read:
+    parameters:
+      - name: notificationId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      summary: Mark an owned notification as read
+      operationId: markNotificationRead
+      tags: [Notifications]
+      security:
+        - SessionCookie: []
+      responses:
+        '204':
+          description: Notification was marked read.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   # Offers and responses
   /v1/offers:
     get:
@@ -5386,7 +5586,6 @@ paths:
         - Offers
       description: Candidates see only their offers; company Hiring Managers see offers for their own postings.
         Interviewer accounts cannot use this collection.
-      x-implementation-status: planned
       x-erd-entities:
         - OFFERS
       security:
@@ -5439,7 +5638,6 @@ paths:
         - Offers
       description: Only the owning candidate or owning company Hiring Manager may read this history. Preserve
         accepted, declined, expired and withdrawn rows.
-      x-implementation-status: planned
       x-erd-entities:
         - OFFERS
       security:
@@ -5475,7 +5673,6 @@ paths:
         unless explicit confirmation is supplied; record capacity confirmation if it is. If capacity is unavailable
         return 503. Atomically create the pending offer and set application status. Notifications never roll
         back a recorded offer.
-      x-implementation-status: planned
       x-erd-entities:
         - OFFERS
         - APPLICATIONS
@@ -5532,7 +5729,6 @@ paths:
       tags:
         - Offers
       description: Only the owning candidate or owning company Hiring Manager may read the offer.
-      x-implementation-status: planned
       x-erd-entities:
         - OFFERS
       security:
@@ -5568,7 +5764,6 @@ paths:
         response/time and synchronize application status. At or after the deadline, expire the offer and reject
         with 409. Repeating the same recorded response returns the existing offer; an opposite response conflicts.
         Notifications do not undo the response.
-      x-implementation-status: planned
       x-erd-entities:
         - OFFERS
         - APPLICATIONS
@@ -5616,7 +5811,6 @@ paths:
         through the resource relationship chain. The current deadline must not have passed, offer must remain
         pending and new deadline must be later. Record old/new deadlines, actor, timestamp and reason in deadline
         history; notify the candidate. Reject races with expiry or response using 409.
-      x-implementation-status: planned
       x-erd-entities:
         - OFFERS
       security:
@@ -5665,7 +5859,6 @@ paths:
         withdrawn status/time and return application status to Finalist, then notify the candidate. An already
         accepted/declined/expired offer cannot be withdrawn. Repeating an already completed withdrawal returns
         its existing state without duplicate notices.
-      x-implementation-status: planned
       x-erd-entities:
         - OFFERS
         - APPLICATIONS
@@ -9638,6 +9831,39 @@ components:
 
 
     # Assessment delivery and grading
+    AssessmentDeadlineExtensionHistory:
+      type: object
+      additionalProperties: false
+      properties:
+        oldDeadline:
+          type: string
+          format: date-time
+        requestedDeadline:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        additionalActiveSeconds:
+          type: integer
+          minimum: 0
+        newDeadline:
+          type: string
+          format: date-time
+        actorId:
+          type: string
+          format: uuid
+        changedAt:
+          type: string
+          format: date-time
+        reason:
+          type: string
+      required:
+        - oldDeadline
+        - newDeadline
+        - actorId
+        - changedAt
+        - reason
+
     AssessmentInstance:
       type: object
       additionalProperties: false
@@ -9645,11 +9871,27 @@ components:
         id:
           type: string
           format: uuid
+        attemptId:
+          type:
+            - string
+            - 'null'
+          format: uuid
         applicationId:
           type: string
           format: uuid
         stageId:
           type: string
+          format: uuid
+        stageName:
+          type:
+            - string
+            - 'null'
+        jobTitle:
+          type: string
+        anonymousIdentifier:
+          type:
+            - string
+            - 'null'
           format: uuid
         status:
           type: string
@@ -9663,11 +9905,29 @@ components:
             - string
             - 'null'
           format: date-time
+        extensionHistory:
+          type: array
+          items:
+            $ref: '#/components/schemas/AssessmentDeadlineExtensionHistory'
       required:
         - id
         - applicationId
         - stageId
         - status
+
+    AssessmentInstancePage:
+      type: object
+      additionalProperties: false
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/AssessmentInstance'
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+      required:
+        - data
+        - pagination
 
     CandidateQuestion:
       type: object
@@ -9857,22 +10117,89 @@ components:
       properties:
         additionalActiveSeconds:
           type: integer
-          minimum: 1
+          minimum: 0
         newDeadline:
           type: string
           format: date-time
         reason:
           type: string
           minLength: 1
+          maxLength: 2000
       anyOf:
         - required:
             - additionalActiveSeconds
         - required:
             - newDeadline
+      allOf:
+        - if:
+            required:
+              - additionalActiveSeconds
+          not:
+            required:
+              - newDeadline
+          then:
+            properties:
+              additionalActiveSeconds:
+                minimum: 1
       required:
         - reason
-      description: At least one timing change is required. Only a started, unsubmitted assessment may be extended;
+      description: At least one timing change is required. If additionalActiveSeconds is provided without newDeadline,
+        it must be greater than zero. If both are provided, additionalActiveSeconds may be zero. Only a started,
+        unsubmitted assessment may be extended;
         newDeadline must move forward. Record actor, old/new timing and reason.
+
+    AssessmentDeadlineExtensionResult:
+      type: object
+      additionalProperties: false
+      properties:
+        attemptId:
+          type: string
+          format: uuid
+        applicationId:
+          type: string
+          format: uuid
+        stageId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [in_progress]
+        startedAt:
+          type: string
+          format: date-time
+        deadline:
+          type: string
+          format: date-time
+        extensionHistory:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              oldDeadline:
+                type: string
+                format: date-time
+              requestedDeadline:
+                type:
+                  - string
+                  - 'null'
+                format: date-time
+              additionalActiveSeconds:
+                type: integer
+                minimum: 0
+              newDeadline:
+                type: string
+                format: date-time
+              actorId:
+                type: string
+                format: uuid
+              changedAt:
+                type: string
+                format: date-time
+              reason:
+                type: string
+            required: [oldDeadline, additionalActiveSeconds, newDeadline, actorId, changedAt, reason]
+      required: [attemptId, applicationId, stageId, status, startedAt, deadline, extensionHistory]
 
     AssessmentResult:
       type: object
@@ -10230,6 +10557,21 @@ components:
         stageExecutionId:
           type: string
           format: uuid
+        applicationId:
+          type: string
+          format: uuid
+          description: Included in authorized interview list and detail projections.
+        anonymousIdentifier:
+          type: string
+          format: uuid
+          description: Anonymized candidate identifier for hiring-team and interviewer schedules.
+        jobTitle:
+          type: string
+        stageName:
+          type: string
+        calendarReady:
+          type: boolean
+          description: Whether the company or an assigned interviewer has connected a Google Calendar.
         scheduledStartAt:
           type: string
           format: date-time
@@ -10299,44 +10641,68 @@ components:
         - data
         - pagination
 
+    GoogleCalendarStatus:
+      type: object
+      additionalProperties: false
+      properties:
+        configured:
+          type: boolean
+        connected:
+          type: boolean
+        email:
+          type: string
+          format: email
+      required:
+        - configured
+        - connected
+
     InterviewAssignment:
       type: object
       additionalProperties: false
       properties:
-        interviewId:
-          type: string
-          format: uuid
         interviewerId:
           type: string
           format: uuid
-        assignedAt:
+        name:
           type: string
-          format: date-time
         scorecardStatus:
           type: string
           enum:
             - pending
             - submitted
             - waived
-        waivedBy:
-          type:
-            - string
-            - 'null'
-          format: uuid
-        waivedAt:
-          type:
-            - string
-            - 'null'
+        availableSlots:
+          type: array
+          items:
+            $ref: '#/components/schemas/TimeSlot'
+        notes:
+          type: string
+          nullable: true
+        notesUpdatedAt:
+          type: string
           format: date-time
+          nullable: true
+        ratings:
+          type: object
+          additionalProperties:
+            type: integer
+            minimum: 0
+            maximum: 5
+        recommendation:
+          type: string
+          nullable: true
+        submittedAt:
+          type: string
+          format: date-time
+          nullable: true
         waiverReason:
-          type:
-            - string
-            - 'null'
+          type: string
+          nullable: true
       required:
-        - interviewId
         - interviewerId
-        - assignedAt
+        - name
         - scorecardStatus
+        - availableSlots
 
     InterviewAssignmentWrite:
       type: object
@@ -10460,12 +10826,6 @@ components:
             - string
             - 'null'
           format: date-time
-      required:
-        - id
-        - interviewId
-        - interviewerId
-        - ratings
-        - createdAt
       description: Private hiring-team scorecard. Never serialize this schema into candidate-facing responses.
 
 
@@ -10506,6 +10866,50 @@ components:
         - feedbackIsAiGenerated
 
 
+    # Notifications
+    Notification:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        eventType:
+          type: string
+        title:
+          type: string
+        body:
+          type: string
+        actionUrl:
+          type: string
+        metadata:
+          type: object
+          additionalProperties: true
+        createdAt:
+          type: string
+          format: date-time
+        readAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+      required: [id, eventType, title, body, metadata, createdAt, readAt]
+
+    NotificationPage:
+      type: object
+      additionalProperties: false
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Notification'
+        unreadCount:
+          type: integer
+          minimum: 0
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+      required: [data, unreadCount, pagination]
+
     # Offers
     Offer:
       type: object
@@ -10519,6 +10923,9 @@ components:
           format: uuid
         jobTitle:
           type: string
+        candidateLabel:
+          type: string
+          description: Candidate name after identity release, or the pipeline's anonymous candidate label.
         compensationSummary:
           type: string
         proposedStartDate:
@@ -10565,10 +10972,31 @@ components:
             - string
             - 'null'
           format: date-time
+        deadlineHistory:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              oldDeadline:
+                type: string
+                format: date-time
+              newDeadline:
+                type: string
+                format: date-time
+              actorId:
+                type: string
+                format: uuid
+              changedAt:
+                type: string
+                format: date-time
+              reason:
+                type: string
       required:
         - id
         - applicationId
         - jobTitle
+        - candidateLabel
         - compensationSummary
         - proposedStartDate
         - responseDeadline
@@ -10585,6 +11013,20 @@ components:
             $ref: '#/components/schemas/Offer'
         pagination:
           $ref: '#/components/schemas/Pagination'
+        context:
+          type: object
+          additionalProperties: false
+          description: Present only when listing one authorized application's offer history; used to confirm the recipient before creating a new offer.
+          properties:
+            candidateLabel:
+              type: string
+            jobTitle:
+              type: string
+            applicationStatus:
+              type: string
+            identityRevealed:
+              type: boolean
+          required: [candidateLabel, jobTitle, applicationStatus, identityRevealed]
       required:
         - data
         - pagination
@@ -10638,6 +11080,7 @@ components:
         reason:
           type: string
           minLength: 1
+          maxLength: 2000
       required:
         - responseDeadline
         - reason

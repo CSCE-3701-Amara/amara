@@ -10,7 +10,6 @@ import {
   EmptyState,
   ProductHeading,
   StatusBadge,
-  UnavailableNotice,
 } from "@/shared/ui/product-ui";
 import e from "@/shared/ui/editor.module.css";
 import s from "./offers-overview.module.css";
@@ -63,19 +62,15 @@ export function OffersOverview() {
           </Link>
         ))}
       </nav>
-      <UnavailableNotice>
-        Offer listing and changes are not available from the server yet.
-      </UnavailableNotice>
       <BusyState loading={resource.loading} />
-      {resource.error?.status !== 404 && (
-        <ApiFeedback error={resource.error} retry={resource.reload} />
-      )}
+      <ApiFeedback error={resource.error} retry={resource.reload} />
       <div className={s.list}>
         {rows?.map((offer) => (
           <article className={s.card} key={offer.id}>
             <div>
-              <h2>{offer.jobTitle}</h2>
+              <h2>{offer.candidateLabel || offer.jobTitle}</h2>
               <p>
+                {offer.candidateLabel ? `${offer.jobTitle} · ` : ""}
                 {offer.compensationSummary} · Proposed start{" "}
                 {new Date(
                   `${offer.proposedStartDate}T00:00:00Z`,
@@ -106,10 +101,10 @@ export function OffersOverview() {
           </article>
         ))}
       </div>
-      {!resource.loading && !rows?.length && (
+      {resource.data && !rows?.length && (
         <EmptyState
           title="No offers available"
-          description="Finalist offers will appear here when the service is available."
+          description="Offers will appear here when a hiring team creates one for a finalist."
         />
       )}
       {resource.data && (
@@ -136,8 +131,8 @@ export function OffersOverview() {
       )}
       <div className={e.actions}>
         <Link href="/employer/jobs">Back to postings</Link>
-        <Link className={e.primary} href="/employer/offers/new">
-          Create finalist offer
+        <Link className={e.primary} href="/employer/jobs">
+          Choose a finalist
         </Link>
       </div>
     </>
