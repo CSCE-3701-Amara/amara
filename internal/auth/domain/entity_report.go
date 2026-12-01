@@ -10,52 +10,52 @@ import (
 
 const (
 	ReportCandidate = "candidate"
-	ReportCompany = "company"
-	ReportPending = "pending"
-	ReportInReview = "in_review"
-	ReportResolved = "resolved"
+	ReportCompany   = "company"
+	ReportPending   = "pending"
+	ReportInReview  = "in_review"
+	ReportResolved  = "resolved"
 	ReportDismissed = "dismissed"
 )
 
 var (
-	ErrInvalidEntityReport = errors.New("invalid entity report")
+	ErrInvalidEntityReport        = errors.New("invalid entity report")
 	ErrEntityReportTargetNotFound = errors.New("entity report target not found")
-	ErrEntityReportExists = errors.New("an active report for this target already exists")
-	ErrEntityReportNotFound = errors.New("entity report not found")
-	ErrEntityReportReviewed = errors.New("entity report is already closed")
+	ErrEntityReportExists         = errors.New("an active report for this target already exists")
+	ErrEntityReportNotFound       = errors.New("entity report not found")
+	ErrEntityReportReviewed       = errors.New("entity report is already closed")
 )
 
 type EntityReportCreate struct {
-	TargetType string
-	TargetID string
-	Reason string
+	TargetType  string
+	TargetID    string
+	Reason      string
 	EvidenceURL string
 }
 
 type EntityReport struct {
-	ID string `json:"id"`
-	ReporterID string `json:"reporterId"`
-	ReporterType string `json:"reporterType"`
-	TargetID string `json:"targetId"`
-	TargetType string `json:"targetType"`
-	TargetLabel string `json:"targetLabel"`
-	Reason string `json:"reason"`
-	EvidenceURL *string `json:"evidenceUrl,omitempty"`
-	Status string `json:"status"`
-	ResolutionNotes *string `json:"resolutionNotes,omitempty"`
-	ReviewerID *string `json:"reviewerId,omitempty"`
-	CreatedAt time.Time `json:"createdAt"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	ID              string    `json:"id"`
+	ReporterID      string    `json:"reporterId"`
+	ReporterType    string    `json:"reporterType"`
+	TargetID        string    `json:"targetId"`
+	TargetType      string    `json:"targetType"`
+	TargetLabel     string    `json:"targetLabel"`
+	Reason          string    `json:"reason"`
+	EvidenceURL     *string   `json:"evidenceUrl,omitempty"`
+	Status          string    `json:"status"`
+	ResolutionNotes *string   `json:"resolutionNotes,omitempty"`
+	ReviewerID      *string   `json:"reviewerId,omitempty"`
+	CreatedAt       time.Time `json:"createdAt"`
+	UpdatedAt       time.Time `json:"updatedAt"`
 }
 
 type EntityReportPage struct {
-	Data []EntityReport `json:"data"`
+	Data       []EntityReport                `json:"data"`
 	Pagination CompanyRegistrationPagination `json:"pagination"`
 }
 
 type EntityReportResolution struct {
 	Status string
-	Notes string
+	Notes  string
 }
 
 func (input EntityReportCreate) Normalized() EntityReportCreate {

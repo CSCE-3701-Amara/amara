@@ -396,16 +396,16 @@ func makeCandidateProfileResponse(p domain.CandidateProfile) candidateProfileRes
 }
 
 type companyProfileResponse struct {
-	ID              string  `json:"id"`
-	LegalName       string  `json:"legalName"`
-	DisplayName     *string `json:"displayName"`
-	Description     *string `json:"description"`
-	WebsiteLink     *string `json:"websiteLink"`
-	LogoURL         *string `json:"logoUrl"`
-	ContactPhone    *string `json:"contactPhone"`
-	ContactEmail    *string `json:"contactEmail"`
-	LinkedinProfile *string `json:"linkedinProfile"`
-	Approved        bool    `json:"approved"`
+	ID              string                         `json:"id"`
+	LegalName       string                         `json:"legalName"`
+	DisplayName     *string                        `json:"displayName"`
+	Description     *string                        `json:"description"`
+	WebsiteLink     *string                        `json:"websiteLink"`
+	LogoURL         *string                        `json:"logoUrl"`
+	ContactPhone    *string                        `json:"contactPhone"`
+	ContactEmail    *string                        `json:"contactEmail"`
+	LinkedinProfile *string                        `json:"linkedinProfile"`
+	Approved        bool                           `json:"approved"`
 	Postings        []publicCompanyPostingResponse `json:"postings,omitempty"`
 }
 

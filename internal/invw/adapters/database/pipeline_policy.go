@@ -121,7 +121,7 @@ func validateIdentityRevealPath(ctx context.Context, tx pgx.Tx, pipeline, point 
 		return err
 	}
 	type stageInfo struct {
-		id, kind string
+		id, kind     string
 		incompatible bool
 	}
 	stages := make([]stageInfo, 0)
@@ -179,7 +179,10 @@ func validateIdentityRevealPath(ctx context.Context, tx pgx.Tx, pipeline, point 
 		return err
 	}
 	rows.Close()
-	type pathState struct { id string; revealed bool }
+	type pathState struct {
+		id       string
+		revealed bool
+	}
 	queue := make([]pathState, 0, len(stages)*2)
 	seen := make(map[pathState]bool, len(stages)*2)
 	for _, stage := range stages {

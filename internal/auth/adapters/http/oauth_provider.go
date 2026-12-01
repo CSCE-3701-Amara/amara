@@ -24,10 +24,13 @@ type oauthProvider struct {
 
 func loadOAuthProviders(lookup func(string) string) []oauthProvider {
 	providers := []oauthProvider{
+		// #nosec G101 -- Public OAuth endpoints; credentials are loaded from configuration below.
 		{name: "google", prefix: "GOOGLE_SIGNIN", authorizeURL: "https://accounts.google.com/o/oauth2/v2/auth",
 			tokenURL: "https://oauth2.googleapis.com/token", identityURL: "https://openidconnect.googleapis.com/v1/userinfo", scope: "openid", pkce: true},
+		// #nosec G101 -- Public OAuth endpoints; credentials are loaded from configuration below.
 		{name: "github", prefix: "GITHUB_OAUTH", authorizeURL: "https://github.com/login/oauth/authorize",
 			tokenURL: "https://github.com/login/oauth/access_token", identityURL: "https://api.github.com/user", pkce: true},
+		// #nosec G101 -- Public OAuth endpoints; credentials are loaded from configuration below.
 		{name: "linkedin", prefix: "LINKEDIN_OAUTH", authorizeURL: "https://www.linkedin.com/oauth/v2/authorization",
 			tokenURL: "https://www.linkedin.com/oauth/v2/accessToken", identityURL: "https://api.linkedin.com/v2/userinfo", scope: "openid profile"},
 	}

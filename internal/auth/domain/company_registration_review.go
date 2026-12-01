@@ -24,28 +24,28 @@ var (
 )
 
 type CompanyRegistrationReview struct {
-	ID                 string     `json:"id"`
-	CompanyName        string     `json:"companyName"`
-	RegistrationNumber string     `json:"registrationNumber"`
-	RequesterName      *string    `json:"requesterName,omitempty"`
-	Email              string     `json:"email"`
-	Status             string     `json:"status"`
-	CreatedAt          time.Time  `json:"createdAt"`
-	ReviewedAt         *time.Time `json:"reviewedAt"`
-	ReviewReason       *string    `json:"reviewReason"`
-	VerificationSource *string    `json:"verificationSource,omitempty"`
-	VerificationReference *string `json:"verificationReference,omitempty"`
-	RequesterIdentityVerified bool `json:"requesterIdentityVerified"`
-	RequesterIdentityMethod *string `json:"requesterIdentityMethod,omitempty"`
+	ID                        string     `json:"id"`
+	CompanyName               string     `json:"companyName"`
+	RegistrationNumber        string     `json:"registrationNumber"`
+	RequesterName             *string    `json:"requesterName,omitempty"`
+	Email                     string     `json:"email"`
+	Status                    string     `json:"status"`
+	CreatedAt                 time.Time  `json:"createdAt"`
+	ReviewedAt                *time.Time `json:"reviewedAt"`
+	ReviewReason              *string    `json:"reviewReason"`
+	VerificationSource        *string    `json:"verificationSource,omitempty"`
+	VerificationReference     *string    `json:"verificationReference,omitempty"`
+	RequesterIdentityVerified bool       `json:"requesterIdentityVerified"`
+	RequesterIdentityMethod   *string    `json:"requesterIdentityMethod,omitempty"`
 }
 
 type CompanyRegistrationDecision struct {
-	Decision                  string  `json:"decision"`
-	Reason                    string  `json:"reason"`
-	VerificationSource        string  `json:"verificationSource,omitempty"`
-	VerificationReference     string  `json:"verificationReference,omitempty"`
-	RequesterIdentityVerified bool    `json:"requesterIdentityVerified,omitempty"`
-	RequesterIdentityMethod   string  `json:"requesterIdentityMethod,omitempty"`
+	Decision                  string `json:"decision"`
+	Reason                    string `json:"reason"`
+	VerificationSource        string `json:"verificationSource,omitempty"`
+	VerificationReference     string `json:"verificationReference,omitempty"`
+	RequesterIdentityVerified bool   `json:"requesterIdentityVerified,omitempty"`
+	RequesterIdentityMethod   string `json:"requesterIdentityMethod,omitempty"`
 }
 
 func (d CompanyRegistrationDecision) Normalized() CompanyRegistrationDecision {

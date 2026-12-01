@@ -40,6 +40,7 @@ func (pdf *PDF) ExtractText(ctx context.Context, content []byte) (string, error)
 	ctx, cancel := context.WithTimeout(ctx, 18*time.Second)
 	defer cancel()
 	if pdf.textPath != "" {
+		// #nosec G204 -- Executable resolved by LookPath at startup; fixed arguments, PDF bytes supplied on stdin, no shell.
 		text, err := runTextCommand(exec.CommandContext(ctx, pdf.textPath, "-l", ocrPageLimit, "-layout", "-", "-"), bytes.NewReader(content))
 		if err == nil && strings.TrimSpace(text) != "" {
 			return text, nil
@@ -54,6 +55,7 @@ func (pdf *PDF) ExtractText(ctx context.Context, content []byte) (string, error)
 	}
 	defer os.RemoveAll(dir)
 	prefix := filepath.Join(dir, "page")
+	// #nosec G204 -- Startup-resolved executable; prefix is inside our MkdirTemp directory, input comes from stdin, no shell.
 	render := exec.CommandContext(ctx, pdf.renderPath, "-f", "1", "-l", ocrPageLimit, "-scale-to", "1800", "-gray", "-png", "-", prefix)
 	render.Stdin = bytes.NewReader(content)
 	render.Env = []string{"LANG=C.UTF-8"}
@@ -69,6 +71,7 @@ func (pdf *PDF) ExtractText(ctx context.Context, content []byte) (string, error)
 	}
 	var output strings.Builder
 	for _, page := range pages {
+		// #nosec G204 -- Startup-resolved executable; page is a generated PNG in our private temporary directory, no shell.
 		command := exec.CommandContext(ctx, pdf.recognizePath, page, "stdout", "-l", "eng")
 		text, err := runTextCommand(command, nil)
 		if err != nil {

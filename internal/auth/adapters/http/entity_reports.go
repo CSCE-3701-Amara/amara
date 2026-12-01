@@ -14,12 +14,14 @@ import (
 )
 
 type EntityReportHandler struct {
-	service *application.EntityReports
+	service   *application.EntityReports
 	validator ports.SessionValidator
 }
 
 func NewEntityReportHandler(service *application.EntityReports, validator ports.SessionValidator) (*EntityReportHandler, error) {
-	if service == nil || validator == nil { return nil, errors.New("entity report dependencies must not be nil") }
+	if service == nil || validator == nil {
+		return nil, errors.New("entity report dependencies must not be nil")
+	}
 	return &EntityReportHandler{service: service, validator: validator}, nil
 }
 
@@ -32,37 +34,57 @@ func (h *EntityReportHandler) RegisterRoutes(group *gin.RouterGroup) {
 
 func (h *EntityReportHandler) create(c *gin.Context) {
 	identity, ok := Identity(c)
-	if !ok { authenticationRequired(c); return }
+	if !ok {
+		authenticationRequired(c)
+		return
+	}
 	var input struct {
-		TargetType string `json:"targetType"`
-		TargetID string `json:"targetId"`
-		Reason string `json:"reason"`
+		TargetType  string `json:"targetType"`
+		TargetID    string `json:"targetId"`
+		Reason      string `json:"reason"`
 		EvidenceURL string `json:"evidenceUrl"`
 	}
-	if !decodeProfileRequest(c.Writer, c.Request, &input) { return }
+	if !decodeProfileRequest(c.Writer, c.Request, &input) {
+		return
+	}
 	report, err := h.service.Create(c.Request.Context(), identity.AccountID, identity.AccountType, identity.CompanyID,
 		domain.EntityReportCreate{TargetType: input.TargetType, TargetID: input.TargetID, Reason: input.Reason, EvidenceURL: input.EvidenceURL})
-	if err != nil { writeEntityReportError(c, err); return }
+	if err != nil {
+		writeEntityReportError(c, err)
+		return
+	}
 	c.JSON(http.StatusCreated, report)
 }
 
 func (h *EntityReportHandler) list(c *gin.Context) {
 	limit, err := strconv.ParseInt(c.DefaultQuery("limit", "20"), 10, 32)
-	if err != nil || limit < 1 || limit > 100 { writeProblem(c.Writer, http.StatusBadRequest, "invalid_pagination", "Limit must be between 1 and 100."); return }
+	if err != nil || limit < 1 || limit > 100 {
+		writeProblem(c.Writer, http.StatusBadRequest, "invalid_pagination", "Limit must be between 1 and 100.")
+		return
+	}
 	offset, err := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
-	if err != nil || offset < 0 { writeProblem(c.Writer, http.StatusBadRequest, "invalid_pagination", "Offset must be nonnegative."); return }
+	if err != nil || offset < 0 {
+		writeProblem(c.Writer, http.StatusBadRequest, "invalid_pagination", "Offset must be nonnegative.")
+		return
+	}
 	page, err := h.service.List(c.Request.Context(), c.Query("status"), int32(limit), offset)
-	if err != nil { writeEntityReportError(c, err); return }
+	if err != nil {
+		writeEntityReportError(c, err)
+		return
+	}
 	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, page)
 }
 
 func (h *EntityReportHandler) resolve(c *gin.Context) {
 	identity, ok := Identity(c)
-	if !ok { authenticationRequired(c); return }
+	if !ok {
+		authenticationRequired(c)
+		return
+	}
 	var input struct {
 		Status string `json:"status"`
-		Notes string `json:"notes"`
+		Notes  string `json:"notes"`
 	}
 	decoder := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 8<<10))
 	decoder.DisallowUnknownFields()
@@ -72,7 +94,10 @@ func (h *EntityReportHandler) resolve(c *gin.Context) {
 	}
 	report, err := h.service.Resolve(c.Request.Context(), c.Param("reportId"), identity.AccountID,
 		domain.EntityReportResolution{Status: input.Status, Notes: input.Notes})
-	if err != nil { writeEntityReportError(c, err); return }
+	if err != nil {
+		writeEntityReportError(c, err)
+		return
+	}
 	c.JSON(http.StatusOK, report)
 }
 

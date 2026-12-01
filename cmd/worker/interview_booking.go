@@ -13,7 +13,7 @@ import (
 func bookInterviews(ctx context.Context, logger *slog.Logger, repo *invwdatabase.InterviewRepository, google *meetings.Google) {
 	schedule := func(ctx context.Context, connection invwdatabase.GoogleConnection, id string, emails []string, title string, start, end time.Time) (string, string, error) {
 		if google == nil {
-			return "", "", errors.New("Google Calendar is not configured")
+			return "", "", errors.New("google calendar is not configured")
 		}
 		access, err := google.AccessToken(ctx, connection.EncryptedRefreshToken)
 		if err != nil {

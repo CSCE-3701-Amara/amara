@@ -42,15 +42,15 @@ type SharedCandidateProfile struct {
 
 type EmployerCandidateProfile struct {
 	AnonymousIdentifier string
-	CandidateID *string
-	Name *string
-	Biography *string
-	YearsOfExperience *int
-	GithubProfile *string
-	LinkedinProfile *string
-	PortfolioLink *string
-	Amarat []string
-	IdentityHidden bool
+	CandidateID         *string
+	Name                *string
+	Biography           *string
+	YearsOfExperience   *int
+	GithubProfile       *string
+	LinkedinProfile     *string
+	PortfolioLink       *string
+	Amarat              []string
+	IdentityHidden      bool
 }
 
 type CandidateProfilePatch struct {
