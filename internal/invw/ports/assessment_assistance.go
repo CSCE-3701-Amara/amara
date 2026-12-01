@@ -11,9 +11,48 @@ var ErrAssistanceUnavailable = errors.New("assessment assistance is unavailable"
 // AssistanceProvider returns proposals only. Callers must validate and review them
 // before storing published questions or finalizing assessment evidence.
 type AssistanceProvider interface {
+	DraftPipeline(context.Context, PipelineDraftRequest) (PipelineGraphProposal, error)
 	DraftBehavioralQuestions(context.Context, BehavioralDraftRequest) ([]BehavioralQuestionProposal, error)
 	RecommendCodingProblems(context.Context, CodingSelectionRequest) ([]CodingProblemProposal, error)
-	ReviewResponse(context.Context, ResponseReviewRequest) ([]ResponseObservation, error)
+	ReviewResponse(context.Context, ResponseReviewRequest) (ResponseReviewResult, error)
+}
+
+type PipelineDraftRequest struct {
+	SchemaVersion          string                 `json:"schema_version"`
+	ListingTitle           string                 `json:"listing_title"`
+	ListingDescription     string                 `json:"listing_description"`
+	DesignerInstructions   string                 `json:"designer_instructions,omitempty"`
+	SeniorityLevels        []string               `json:"seniority_levels"`
+	AvailableModules       []PipelineModuleOption `json:"available_modules"`
+	LiveInterviewAvailable bool                   `json:"live_interview_available"`
+}
+
+type PipelineModuleOption struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Type        string `json:"type"`
+}
+
+// PipelineGraphProposal describes topology only. The adapter applies
+// conservative scheduling defaults and manual advancement for every stage.
+type PipelineGraphProposal struct {
+	Summary string                  `json:"summary"`
+	Stages  []PipelineStageProposal `json:"stages"`
+	Links   []PipelineLinkProposal  `json:"links"`
+}
+
+type PipelineStageProposal struct {
+	Name             string   `json:"name"`
+	Type             string   `json:"type"`
+	ModuleIDs        []string `json:"module_ids,omitempty"`
+	Competencies     []string `json:"competencies,omitempty"`
+	InterviewMinutes int      `json:"interview_minutes,omitempty"`
+}
+
+type PipelineLinkProposal struct {
+	FromIndex int `json:"from_index"`
+	ToIndex   int `json:"to_index"`
 }
 
 type BehavioralDraftRequest struct {
@@ -34,10 +73,21 @@ type BehavioralQuestionProposal struct {
 }
 
 type CodingSelectionRequest struct {
-	SchemaVersion      string         `json:"schema_version"`
-	EligibleVersionIDs []string       `json:"eligible_version_ids"`
-	Skills             []string       `json:"skills"`
-	DifficultyMix      map[string]int `json:"difficulty_mix"`
+	SchemaVersion      string                   `json:"schema_version"`
+	EligibleVersionIDs []string                 `json:"eligible_version_ids"`
+	EligibleProblems   []CodingProblemCandidate `json:"eligible_problems"`
+	Skills             []string                 `json:"skills"`
+	DifficultyMix      map[string]int           `json:"difficulty_mix"`
+}
+
+// CodingProblemCandidate contains only public content from a published bank
+// version. It intentionally excludes private tests and expected outputs.
+type CodingProblemCandidate struct {
+	QuestionVersionID string   `json:"question_version_id"`
+	Title             string   `json:"title"`
+	Prompt            string   `json:"prompt"`
+	Difficulty        string   `json:"difficulty"`
+	Skills            []string `json:"skills"`
 }
 
 type CodingProblemProposal struct {
@@ -59,15 +109,23 @@ type ResponseObservation struct {
 	SuggestedFeedback string `json:"suggested_feedback"`
 }
 
+type ResponseReviewResult struct {
+	Observations           []ResponseObservation `json:"observations"`
+	CandidateFeedbackDraft string                `json:"candidate_feedback_draft"`
+}
+
 // DisabledAssistance provides a safe default without external network calls.
 type DisabledAssistance struct{}
 
 func (DisabledAssistance) DraftBehavioralQuestions(context.Context, BehavioralDraftRequest) ([]BehavioralQuestionProposal, error) {
 	return nil, ErrAssistanceUnavailable
 }
+func (DisabledAssistance) DraftPipeline(context.Context, PipelineDraftRequest) (PipelineGraphProposal, error) {
+	return PipelineGraphProposal{}, ErrAssistanceUnavailable
+}
 func (DisabledAssistance) RecommendCodingProblems(context.Context, CodingSelectionRequest) ([]CodingProblemProposal, error) {
 	return nil, ErrAssistanceUnavailable
 }
-func (DisabledAssistance) ReviewResponse(context.Context, ResponseReviewRequest) ([]ResponseObservation, error) {
-	return nil, ErrAssistanceUnavailable
+func (DisabledAssistance) ReviewResponse(context.Context, ResponseReviewRequest) (ResponseReviewResult, error) {
+	return ResponseReviewResult{}, ErrAssistanceUnavailable
 }

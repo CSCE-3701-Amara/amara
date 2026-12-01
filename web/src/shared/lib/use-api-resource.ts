@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { apiRequest } from "./api-client";
 import { toError, type RequestError } from "./errors";
 
@@ -26,10 +26,11 @@ export function useApiResource<T>(path: string | null, reloadKey = "") {
     return () => request.abort();
   }, [path, key]);
   const current = result?.key === key ? result : undefined;
+  const reload = useCallback(() => setRevision((value) => value + 1), []);
   return {
     data: current?.data,
     error: current?.error,
     loading: !!path && !current,
-    reload: () => setRevision((value) => value + 1),
+    reload,
   };
 }

@@ -38,12 +38,70 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.LogFormat != "text" {
 		t.Fatalf("LogFormat = %q, want %q", cfg.LogFormat, "text")
 	}
+	if cfg.AIAssistance.Enabled || cfg.AIAssistance.Mode != "demo" || cfg.AIAssistance.Model != "gemini-3.8-flash" || cfg.AIAssistance.PaidDataProcessingConfirmed || cfg.AIAssistance.Timeout != 45*time.Second {
+		t.Fatalf("unexpected AI assistance defaults: %+v", cfg.AIAssistance)
+	}
 	if cfg.HTTP.ReadHeaderTimeout <= 0 || cfg.HTTP.ReadTimeout <= 0 ||
 		cfg.HTTP.WriteTimeout <= 0 || cfg.HTTP.IdleTimeout <= 0 || cfg.HTTP.ShutdownTimeout <= 0 {
 		t.Fatal("all HTTP timeouts must have positive defaults")
 	}
 	if len(cfg.HTTP.AllowedOrigins) != 2 || len(cfg.HTTP.TrustedProxies) != 0 {
 		t.Fatalf("unexpected origins or proxies: %+v", cfg.HTTP)
+	}
+}
+
+func TestLoadEnablesPaidDemoAIAssistanceOnlyInDevelopment(t *testing.T) {
+	cfg, err := fromValues(map[string]string{
+		"AI_ASSISTANCE_ENABLED":                 "true",
+		"GEMINI_API_KEY":                        "test-secret",
+		"GEMINI_PAID_DATA_PROCESSING_CONFIRMED": "true",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.AIAssistance.Enabled || cfg.AIAssistance.APIKey != "test-secret" || cfg.AIAssistance.ConsentVersion == "" {
+		t.Fatalf("AI assistance configuration was not loaded: %+v", cfg.AIAssistance)
+	}
+	for _, environment := range []string{"test", "staging", "production"} {
+		t.Run(environment, func(t *testing.T) {
+			if _, err := fromValues(map[string]string{
+				"APP_ENV": environment, "AI_ASSISTANCE_ENABLED": "true", "GEMINI_API_KEY": "test-secret", "GEMINI_PAID_DATA_PROCESSING_CONFIRMED": "true",
+			}); err == nil || !strings.Contains(err.Error(), "APP_ENV") {
+				t.Fatalf("enabled AI assistance should be rejected outside development, got %v", err)
+			}
+		})
+	}
+}
+
+func TestLoadExtendsDefaultWriteTimeoutForEnabledAI(t *testing.T) {
+	cfg, err := fromValues(map[string]string{
+		"AI_ASSISTANCE_ENABLED":                 "true",
+		"GEMINI_API_KEY":                        "test-secret",
+		"GEMINI_PAID_DATA_PROCESSING_CONFIRMED": "true",
+		"GEMINI_TIMEOUT":                        "60s",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.AIAssistance.Timeout != 60*time.Second || cfg.HTTP.WriteTimeout != 65*time.Second {
+		t.Fatalf("AI/write timeout defaults = %s/%s, want 60s/65s", cfg.AIAssistance.Timeout, cfg.HTTP.WriteTimeout)
+	}
+}
+
+func TestLoadRejectsInvalidAIAssistanceConfiguration(t *testing.T) {
+	for _, values := range []map[string]string{
+		{"AI_ASSISTANCE_ENABLED": "yes"},
+		{"AI_ASSISTANCE_ENABLED": "true"},
+		{"AI_ASSISTANCE_ENABLED": "true", "GEMINI_API_KEY": "key", "GEMINI_MODELS_ENDPOINT": "http://example.com"},
+		{"AI_ASSISTANCE_ENABLED": "true", "GEMINI_API_KEY": "key", "GEMINI_TIMEOUT": "61s"},
+		{"AI_ASSISTANCE_ENABLED": "true", "GEMINI_API_KEY": "key", "GEMINI_PAID_DATA_PROCESSING_CONFIRMED": "true", "HTTP_WRITE_TIMEOUT": "24s"},
+		{"AI_ASSISTANCE_ENABLED": "true", "GEMINI_API_KEY": "key", "AI_ASSISTANCE_MODE": "production"},
+		{"AI_ASSISTANCE_ENABLED": "true", "GEMINI_API_KEY": "key"},
+		{"GEMINI_PAID_DATA_PROCESSING_CONFIRMED": "sometimes"},
+	} {
+		if _, err := fromValues(values); err == nil {
+			t.Fatalf("expected invalid AI config to fail: %#v", values)
+		}
 	}
 }
 

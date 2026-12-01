@@ -26,11 +26,13 @@ import (
 	candhttp "github.com/CSCE-3701-Amara/amara/internal/cand/adapters/http"
 	candapplication "github.com/CSCE-3701-Amara/amara/internal/cand/application"
 	authemail "github.com/CSCE-3701-Amara/amara/internal/integration/email"
+	llmadapter "github.com/CSCE-3701-Amara/amara/internal/integration/llm"
 	"github.com/CSCE-3701-Amara/amara/internal/integration/meetings"
 
 	invwdatabase "github.com/CSCE-3701-Amara/amara/internal/invw/adapters/database"
 	invwhttp "github.com/CSCE-3701-Amara/amara/internal/invw/adapters/http"
 	invwapplication "github.com/CSCE-3701-Amara/amara/internal/invw/application"
+	invwports "github.com/CSCE-3701-Amara/amara/internal/invw/ports"
 	jobdatabase "github.com/CSCE-3701-Amara/amara/internal/job/adapters/database"
 	jobhttp "github.com/CSCE-3701-Amara/amara/internal/job/adapters/http"
 	jobapplication "github.com/CSCE-3701-Amara/amara/internal/job/application"
@@ -199,9 +201,24 @@ func run() error {
 		candapplication.NewAssessmentResults(assessmentResultRepo),
 		candidateAuth,
 	)
-	pipelineHandler := invwhttp.NewPipelineHandler(invwdatabase.NewPipelineRepository(dbSvc.Pool()), authRepo)
-	moduleHandler := invwhttp.NewModuleHandler(invwdatabase.NewModuleRepository(dbSvc.Pool()), authRepo)
-	assessmentHandler := invwhttp.NewAssessmentHandler(invwdatabase.NewAssessmentRepository(dbSvc.Pool()), authRepo)
+	moduleRepo := invwdatabase.NewModuleRepository(dbSvc.Pool())
+	pipelineRepo := invwdatabase.NewPipelineRepository(dbSvc.Pool())
+	var assistance invwports.AssistanceProvider
+	if cfg.AIAssistance.Enabled {
+		provider, err := llmadapter.NewGemini(llmadapter.GeminiConfig{
+			APIKey: cfg.AIAssistance.APIKey, Model: cfg.AIAssistance.Model,
+			ModelsEndpoint: cfg.AIAssistance.ModelsEndpoint, Timeout: cfg.AIAssistance.Timeout,
+		})
+		if err != nil {
+			return fmt.Errorf("configure assessment AI assistance: %w", err)
+		}
+		assistance = provider
+	}
+	pipelineHandler := invwhttp.NewPipelineHandlerWithAssistance(pipelineRepo, moduleRepo, authRepo, assistance)
+	moduleHandler := invwhttp.NewModuleHandlerWithAssistance(moduleRepo, authRepo, assistance)
+	assessmentHandler := invwhttp.NewAssessmentHandlerWithAssistance(
+		invwdatabase.NewAssessmentRepository(dbSvc.Pool()), authRepo, assistance, cfg.AIAssistance.ConsentVersion,
+	)
 	offerHandler := invwhttp.NewOfferHandler(invwdatabase.NewOfferRepository(dbSvc.Pool()), authRepo)
 	googleMeetingProvider, err := googleCalendarProvider()
 	if err != nil {

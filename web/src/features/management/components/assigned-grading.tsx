@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { usePathname } from "next/navigation";
 import { apiRequest, resourceId } from "@/shared/lib/api-client";
 import { toError } from "@/shared/lib/errors";
@@ -9,10 +9,26 @@ import type { InterviewerPage } from "@/shared/lib/contract.types";
 import { ApiFeedback, BusyState } from "@/shared/ui/workspace";
 import {
   EmptyState,
+  ConfirmDialog,
   ProductHeading,
   WorkspaceFooter,
 } from "@/shared/ui/product-ui";
 import e from "@/shared/ui/editor.module.css";
+
+type AIReviewJob = {
+  id: string;
+  questionId: string;
+  status: "queued" | "processing" | "completed" | "failed";
+  observations: { criterion: string; evidence: string; suggested_feedback: string }[];
+  candidateFeedbackDraft: string;
+  lastErrorCode?: string;
+};
+type AIFeedbackDraft = {
+  attemptId: string;
+  anonymousIdentifier: string;
+  draft: string;
+  canRelease: boolean;
+};
 
 const art = { src: "/figma/hiring-dag.svg", width: 200.16, height: 138.96 };
 export function AssignedGrading() {
@@ -26,6 +42,10 @@ export function AssignedGrading() {
   const [assigning, setAssigning] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<Error>();
+  const [aiDraftText, setAIDraftText] = useState<Record<string, string>>({});
+  const [feedbackEdits, setFeedbackEdits] = useState<Record<string, string>>({});
+  const [releaseDraft, setReleaseDraft] = useState<AIFeedbackDraft | null>(null);
+  const [releaseText, setReleaseText] = useState("");
   const resource = useApiResource<GradingSubmissionPage>(
     `/v1/grading/submissions?limit=20&offset=${offset}`,
   );
@@ -38,6 +58,26 @@ export function AssignedGrading() {
     [resource.data],
   );
   const current = selected || attempts[0] || "";
+  const assistance = useApiResource<{ responseReview: boolean }>(
+    "/v1/assessment-assistance-capabilities",
+  );
+  const aiReviews = useApiResource<{ data: AIReviewJob[] }>(
+    current ? `/v1/assessment-attempts/${resourceId(current)}/ai-reviews` : null,
+  );
+  const reloadAIReviews = aiReviews.reload;
+  const hasCompletedAIReview = aiReviews.data?.data.some((job) => job.status === "completed") ?? false;
+  const aiFeedbackDraft = useApiResource<AIFeedbackDraft>(
+    current && hasCompletedAIReview ? `/v1/assessment-attempts/${resourceId(current)}/ai-feedback-draft` : null,
+  );
+  const pendingAIFeedback = useApiResource<{ data: AIFeedbackDraft[] }>(
+    interviewerView ? null : "/v1/grading/ai-feedback-drafts?limit=20&offset=0",
+  );
+  const aiReviewInFlight = aiReviews.data?.data.some((job) => job.status === "queued" || job.status === "processing") ?? false;
+  useEffect(() => {
+    if (!aiReviewInFlight) return;
+    const timer = window.setTimeout(reloadAIReviews, 2500);
+    return () => window.clearTimeout(timer);
+  }, [current, aiReviewInFlight, aiReviews.data, reloadAIReviews]);
   const questions =
     resource.data?.data.filter((x) => x.attemptId === current) ?? [];
   const complete =
@@ -104,6 +144,27 @@ export function AssignedGrading() {
       setError(toError(cause));
     } finally {
       setAssigning(false);
+    }
+  }
+  async function requestAIReview(questionId: string) {
+    setError(undefined);
+    try {
+      await apiRequest(`/v1/assessment-attempts/${resourceId(current)}/questions/${resourceId(questionId)}/ai-review`, { method: "POST", body: {} });
+      aiReviews.reload();
+    } catch (cause) {
+      setError(toError(cause));
+    }
+  }
+  async function saveAIFeedbackDraft() {
+    const draft = aiDraftText[current] ?? aiFeedbackDraft.data?.draft ?? "";
+    if (!draft.trim()) return;
+    setError(undefined);
+    try {
+      await apiRequest<void>(`/v1/assessment-attempts/${resourceId(current)}/ai-feedback-draft`, { method: "PUT", body: { draft } });
+      aiFeedbackDraft.reload();
+      pendingAIFeedback.reload();
+    } catch (cause) {
+      setError(toError(cause));
     }
   }
   return (
@@ -178,7 +239,10 @@ export function AssignedGrading() {
                 <ApiFeedback error={interviewerResource.error} retry={interviewerResource.reload} />
               </div>
             )}
-            {questions.map((q) => (
+            {questions.map((q) => {
+              const aiReview = aiReviews.data?.data.find((job) => job.questionId === q.questionId);
+              const reviewableResponse = typeof q.response === "string" || Boolean(q.response && typeof q.response === "object" && "code" in q.response);
+              return (
               <article className={e.panel} key={q.questionId}>
                 <h3>{q.prompt}</h3>
                 {q.competency && <p><strong>Competency:</strong> {q.competency}</p>}
@@ -221,6 +285,24 @@ export function AssignedGrading() {
                     "No response"
                   )}
                 </div>
+                {assistance.data?.responseReview && reviewableResponse && (
+                  <section className={e.panel} aria-label="AI assisted response review">
+                    <h4>AI assisted review</h4>
+                    {!aiReview && <button type="button" onClick={() => void requestAIReview(q.questionId)}>Review response with AI</button>}
+                    {aiReview?.status === "queued" && <p role="status">Waiting for the review worker…</p>}
+                    {aiReview?.status === "processing" && <p role="status">Reviewing this response…</p>}
+                    {aiReview?.status === "failed" && <button type="button" onClick={() => void requestAIReview(q.questionId)}>Retry AI review</button>}
+                    {aiReview?.status === "completed" && (
+                      <ul>{aiReview.observations.map((observation, index) => (
+                        <li key={`${observation.criterion}:${index}`}>
+                          <strong>{observation.criterion}</strong>
+                          <p>{observation.evidence}</p>
+                          <p>{observation.suggested_feedback}</p>
+                        </li>
+                      ))}</ul>
+                    )}
+                  </section>
+                )}
                 {!q.qualitative && (
                   <label className={e.field}>
                     Points earned (0–{q.maxPoints})
@@ -246,7 +328,20 @@ export function AssignedGrading() {
                   />
                 </label>
               </article>
-            ))}
+              );
+            })}
+            <ApiFeedback error={assistance.error || aiReviews.error || aiFeedbackDraft.error} retry={() => { assistance.reload(); aiReviews.reload(); aiFeedbackDraft.reload(); }} />
+            {hasCompletedAIReview && aiFeedbackDraft.data && (
+              <section className={e.panel}>
+                <h3>Candidate feedback draft</h3>
+                <p>AI suggestions are editable. Save your changes for the company manager to review before release.</p>
+                <label className={e.field}>
+                  Draft feedback
+                  <textarea maxLength={5000} value={aiDraftText[current] ?? aiFeedbackDraft.data.draft} onChange={(event) => setAIDraftText((old) => ({ ...old, [current]: event.target.value }))} />
+                </label>
+                <button type="button" disabled={!((aiDraftText[current] ?? aiFeedbackDraft.data.draft).trim())} onClick={() => void saveAIFeedbackDraft()}>Save feedback draft</button>
+              </section>
+            )}
             <button
               className={e.primary}
               type="button"
@@ -273,6 +368,43 @@ export function AssignedGrading() {
             Next page
           </button>
         </div>
+      )}
+      {!interviewerView && (
+        <section className={e.panel} aria-labelledby="ai-feedback-approval-title">
+          <h2 id="ai-feedback-approval-title">AI assisted feedback drafts</h2>
+          <p>Review and edit candidate facing feedback. It is released only after a company manager approves it.</p>
+          <BusyState loading={pendingAIFeedback.loading} />
+          <ApiFeedback error={pendingAIFeedback.error} retry={pendingAIFeedback.reload} />
+          {pendingAIFeedback.data?.data.map((item) => (
+            <article className={e.panel} key={item.attemptId}>
+              <h3>Candidate {item.anonymousIdentifier.slice(0, 8)}</h3>
+              <label className={e.field}>
+                Candidate facing feedback
+                <textarea maxLength={5000} value={feedbackEdits[item.attemptId] ?? item.draft} onChange={(event) => setFeedbackEdits((old) => ({ ...old, [item.attemptId]: event.target.value }))} />
+              </label>
+              <button type="button" disabled={!item.canRelease} onClick={() => { setReleaseDraft(item); setReleaseText(feedbackEdits[item.attemptId] ?? item.draft); }}>
+                {item.canRelease ? "Review and approve release" : "Waiting for assessment result"}
+              </button>
+            </article>
+          ))}
+          {pendingAIFeedback.data?.data.length === 0 && !pendingAIFeedback.loading && <p>No AI feedback drafts are waiting for release.</p>}
+        </section>
+      )}
+      {releaseDraft && (
+        <ConfirmDialog
+          title="Approve and release feedback?"
+          description="The text below will become visible to the candidate and will be marked as AI assisted. Review it carefully before releasing."
+          confirmLabel="Approve and release"
+          intent="success"
+          reason={false}
+          onClose={() => setReleaseDraft(null)}
+          onConfirm={async () => {
+            if (!releaseText.trim()) throw new Error("Candidate feedback is required.");
+            await apiRequest<void>(`/v1/assessment-attempts/${resourceId(releaseDraft.attemptId)}/result-disclosure`, { method: "POST", body: { feedback: releaseText.trim(), aiGenerated: true } });
+            setReleaseDraft(null);
+            pendingAIFeedback.reload();
+          }}
+        />
       )}
       <WorkspaceFooter />
     </>

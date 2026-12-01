@@ -262,6 +262,36 @@ func (r *ModuleRepository) ListQuestions(ctx context.Context, company, kind, sea
 	return result, rows.Err()
 }
 
+// PublishedCodingQuestions returns bank revisions that may be recommended.
+// The caller sends only title, public prompt, skill tags, and difficulty to the
+// provider; this query's definition may also contain private tests and must not
+// be serialized directly into an AI request.
+func (r *ModuleRepository) PublishedCodingQuestions(ctx context.Context, company string) ([]QuestionVersion, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT q.id::text,coalesce(q.company_id::text,''),v.title,v.kind,v.tags,v.revision,
+			true,(q.current_revision=v.revision),v.definition,(q.visibility='platform')
+		FROM question_bank_items q
+		JOIN question_bank_revisions v ON v.question_id=q.id AND v.published_at IS NOT NULL
+		WHERE (q.company_id=$1::uuid OR q.visibility='platform')
+			AND q.archived_at IS NULL AND v.kind IN ('coding','programming_language')
+		ORDER BY (q.visibility='platform'), v.published_at DESC, q.updated_at DESC, q.id, v.revision DESC
+		LIMIT 500`, company)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := make([]QuestionVersion, 0)
+	for rows.Next() {
+		var item QuestionVersion
+		if err := rows.Scan(&item.ID, &item.CompanyID, &item.Title, &item.Type, &item.Tags, &item.Revision,
+			&item.Published, &item.Current, &item.Definition, &item.Shared); err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
 func (r *ModuleRepository) CreateQuestion(ctx context.Context, company string, item QuestionVersion) (QuestionVersion, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {

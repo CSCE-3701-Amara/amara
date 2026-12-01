@@ -61,6 +61,51 @@ For the Google Calendar/Meet and SMTP localhost walkthrough, including the
 development OAuth callback and real booking checks, see
 [Live interviews](docs/live-interviews.md#local-end-to-end-verification).
 
+## AI assessment assistance (local demo)
+
+AI assistance is disabled by default and only starts when `APP_ENV=development`.
+It uses Gemini 3.8 Flash for behavioral question drafts, coding-question
+recommendations, response-review suggestions, and complete pipeline graph
+drafts. Generated content remains a proposal until a person reviews it; graph
+drafting returns the whole connected graph to the editor without saving or
+publishing it.
+
+Google's unpaid Gemini tier may use submitted prompts and responses to improve
+its products. Because this project requires a no-training processor, enable this
+integration only with a Google AI Studio project that has billing activated so
+the paid-service data terms apply. The explicit configuration confirmation
+below is required before either the API or worker will start AI assistance.
+Use synthetic candidate answers for local verification. The candidate response
+review feature also requires each candidate to opt in before starting the
+assessment.
+
+Add these values to Infisical under `/backend` in the `dev` environment:
+
+```text
+AI_ASSISTANCE_ENABLED=true
+AI_ASSISTANCE_MODE=demo
+AI_ASSISTANCE_CONSENT_VERSION=gemini-paid-demo-v1
+GEMINI_API_KEY=<key from the billing-enabled Google AI Studio project>
+GEMINI_MODEL=gemini-3.8-flash
+GEMINI_PAID_DATA_PROCESSING_CONFIRMED=true
+```
+
+`GEMINI_MODELS_ENDPOINT` and `GEMINI_TIMEOUT` are optional; defaults are the
+Google Gemini API endpoint and `45s`. Gemini 3 requests use low thinking for
+interactive draft and review work. The HTTP write timeout must be at least five
+seconds longer than the Gemini timeout; the Compose development default is
+`55s`. Keep the key in Infisical and never commit it. Apply the
+assessment-assistance migration before using these routes, then restart both
+containers:
+
+```sh
+infisical run --env=dev --path=/backend -- docker compose up --build
+```
+
+The paid-data confirmation is an operator assertion that billing is enabled for
+the project/key. The app keeps this feature local-only; production use needs a
+separate privacy and processor review.
+
 ## Database migrations
 
 Schema lives in `supabase/migrations/` and runs against the linked Supabase
@@ -145,9 +190,10 @@ An explicitly empty origin or proxy list disables that feature.
 | `HTTP_ADDR` | `:8080` | Listen host and port |
 | `HTTP_READ_HEADER_TIMEOUT` | `5s` | Time allowed to read request headers |
 | `HTTP_READ_TIMEOUT` | `15s` | Time allowed to read the whole request |
-| `HTTP_WRITE_TIMEOUT` | `30s` | Response write deadline |
+| `HTTP_WRITE_TIMEOUT` | `30s` (AI default: timeout + `5s`) | Response write deadline |
 | `HTTP_IDLE_TIMEOUT` | `60s` | Keep-alive idle timeout |
 | `HTTP_SHUTDOWN_TIMEOUT` | `10s` | Time allowed to drain requests after SIGINT or SIGTERM |
+| `GEMINI_TIMEOUT` | `45s` | Gemini request deadline, configurable from `1s` to `60s` |
 | `CORS_ALLOWED_ORIGINS` | Local Vite origins in development | Comma-separated exact HTTP(S) origins; empty by default in other environments |
 | `HTTP_TRUSTED_PROXIES` | Empty | Comma-separated trusted proxy IP addresses or CIDR ranges |
 | `DATABASE_URL` | Required | PostgreSQL connection string; secrets arrive through Infisical. Use the Supavisor session pooler URL for local runs |
@@ -220,6 +266,13 @@ the shared request ID, logging, recovery, and CORS middleware.
 The worker also needs `WEB_APP_URL` to build trusted links in notification
 emails. Local Compose defaults it to `http://localhost:3000`; staging and
 production must set it to the public AMARA workspace URL using HTTPS.
+The worker sends an AMARA-branded email when a requested AI response review
+finishes and when a hiring manager releases an assessment result. Review emails
+go to the company or assigned interviewer who requested them; candidate emails
+are created only after the result is approved and released. Both events also
+appear in the recipient's in-app notification list. Apply the assessment email
+notification migration and keep the existing notification worker and SMTP
+configuration enabled.
 
 The `gosec` executable must be installed before running `make gosec`.
 [.gosec.json](.gosec.json) excludes only G101 (hardcoded credentials) in the

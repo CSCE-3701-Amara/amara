@@ -1,5 +1,6 @@
 "use client";
 import { useState, type FormEvent } from "react";
+import { apiRequest } from "@/shared/lib/api-client";
 import { useApiResource } from "@/shared/lib/use-api-resource";
 import { ApiFeedback, BusyState } from "@/shared/ui/workspace";
 import {
@@ -17,6 +18,13 @@ import {
 import type { BankQuestion, ModuleDefinition, Question } from "../types/invw.types";
 
 type QuestionDraft = { title: string; tags: string; question: Question };
+type BehavioralProposal = {
+  prompt: string;
+  format: "short_text" | "long_text";
+  competency: string;
+  reviewer_guidance: string;
+  evaluation_criteria: string[];
+};
 
 const questionFormats: Record<ModuleDefinition["type"], Question["format"][]> = {
   coding: ["code"],
@@ -46,9 +54,70 @@ export function QuestionBank() {
   const [draft, setDraft] = useState<QuestionDraft>();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<Error>();
+  const [aiRoleContext, setAIRoleContext] = useState("");
+  const [aiCompetencies, setAICompetencies] = useState("");
+  const [aiDifficulty, setAIDifficulty] = useState("medium");
+  const [aiFormat, setAIFormat] = useState<"short_text" | "long_text">("long_text");
+  const [aiCount, setAICount] = useState(3);
+  const [aiConsent, setAIConsent] = useState(false);
+  const [aiBusy, setAIBusy] = useState(false);
+  const [aiProposals, setAIProposals] = useState<BehavioralProposal[]>([]);
+  const capabilities = useApiResource<{ behavioralDrafting: boolean }>(
+    "/v1/modules/bank/assistance-capabilities",
+  );
   const resource = useApiResource<BankQuestion[]>(
     `/v1/modules/bank/questions?q=${encodeURIComponent(search)}&type=${encodeURIComponent(kind)}`,
   );
+
+  async function draftBehavioralQuestions() {
+    if (aiBusy || !aiConsent) return;
+    setAIBusy(true);
+    setError(undefined);
+    try {
+      const result = await apiRequest<{ proposals: BehavioralProposal[] }>(
+        "/v1/modules/bank/assistance/behavioral-drafts",
+        {
+          method: "POST",
+          body: {
+            role_context: aiRoleContext,
+            competencies: aiCompetencies.split(",").map((value) => value.trim()).filter(Boolean),
+            difficulty: aiDifficulty,
+            formats: [aiFormat],
+            count: aiCount,
+            confirmThirdPartyUse: true,
+          },
+        },
+      );
+      setAIProposals(result.proposals);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause : new Error("Questions could not be drafted."));
+    } finally {
+      setAIBusy(false);
+      setAIConsent(false);
+    }
+  }
+
+  function applyBehavioralProposal(proposal: BehavioralProposal) {
+    const base = `${proposal.competency} · Behavioral question`;
+    const existing = new Set((resource.data ?? []).map((item) => item.title.trim().toLocaleLowerCase()));
+    let title = base;
+    for (let suffix = 2; existing.has(title.toLocaleLowerCase()); suffix += 1) title = `${base} ${suffix}`;
+    setDraftType("behavioral");
+    setDraft({
+      title,
+      tags: proposal.competency,
+      question: {
+        prompt: proposal.prompt,
+        format: proposal.format,
+        competency: proposal.competency,
+        reviewer_guidance: proposal.reviewer_guidance,
+        evaluation_criteria: proposal.evaluation_criteria,
+        max_response_length: proposal.format === "short_text" ? 2000 : 10000,
+      },
+    });
+    setEditing("new");
+    setAIProposals([]);
+  }
 
   function updateQuestion(patch: Partial<Question>) {
     setDraft((current) => current && ({
@@ -256,10 +325,60 @@ export function QuestionBank() {
           <button className={e.primary} type="button" disabled={editing === "new"} onClick={openNew}>Create question</button>
         </div>
       </section>
+      {capabilities.data?.behavioralDrafting && (
+        <section className={e.panel} aria-labelledby="behavioral-ai-title">
+          <h2 id="behavioral-ai-title">Draft behavioral questions with AI</h2>
+          <p>Gemini can suggest questions and reviewer criteria. Review and edit each proposal before you create a question.</p>
+          <div className={e.grid}>
+            <label className={`${e.field} ${e.full}`}>
+              Role context
+              <textarea maxLength={1500} value={aiRoleContext} onChange={(event) => setAIRoleContext(event.target.value)} placeholder="Describe the role, responsibilities, and team context." />
+            </label>
+            <label className={e.field}>
+              Competencies
+              <input value={aiCompetencies} onChange={(event) => setAICompetencies(event.target.value)} placeholder="Ownership, collaboration" />
+            </label>
+            <label className={e.field}>
+              Difficulty
+              <select value={aiDifficulty} onChange={(event) => setAIDifficulty(event.target.value)}>
+                <option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option>
+              </select>
+            </label>
+            <label className={e.field}>
+              Response format
+              <select value={aiFormat} onChange={(event) => setAIFormat(event.target.value as typeof aiFormat)}>
+                <option value="long_text">Long answer</option><option value="short_text">Short answer</option>
+              </select>
+            </label>
+            <label className={e.field}>
+              Number of drafts
+              <input type="number" min={1} max={5} value={aiCount} onChange={(event) => { const value = Number(event.target.value); setAICount(Number.isFinite(value) ? Math.max(1, Math.min(5, value)) : 1); }} />
+            </label>
+          </div>
+          <label className={e.check}>
+            <input type="checkbox" checked={aiConsent} onChange={(event) => setAIConsent(event.target.checked)} />
+            Send this role context, competencies, difficulty, response format, and question count to Google Gemini for this draft under the configured billing-enabled data-processing terms.
+          </label>
+          <div className={e.actions}>
+            <button type="button" className={e.primary} disabled={aiBusy || !aiConsent} onClick={() => void draftBehavioralQuestions()}>
+              {aiBusy ? "Drafting questions…" : "Draft questions"}
+            </button>
+          </div>
+          {aiProposals.map((proposal, index) => (
+            <article className={e.panel} key={`${proposal.competency}:${index}`}>
+              <h3>{proposal.competency}</h3>
+              <p>{proposal.prompt}</p>
+              <p><strong>Reviewer guidance:</strong> {proposal.reviewer_guidance}</p>
+              <ul>{proposal.evaluation_criteria.map((criterion, criterionIndex) => <li key={`${criterion}:${criterionIndex}`}>{criterion}</li>)}</ul>
+              <button type="button" onClick={() => applyBehavioralProposal(proposal)}>Review and edit this draft</button>
+            </article>
+          ))}
+        </section>
+      )}
       {editing === "new" && editor(true)}
       <BusyState loading={resource.loading} />
       <ApiFeedback error={resource.error} retry={resource.reload} />
-      <ApiFeedback error={error} retry={resource.reload} />
+      <ApiFeedback error={error} />
       {!resource.loading && resource.data?.length === 0 && (
         <EmptyState title="No questions yet" description="Create the first question here or save one from an assessment editor." />
       )}

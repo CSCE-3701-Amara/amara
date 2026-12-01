@@ -424,13 +424,13 @@ export function CandidateAssessment({
     return () => window.clearTimeout(timer);
   }, [answers, runLanguages, dirty, canEdit, saving, busy, actionError]);
 
-  async function openAttempt() {
+  async function openAttempt(aiReviewConsent = false) {
     if (pending.current) return;
     pending.current = true;
     setBusy(true);
     setActionError(undefined);
     try {
-      const opened = await startAssessment(id);
+      const opened = await startAssessment(id, aiReviewConsent);
       router.replace(
         `/candidate/assessments/${resourceId(id)}?attempt=${resourceId(opened.id)}${applicationId ? "&application=" + resourceId(applicationId) : ""}`,
       );
