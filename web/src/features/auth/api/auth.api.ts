@@ -43,6 +43,23 @@ export function verifyAccount(
     signal,
   });
 }
+export function requestPasswordReset(email: string, signal?: AbortSignal) {
+  return apiRequest<{ message: string }>("/v1/auth/password-reset-requests", {
+    method: "POST",
+    body: { email },
+    signal,
+  });
+}
+export function completePasswordReset(
+  input: { code: string; newPassword: string },
+  signal?: AbortSignal,
+) {
+  return apiRequest<void>("/v1/auth/credential-verifications", {
+    method: "POST",
+    body: input,
+    signal,
+  });
+}
 export function deleteCurrentSession() {
   return apiRequest<void>("/v1/auth/sessions/current", { method: "DELETE" });
 }

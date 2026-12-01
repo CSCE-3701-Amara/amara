@@ -16,6 +16,7 @@ type ManagedCredentialChallenge struct {
 type ManagedCredentialRepository interface {
 	CreateManagedAccount(ctx context.Context, adminID, token string, input domain.ManagedAccountCreate, challenge ManagedCredentialChallenge) (domain.ManagedAccount, error)
 	IssueManagedCredentialReset(ctx context.Context, adminID, token string, accountType domain.AccountType, accountID, reason string, challenge ManagedCredentialChallenge) (domain.ManagedAccount, error)
+	RequestPasswordReset(ctx context.Context, email string, challenge ManagedCredentialChallenge) error
 	HasManagedCredentialChallenge(ctx context.Context, digest [32]byte) (bool, error)
 	CompleteManagedCredentialChallenge(ctx context.Context, digest [32]byte, passwordHash, salt []byte) error
 }

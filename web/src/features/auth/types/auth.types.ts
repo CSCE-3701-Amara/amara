@@ -7,7 +7,11 @@ export type AuthState =
   | "rate-limited"
   | "expired"
   | "verification-pending"
-  | "review-pending";
+  | "review-pending"
+  | "forgot-password"
+  | "reset-requested"
+  | "reset-password"
+  | "reset-complete";
 export interface LoginRequest {
   email: string;
   password: string;

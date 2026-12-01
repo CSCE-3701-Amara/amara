@@ -2,9 +2,13 @@ package email
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"mime"
+	"mime/multipart"
 	"net"
 	"net/mail"
 	"strings"
@@ -109,6 +113,53 @@ func TestBuildVerificationMessage(t *testing.T) {
 
 	if message != want {
 		t.Fatalf("buildVerificationMessage() = %q, want %q", message, want)
+	}
+}
+
+func TestManagedCredentialMessageIncludesStyledSelectableCode(t *testing.T) {
+	code := strings.Repeat("a", 64)
+	message, err := buildManagedCredentialMessage(code, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := mail.ReadMessage(bytes.NewReader(message))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := parsed.Header.Get("Subject"); got != "AMARA password reset" {
+		t.Fatalf("subject = %q", got)
+	}
+	contentType, params, err := mime.ParseMediaType(parsed.Header.Get("Content-Type"))
+	if err != nil || contentType != "multipart/alternative" {
+		t.Fatalf("content type = %q, err = %v", contentType, err)
+	}
+	reader := multipart.NewReader(parsed.Body, params["boundary"])
+	var plain, styled string
+	for {
+		part, err := reader.NextPart()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(part)
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch part.Header.Get("Content-Type") {
+		case "text/plain; charset=UTF-8":
+			plain = string(body)
+		case "text/html; charset=UTF-8":
+			styled = string(body)
+		}
+	}
+	if !strings.Contains(plain, code) || !strings.Contains(plain, "/reset-password") {
+		t.Fatalf("plain-text version missing code or reset instructions: %q", plain)
+	}
+	if !strings.Contains(styled, code) || !strings.Contains(styled, "user-select:all") ||
+		!strings.Contains(styled, "tap and hold") || !strings.Contains(styled, "background:#f4f1ed") {
+		t.Fatalf("HTML version missing styled, selectable code instructions: %q", styled)
 	}
 }
 
