@@ -288,13 +288,10 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 		ON a.stage_execution_id=se.id WHERE a.id=$1::uuid`, id).Scan(&codingStageStatus); err != nil || codingStageStatus != "pending_grading" {
 		t.Fatalf("pending coding outcome advanced: %s (%v)", codingStageStatus, err)
 	}
-	passed = 1
 	var secondQuestion string
 	if err := pool.QueryRow(ctx, `SELECT md5($1::text||':1:2')::uuid::text`, id).Scan(&secondQuestion); err != nil {
 		t.Fatal(err)
 	}
-	failed := 0
-	evidence = append(evidence, database.QuestionEvidence{QuestionID: secondQuestion, PassedCases: &failed, TotalCases: &total})
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/unavailable/") {
 			w.WriteHeader(http.StatusServiceUnavailable)
@@ -352,7 +349,7 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 	exec(`UPDATE assessment_attempts
 		SET selected_content = jsonb_set(selected_content, '{0,questions,1,format}', '"code"'),
 			status = 'pending_grading', code_grading_retry_at = NULL, non_code_evidence = NULL,
-			evaluated_at = NULL, final_evidence = NULL
+			final_score = NULL, evaluated_at = NULL, final_evidence = NULL
 		WHERE id = $1::uuid`, id)
 	if claimed, err := repo.GradeNextCodeAttempt(ctx, runner); !claimed || err != nil {
 		t.Fatalf("grade coding attempt: claimed=%v: %v", claimed, err)
@@ -360,16 +357,14 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 	if claimed, err := repo.GradeNextCodeAttempt(ctx, runner); claimed || err != nil {
 		t.Fatalf("repeat grading sweep: claimed=%v: %v", claimed, err)
 	}
-	if err := repo.FinalizeEvidence(ctx, id, "", evidence); err != nil {
-		t.Fatal(err)
-	}
 	_, _, status, _ = load(3)
 	if status != "scored" {
-		t.Fatalf("expected finalized coding evidence, got %s", status)
+		t.Fatalf("expected automatically scored coding evidence, got %s", status)
 	}
-	assertStage(3, "held", nil)
+	score := 50
+	assertStage(3, "held", &score)
 	review := request(http.MethodGet, codingPath+"/evaluation", "company", "", http.StatusOK)
-	for _, want := range []string{`"finalScore":null`, `"passedCases":1`, `"totalCases":1`, question} {
+	for _, want := range []string{`"finalScore":50`, `"passedCases":1`, `"totalCases":1`, question} {
 		if !strings.Contains(string(review), want) {
 			t.Fatalf("coding evidence missing %s: %s", want, review)
 		}
@@ -605,7 +600,7 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 		case <-time.After(10 * time.Millisecond):
 		}
 	}
-	score := 80
+	score = 80
 	lateEvidence := []database.QuestionEvidence{{Score: &score}}
 	if err := pool.QueryRow(ctx, `SELECT md5($1::text||':1:1')::uuid::text`, finalAttempt).
 		Scan(&lateEvidence[0].QuestionID); err != nil {

@@ -201,6 +201,9 @@ func (r *AssessmentRepository) GradeNextCodeAttempt(ctx context.Context, runner 
 			if q.Legacy && totalWeight > 0 {
 				score := int(math.Round(100 * weighted / totalWeight))
 				item.Score = &score
+			} else if total > 0 {
+				score := int(math.Round(100 * float64(passed) / float64(total)))
+				item.Score = &score
 			}
 		}
 		evidence = append(evidence, item)

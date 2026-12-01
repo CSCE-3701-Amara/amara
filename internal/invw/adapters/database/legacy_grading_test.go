@@ -20,7 +20,7 @@ func (r weightedRunner) RunGradingCase(_ context.Context, _, _, input string) (d
 	}
 	return domain.CodeGradingResult{TimedOut: true, RuntimeMs: new(int64(5000))}, nil
 }
-func TestLegacyWeightedGradingAndRecoveryPostgres(t *testing.T) {
+func TestCodeGradingPassRateAndLegacyWeightedRecoveryPostgres(t *testing.T) {
 	pool := testutil.Postgres(t)
 	ctx := t.Context()
 	_, err := pool.Exec(ctx, `INSERT INTO candidates(id,name,email,password_hash,salt,created_at) VALUES(md5('c')::uuid,'C','c@example.test','','',now());
@@ -41,6 +41,12 @@ func TestLegacyWeightedGradingAndRecoveryPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	repo := NewAssessmentRepository(pool)
+	exec := func(query string) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, query); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for n := 0; n < 3; n++ {
 		if n > 0 {
 			_, err = pool.Exec(ctx, `UPDATE assessment_attempts SET final_score=NULL,final_evidence=jsonb_build_array(jsonb_build_object('questionId',md5(id::text||':1:1')::uuid::text,'passedCases',1,'totalCases',2)),code_grading_retry_at=NULL`)
@@ -96,6 +102,37 @@ func TestLegacyWeightedGradingAndRecoveryPostgres(t *testing.T) {
 		if claimed, err := repo.GradeNextCodeAttempt(ctx, weightedRunner{}); claimed || err != nil {
 			t.Fatalf("repeat grading: %v %v", claimed, err)
 		}
+	}
+	exec(`UPDATE assessment_attempts
+		SET status='pending_grading',
+			configuration_snapshot='{"modules":[{"id":"m","configuration":{"definition":{"type":"coding","minimum_tests_passed":1}}}]}',
+			final_score=NULL, final_evidence=NULL, evaluated_at=NULL, code_grading_retry_at=NULL
+		WHERE id=md5('t')::uuid`)
+	if claimed, err := repo.GradeNextCodeAttempt(ctx, weightedRunner{}); !claimed || err != nil {
+		t.Fatalf("grade pass rate: %v %v", claimed, err)
+	}
+	var score int
+	var evidence json.RawMessage
+	if err := pool.QueryRow(ctx, `SELECT final_score,final_evidence FROM assessment_attempts`).Scan(&score, &evidence); err != nil || score != 50 {
+		t.Fatalf("pass-rate score=%d evidence=%s error=%v", score, evidence, err)
+	}
+	var scoredEvidence []QuestionEvidence
+	if err := json.Unmarshal(evidence, &scoredEvidence); err != nil || len(scoredEvidence) != 1 ||
+		scoredEvidence[0].PassedCases == nil || *scoredEvidence[0].PassedCases != 1 ||
+		scoredEvidence[0].TotalCases == nil || *scoredEvidence[0].TotalCases != 2 ||
+		scoredEvidence[0].Score == nil || *scoredEvidence[0].Score != 50 {
+		t.Fatalf("unexpected pass-rate evidence: %s (%v)", evidence, err)
+	}
+	exec(`UPDATE assessment_attempts
+		SET status='pending_grading',
+			configuration_snapshot='{"modules":[{"id":"m","configuration":{"definition":{"type":"coding","threshold":80}}}]}',
+			final_score=NULL, final_evidence=NULL, evaluated_at=NULL, code_grading_retry_at=NULL
+		WHERE id=md5('t')::uuid`)
+	if claimed, err := repo.GradeNextCodeAttempt(ctx, weightedRunner{}); !claimed || err != nil {
+		t.Fatalf("restore legacy weighted grading: %v %v", claimed, err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT final_score FROM assessment_attempts`).Scan(&score); err != nil || score != 90 {
+		t.Fatalf("legacy weighted score=%d error=%v", score, err)
 	}
 	if err := ReconcileAdvancement(ctx, pool); err != nil {
 		t.Fatal(err)
