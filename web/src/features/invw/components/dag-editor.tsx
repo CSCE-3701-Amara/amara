@@ -4,7 +4,7 @@ import { ApiError, apiRequest, resourceId } from "@/shared/lib/api-client";
 import { useApiResource } from "@/shared/lib/use-api-resource";
 import { useUnsavedChanges } from "@/shared/lib/use-unsaved-changes";
 import { ConfirmDialog } from "@/shared/ui/product-ui";
-import { ApiFeedback } from "@/shared/ui/workspace";
+import { ApiFeedback, BusyState } from "@/shared/ui/workspace";
 import type { PipelineDraft, ModuleSummary } from "../types/invw.types";
 import styles from "./dag-editor.module.css";
 import { DagCanvas } from "./dag-canvas";
@@ -71,10 +71,12 @@ export function DagEditor({
           </button>
         </section>
       )}
+      <BusyState loading={pipeline.loading} message="Loading pipeline…" />
       <ApiFeedback
         error={
           error || (pipeline.error?.status === 404 ? undefined : pipeline.error)
         }
+        retry={error ? undefined : pipeline.reload}
       />
       {pipeline.data && (
         <Canvas
@@ -119,6 +121,8 @@ function Canvas({
   const [busy, setBusy] = useState(false);
   const [supported, setSupported] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<Error>();
+  const [loadRetry, setLoadRetry] = useState(0);
   const [published, setPublished] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const [touched, setTouched] = useState<Record<string, boolean>>({});
@@ -178,6 +182,8 @@ function Canvas({
   const library = useApiResource<ModuleSummary[]>("/v1/modules/library");
   useEffect(() => {
     const controller = new AbortController();
+    setLoaded(false);
+    setLoadError(undefined);
     async function load() {
       try {
         const g = await apiRequest<PipelineGraph>(path + "/graph", {
@@ -185,6 +191,7 @@ function Canvas({
         });
         if (!Array.isArray(g.stages) || !Array.isArray(g.links))
           throw new Error("The server returned an invalid graph.");
+        if (controller.signal.aborted) return;
         setSupported(true);
         // This effect also re-runs when a preserved route becomes visible
         // again; keep unsaved edits and their undo history in that case.
@@ -196,14 +203,14 @@ function Canvas({
               : { past: [], present: fresh, future: [], saved: fresh },
           );
       } catch (e) {
-        if (!controller.signal.aborted) setError(e as Error);
+        if (!controller.signal.aborted) setLoadError(e as Error);
       } finally {
         if (!controller.signal.aborted) setLoaded(true);
       }
     }
     void load();
     return () => controller.abort();
-  }, [path]);
+  }, [path, loadRetry]);
   const node = graph.stages.find((s) => s.id === selected);
   function fieldIssues(field: string) {
     if (!node || validatedGraph !== graph || !touched[node.id + ":" + field])
@@ -326,7 +333,29 @@ function Canvas({
     }
   }
   return (
-    <section aria-label="Pipeline graph" className={styles.designer}>
+    <>
+      {!loaded && <BusyState loading message="Loading pipeline graph…" />}
+      {loadError && (
+        <ApiFeedback
+          error={loadError}
+          retry={() => {
+            setLoadError(undefined);
+            setLoaded(false);
+            setLoadRetry((attempt) => attempt + 1);
+          }}
+        />
+      )}
+      {loaded && !loadError && !supported && !locked && (
+        <p className={styles.notice}>
+          Graph editing is unavailable for this pipeline. You can view its
+          stages below.
+        </p>
+      )}
+      <section
+        aria-label="Pipeline graph"
+        className={styles.designer}
+        hidden={!loaded || !supported}
+      >
       <div className={styles.heading}>
         <div>
           <h2>Design the pipeline</h2>
@@ -349,54 +378,56 @@ function Canvas({
         </span>
       </div>
       <div className={styles.toolbar}>
-        <button
-          type="button"
-          aria-label="Undo graph change"
-          disabled={locked || busy || !history.past.length}
-          onClick={() => restore(false)}
-        >
-          Undo
-        </button>
-        <button
-          type="button"
-          aria-label="Redo graph change"
-          disabled={locked || busy || !history.future.length}
-          onClick={() => restore(true)}
-        >
-          Redo
-        </button>
-        <button
-          disabled={locked || busy || !supported}
-          onClick={() => {
-            const id = crypto.randomUUID();
-            setGraph((g) => ({
-              ...g,
-              stages: [
-                ...g.stages,
-                {
-                  id,
-                  name: (() => {
-                    const names = new Set(
-                      g.stages.map((stage) => stage.name.trim()),
-                    );
-                    let number = 1;
-                    while (names.has(`Assessment ${number}`)) number++;
-                    return `Assessment ${number}`;
-                  })(),
-                  type: "assessment",
-                  scheduledStartAt: "",
-                  scheduledEndAt: "",
-                  moduleIds: [],
-                  x: 40 + (g.stages.length % 3) * 260,
-                  y: 40 + Math.floor(g.stages.length / 3) * 200,
-                },
-              ],
-            }));
-            select(id);
-          }}
-        >
-          <span aria-hidden="true">＋ </span>Add stage
-        </button>
+        <div className={styles.historyActions}>
+          <button
+            type="button"
+            aria-label="Undo graph change"
+            disabled={locked || busy || !history.past.length}
+            onClick={() => restore(false)}
+          >
+            Undo
+          </button>
+          <button
+            type="button"
+            aria-label="Redo graph change"
+            disabled={locked || busy || !history.future.length}
+            onClick={() => restore(true)}
+          >
+            Redo
+          </button>
+          <button
+            disabled={locked || busy || !supported}
+            onClick={() => {
+              const id = crypto.randomUUID();
+              setGraph((g) => ({
+                ...g,
+                stages: [
+                  ...g.stages,
+                  {
+                    id,
+                    name: (() => {
+                      const names = new Set(
+                        g.stages.map((stage) => stage.name.trim()),
+                      );
+                      let number = 1;
+                      while (names.has(`Assessment ${number}`)) number++;
+                      return `Assessment ${number}`;
+                    })(),
+                    type: "assessment",
+                    scheduledStartAt: "",
+                    scheduledEndAt: "",
+                    moduleIds: [],
+                    x: 40 + (g.stages.length % 3) * 260,
+                    y: 40 + Math.floor(g.stages.length / 3) * 200,
+                  },
+                ],
+              }));
+              select(id);
+            }}
+          >
+            <span aria-hidden="true">＋ </span>Add stage
+          </button>
+        </div>
         <div className={styles.zoom} aria-label="Canvas zoom">
           <button
             aria-label="Zoom out"
@@ -413,25 +444,27 @@ function Canvas({
           </button>
         </div>
         <span className={styles.toolbarSpacer} />
-        <button
-          disabled={locked || busy || !supported}
-          onClick={() => void save()}
-        >
-          Save graph draft
-        </button>
-        <button
-          className={styles.publish}
-          disabled={
-            locked ||
-            busy ||
-            !supported ||
-            validatedGraph !== graph ||
-            !validation?.valid
-          }
-          onClick={() => setReviewing(true)}
-        >
-          Publish graph
-        </button>
+        <div className={styles.graphActions}>
+          <button
+            disabled={locked || busy || !supported}
+            onClick={() => void save()}
+          >
+            Save graph draft
+          </button>
+          <button
+            className={styles.publish}
+            disabled={
+              locked ||
+              busy ||
+              !supported ||
+              validatedGraph !== graph ||
+              !validation?.valid
+            }
+            onClick={() => setReviewing(true)}
+          >
+            Publish graph
+          </button>
+        </div>
       </div>
       {locked && (
         <p className={styles.notice}>
@@ -456,12 +489,6 @@ function Canvas({
           >
             Create editable copy
           </button>
-        </p>
-      )}
-      {loaded && !error && !supported && !locked && (
-        <p className={styles.notice}>
-          Graph editing is unavailable for this pipeline. You can view its
-          stages below.
         </p>
       )}
       <section aria-label="Pipeline validation">
@@ -1254,6 +1281,7 @@ function Canvas({
           }}
         />
       )}
-    </section>
+      </section>
+    </>
   );
 }

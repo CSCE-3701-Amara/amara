@@ -71,6 +71,13 @@
   margin: 16px 0;
 }
 
+.historyActions,
+.graphActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .toolbar button,
 .inspector button {
   min-height: 44px;
@@ -366,6 +373,29 @@
 }
 
 @media (max-width: 800px) {
+  .toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+  }
+  .historyActions,
+  .graphActions {
+    grid-column: 1 / -1;
+  }
+  .graphActions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .graphActions button {
+    width: 100%;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .zoom {
+    grid-column: 1;
+    margin-left: 0;
+  }
   .layout {
     grid-template-columns: minmax(0, 1fr);
   }

@@ -119,9 +119,15 @@ export function DagCanvas({
             <strong>{stage.name}</strong>
             {!!issueCounts[stage.id] && <span>{issueCounts[stage.id]} {issueCounts[stage.id] === 1 ? "issue" : "issues"}</span>}
             <span>
-              {stage.type === "assessment"
-                ? `${stage.moduleIds?.length || 0} assessment modules`
-                : "Live interview"}
+              {stage.type === "assessment" ? (
+                stage.moduleIds?.length ? (
+                  `${stage.moduleIds.length} ${stage.moduleIds.length === 1 ? "assessment module" : "assessment modules"}`
+                ) : (
+                  "No modules selected"
+                )
+              ) : (
+                "Live interview"
+              )}
             </span>
             <small>Alt + arrow keys to move</small>
           </button>

@@ -268,10 +268,16 @@ export function Workspace({
   );
 }
 /** A polite loading announcement shared by resource-backed screens. */
-export function BusyState({ loading }: { loading: boolean }) {
+export function BusyState({
+  loading,
+  message = "Loading your workspace…",
+}: {
+  loading: boolean;
+  message?: string;
+}) {
   return loading ? (
     <p role="status" className={styles.loading}>
-      Loading your workspace…
+      {message}
     </p>
   ) : null;
 }
