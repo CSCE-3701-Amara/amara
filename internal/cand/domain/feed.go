@@ -15,7 +15,9 @@ type FeedPosting struct {
 	Currency                 *string
 	SeniorityLevel           *string
 	EmploymentType           *string
+	WorkMode                 *string
 	Location                 *string
+	Tags                     []string
 	SalaryMin                *int32
 	SalaryMax                *int32
 	SalaryVisible            *bool

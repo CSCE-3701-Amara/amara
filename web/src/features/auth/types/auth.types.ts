@@ -1,4 +1,4 @@
-export type AccountKind = "candidate" | "company";
+export type AccountKind = "candidate" | "company" | "interviewer";
 export type AuthState =
   | "form"
   | "mfa"
@@ -38,6 +38,7 @@ export interface RegistrationRequest {
   companyName?: string;
   registrationNumber?: string;
   requesterName?: string;
+  companySecret?: string;
 }
 export interface RegistrationResponse {
   id: string;

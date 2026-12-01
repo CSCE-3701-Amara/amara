@@ -11,7 +11,7 @@ import styles from "./entities.module.css";
 type Posting = { id: string; title: string; status?: string; location?: string | null };
 type Module = { id: string; name: string; description?: string; type: string; published: boolean };
 type PostingList = { items: Posting[] };
-type EntityKind = "jobs" | "modules" | "candidate" | "company";
+type EntityKind = "jobs" | "modules" | "candidate" | "company" | "interviewer";
 type Profile = Record<string, string | number | boolean | null | undefined>;
 type PendingMutation = {
   path: string;
@@ -26,7 +26,7 @@ type PendingMutation = {
 
 export function SystemEntities() {
   const [kind, setKind] = useState<EntityKind>("jobs");
-  const targetType = kind === "candidate" ? "candidate" : "company";
+  const targetType = kind === "candidate" ? "candidate" : kind === "interviewer" ? "interviewer" : "company";
   const [accountSearch, setAccountSearch] = useState("");
   const accounts = useApiResource<ManagedAccountPage>(`/v1/admin/accounts?accountType=${targetType}&limit=100&offset=0${accountSearch.trim() ? `&search=${encodeURIComponent(accountSearch.trim())}` : ""}`);
   const accountTargets = accounts.data?.data ?? [];
@@ -52,9 +52,9 @@ export function SystemEntities() {
 
   const base = selectedCompanyId ? `/v1/admin/companies/${encodeURIComponent(selectedCompanyId)}` : null;
   const profilePath = selectedAccount
-    ? `/v1/admin/${selectedAccount.accountType === "company" ? "companies" : "candidates"}/${encodeURIComponent(selectedAccount.id)}`
+    ? `/v1/admin/${selectedAccount.accountType === "company" ? "companies" : selectedAccount.accountType === "interviewer" ? "interviewers" : "candidates"}/${encodeURIComponent(selectedAccount.id)}`
     : null;
-  const profile = useApiResource<Profile>(kind === "candidate" || kind === "company" ? profilePath : null, String(refresh));
+  const profile = useApiResource<Profile>(kind === "candidate" || kind === "company" || kind === "interviewer" ? profilePath : null, String(refresh));
   const postings = useApiResource<PostingList>(
     kind === "jobs" && base ? `${base}/jobs` : null,
     String(refresh),
@@ -103,7 +103,7 @@ export function SystemEntities() {
     const form = new FormData(event.currentTarget);
     let body: Record<string, unknown>;
     if (kind === "jobs") {
-      const fields = ["description", "language", "currency", "location", "salary_min", "salary_max", "salary_visible", "open_positions", "max_applications", "application_opening", "application_deadline", "finalist_target", "requirements"];
+      const fields = ["description", "language", "currency", "location", "work_mode", "tags", "salary_min", "salary_max", "salary_visible", "open_positions", "max_applications", "minimum_years_of_experience", "application_opening", "application_deadline", "finalist_target", "requirements"];
       const oldAmarat = Array.isArray(entityDetail.data.amarat) ? entityDetail.data.amarat as Array<Record<string, unknown>> : [];
       const skills = String(form.get("amarat") ?? "").split("\n").map((skill) => skill.trim()).filter(Boolean);
       body = { title: String(form.get("title") ?? "").trim(), seniority_level: String(form.get("seniority_level") ?? "").trim(), employment_type: String(form.get("employment_type") ?? ""), amarat: skills.map((title) => ({ ...oldAmarat.find((skill) => skill.title === title), title })) };
@@ -124,7 +124,9 @@ export function SystemEntities() {
     const form = new FormData(event.currentTarget);
     const fields = kind === "company"
       ? ["legalName", "displayName", "description", "websiteLink", "logoUrl", "contactPhone", "contactEmail", "linkedinProfile"]
-      : ["name", "phoneNumber", "githubProfile", "linkedinProfile", "portfolioLink", "gender", "birthDate", "nationality", "address", "biography", "yearsOfExperience"];
+      : kind === "interviewer"
+        ? ["name"]
+        : ["name", "phoneNumber", "githubProfile", "linkedinProfile", "portfolioLink", "gender", "birthDate", "nationality", "address", "biography", "yearsOfExperience"];
     const body: Record<string, unknown> = {};
     for (const key of fields) {
       const value = String(form.get(key) ?? "").trim();
@@ -186,7 +188,7 @@ export function SystemEntities() {
       <ApiFeedback error={error} retry={() => { accounts.reload(); postings.reload(); modules.reload(); entityDetail.reload(); profile.reload(); }} />
       {notice && <p role="status" className={styles.notice}>{notice}</p>}
       <div className={styles.controls}>
-        <label>{kind === "candidate" ? "Candidate" : "Company"}
+        <label>{kind === "candidate" ? "Candidate" : kind === "interviewer" ? "Interviewer" : "Company"}
         <select value={selectedAccountId} onChange={(event) => { setCompanyId(event.target.value); setEditingId(""); }}>
             <option value="">Select an account</option>
             {matchingTargets.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
@@ -196,6 +198,7 @@ export function SystemEntities() {
           <select value={kind} onChange={(event) => { setKind(event.target.value as EntityKind); setEditingId(""); setCompanyId(""); }}>
             <option value="candidate">Candidate profile</option>
             <option value="company">Company profile</option>
+            <option value="interviewer">Interviewer profile</option>
             <option value="jobs">Job postings</option>
             <option value="modules">Assessment modules</option>
           </select>
@@ -246,9 +249,9 @@ export function SystemEntities() {
         <button type="submit" disabled={busy}>Save changes</button>
         <button type="button" disabled={busy} onClick={() => setEditingId("")}>Cancel</button>
       </form>}
-      {(kind === "candidate" || kind === "company") && profile.data && <form key={`${kind}-${selectedAccountId}`} className={styles.panel} onSubmit={saveProfile}>
+      {(kind === "candidate" || kind === "company" || kind === "interviewer") && profile.data && <form key={`${kind}-${selectedAccountId}`} className={styles.panel} onSubmit={saveProfile}>
         <h2>Edit {kind} profile</h2>
-        {(kind === "company" ? ["legalName", "displayName", "description", "websiteLink", "logoUrl", "contactPhone", "contactEmail", "linkedinProfile"] : ["name", "phoneNumber", "githubProfile", "linkedinProfile", "portfolioLink", "gender", "birthDate", "nationality", "address", "biography", "yearsOfExperience"]).map((field) => <label key={field}>{field.replaceAll(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`).replace(/^./, (letter) => letter.toUpperCase())}{field === "description" || field === "biography" || field === "address" ? <textarea name={field} defaultValue={String(profile.data?.[field] ?? "")} /> : <input name={field} type={field === "birthDate" ? "date" : field === "yearsOfExperience" ? "number" : field.toLowerCase().includes("email") ? "email" : "text"} defaultValue={String(profile.data?.[field] ?? "")} />}</label>)}
+        {(kind === "company" ? ["legalName", "displayName", "description", "websiteLink", "logoUrl", "contactPhone", "contactEmail", "linkedinProfile"] : kind === "interviewer" ? ["name"] : ["name", "phoneNumber", "githubProfile", "linkedinProfile", "portfolioLink", "gender", "birthDate", "nationality", "address", "biography", "yearsOfExperience"]).map((field) => <label key={field}>{field.replaceAll(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`).replace(/^./, (letter) => letter.toUpperCase())}{field === "description" || field === "biography" || field === "address" ? <textarea name={field} defaultValue={String(profile.data?.[field] ?? "")} /> : <input name={field} type={field === "birthDate" ? "date" : field === "yearsOfExperience" ? "number" : field.toLowerCase().includes("email") ? "email" : "text"} defaultValue={String(profile.data?.[field] ?? "")} />}</label>)}
         {kind === "candidate" && <label className={styles.checkbox}>Available<input name="available" type="checkbox" defaultChecked={profile.data.available === true} /></label>}
         <button type="submit" disabled={busy}>Save profile</button>
       </form>}

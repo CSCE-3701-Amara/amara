@@ -73,15 +73,17 @@ export function AssignedGrading() {
       setSaving(false);
     }
   }
-  async function assignReviewer() {
-    const reviewerId = reviewers[current] ?? questions[0]?.reviewerId ?? "";
+  async function assignQuestionReviewer(questionId: string) {
+    const reviewerId = reviewers[questionId] ?? "";
     if (!reviewerId || assigning) return;
     setAssigning(true);
     setError(undefined);
     try {
       await apiRequest<void>(
-        `/v1/assessment-attempts/${resourceId(current)}/reviewer-assignment`,
-        { method: "PUT", body: { reviewerId } },
+        `/v1/assessment-attempts/${resourceId(current)}/questions/${resourceId(questionId)}/reviewer-assignment`,
+        { method: "PUT", body: reviewerId === "manager"
+          ? { assignToManager: true }
+          : { reviewerId } },
       );
       resource.reload();
     } catch (cause) {
@@ -90,13 +92,13 @@ export function AssignedGrading() {
       setAssigning(false);
     }
   }
-  async function unassignReviewer() {
+  async function unassignQuestionReviewer(questionId: string) {
     if (assigning) return;
     setAssigning(true);
     setError(undefined);
     try {
       await apiRequest<void>(
-        `/v1/assessment-attempts/${resourceId(current)}/reviewer-assignment`,
+        `/v1/assessment-attempts/${resourceId(current)}/questions/${resourceId(questionId)}/reviewer-assignment`,
         { method: "DELETE" },
       );
       resource.reload();
@@ -112,7 +114,7 @@ export function AssignedGrading() {
         title="Assessment review"
         description={interviewerView
           ? "Review submissions assigned to you by your company."
-          : "Review assessment answers and assign each submission to an interviewer."}
+          : "Review assessment answers and assign each question to a stage-authorized grader."}
         compact
         artwork={art}
       />
@@ -152,35 +154,40 @@ export function AssignedGrading() {
           </nav>
           <section className={e.section}>
             <h2>Candidate answers</h2>
-            {!interviewerView && (
-              <div className={e.panel}>
-                <label className={e.field}>
-                  Assigned reviewer
-                  <select
-                    value={reviewers[current] ?? questions[0]?.reviewerId ?? ""}
-                    onChange={(event) => setReviewers((old) => ({ ...old, [current]: event.target.value }))}
-                    disabled={assigning || interviewerResource.loading}
-                  >
-                    <option value="">Choose an interviewer</option>
-                    {interviewerResource.data?.data
-                      .filter((person) => person.accountStatus === "active")
-                      .map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
-                  </select>
-                </label>
-                <button type="button" disabled={assigning || !(reviewers[current] ?? questions[0]?.reviewerId)} onClick={() => void assignReviewer()}>
-                  {assigning ? "Saving…" : "Assign review"}
-                </button>
-                {questions[0]?.reviewerId && (
-                  <button type="button" disabled={assigning} onClick={() => void unassignReviewer()}>
-                    Clear assignment
-                  </button>
-                )}
-                <ApiFeedback error={interviewerResource.error} retry={interviewerResource.reload} />
-              </div>
-            )}
             {questions.map((q) => (
               <article className={e.panel} key={q.questionId}>
                 <h3>{q.prompt}</h3>
+                {!interviewerView && (
+                  <div className={e.panel}>
+                    <label className={e.field}>
+                      Grader for this answer
+                      <select
+                        value={reviewers[q.questionId] ?? (q.assignedToManager ? "manager" : q.reviewerId ?? "")}
+                        onChange={(event) => setReviewers((old) => ({ ...old, [q.questionId]: event.target.value }))}
+                        disabled={assigning || interviewerResource.loading}
+                      >
+                        <option value="">Choose a grader</option>
+                        <option value="manager">Hiring manager</option>
+                        {q.stageGraders.map((person) => (
+                          <option key={person.id} value={person.id}>{person.name}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <button
+                      type="button"
+                      disabled={assigning || !(reviewers[q.questionId] ?? (q.assignedToManager ? "manager" : q.reviewerId))}
+                      onClick={() => void assignQuestionReviewer(q.questionId)}
+                    >
+                      {assigning ? "Saving…" : "Assign answer"}
+                    </button>
+                    {(q.reviewerId || q.assignedToManager) && (
+                      <button type="button" disabled={assigning} onClick={() => void unassignQuestionReviewer(q.questionId)}>
+                        Clear assignment
+                      </button>
+                    )}
+                    <ApiFeedback error={interviewerResource.error} retry={interviewerResource.reload} />
+                  </div>
+                )}
                 {q.competency && <p><strong>Competency:</strong> {q.competency}</p>}
                 {q.reviewerGuidance && (
                   <div className={e.panel}>

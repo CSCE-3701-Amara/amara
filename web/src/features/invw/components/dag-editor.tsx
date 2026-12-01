@@ -6,6 +6,7 @@ import { useUnsavedChanges } from "@/shared/lib/use-unsaved-changes";
 import { ConfirmDialog } from "@/shared/ui/product-ui";
 import { ApiFeedback, BusyState } from "@/shared/ui/workspace";
 import type { PipelineDraft, ModuleSummary } from "../types/invw.types";
+import type { PipelineMigrationPreview } from "@/shared/lib/contract.types";
 import styles from "./dag-editor.module.css";
 import { DagCanvas } from "./dag-canvas";
 import { DagConnections } from "./dag-connections";
@@ -130,6 +131,7 @@ function Canvas({
   const loadError = loadResult?.key === loadKey ? loadResult.error : undefined;
   const [published, setPublished] = useState(false);
   const [reviewing, setReviewing] = useState(false);
+  const [migrationPreview, setMigrationPreview] = useState<PipelineMigrationPreview>();
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [validation, setValidation] = useState<{
     valid: boolean;
@@ -180,7 +182,7 @@ function Canvas({
       window.clearTimeout(timer);
     };
   }, [graph, path, supported, validationRetry]);
-  const team = useApiResource<{ data: { id: string; name: string }[] }>(
+  const team = useApiResource<{ data: { id: string; name: string; accountStatus: string }[] }>(
     "/v1/companies/me/interviewers?limit=100",
   );
   const modules = useApiResource<ModuleSummary[]>("/v1/modules");
@@ -336,6 +338,28 @@ function Canvas({
       setBusy(false);
     }
   }
+  async function openPublishReview() {
+    setBusy(true);
+    setError(undefined);
+    try {
+      if (dirty || !history.saved) {
+        const saved = await apiRequest<PipelineGraph>(path + "/graph", {
+          method: "PUT",
+          body: graph,
+        });
+        resetGraph(saved);
+      }
+      const preview = await apiRequest<PipelineMigrationPreview>(
+        path + "/migration-preview",
+      );
+      setMigrationPreview(preview);
+      setReviewing(true);
+    } catch (cause) {
+      setError(cause as Error);
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <>
       {!loaded && <BusyState loading message="Loading pipeline graph…" />}
@@ -418,6 +442,8 @@ function Canvas({
                     type: "assessment",
                     scheduledStartAt: "",
                     scheduledEndAt: "",
+                    advancementRule: "completion",
+                    feedbackMode: "ai_with_approval",
                     moduleIds: [],
                     x: 40 + (g.stages.length % 3) * 260,
                     y: 40 + Math.floor(g.stages.length / 3) * 200,
@@ -462,7 +488,7 @@ function Canvas({
               validatedGraph !== graph ||
               !validation?.valid
             }
-            onClick={() => setReviewing(true)}
+            onClick={() => void openPublishReview()}
           >
             Publish graph
           </button>
@@ -600,6 +626,22 @@ function Canvas({
                 </select>
                 {fieldMessages("advancementRule")}
               </label>
+              <label>
+                Candidate feedback
+                <select
+                  {...fieldProps("feedbackMode")}
+                  value={node.feedbackMode || "ai_with_approval"}
+                  onChange={(event) =>
+                    update(node.id, {
+                      feedbackMode: event.target.value as DagNode["feedbackMode"],
+                    })
+                  }
+                >
+                  <option value="human">Human written</option>
+                  <option value="ai">AI generated</option>
+                  <option value="ai_with_approval">AI generated, manager approval</option>
+                </select>
+              </label>
               {node.advancementRule === "threshold" && (
                 <>
                   <label>
@@ -652,6 +694,8 @@ function Canvas({
                           }
                         : {
                             type: "live_interview",
+                            advancementRule: "threshold",
+                            scoreThreshold: 70,
                             moduleIds: [],
                             interview: {
                               durationMinutes: 30,
@@ -680,6 +724,39 @@ function Canvas({
                   <option value="live_interview">Live interview</option>
                 </select>
               </label>
+              {node.type === "assessment" && (
+                <div tabIndex={-1} {...fieldProps("graderIds")}>
+                  <strong>Assessment graders</strong>
+                  <p className={styles.inspectorIntro}>
+                    Only active interviewers selected here can be assigned to
+                    review written answers from this stage.
+                  </p>
+                  {team.data?.data
+                    .filter((person) => person.accountStatus === "active")
+                    .map((person) => (
+                      <label key={person.id}>
+                        <input
+                          type="checkbox"
+                          checked={(node.graderIds ?? []).includes(person.id)}
+                          onChange={(event) =>
+                            update(node.id, {
+                              graderIds: event.target.checked
+                                ? [...(node.graderIds ?? []), person.id]
+                                : (node.graderIds ?? []).filter(
+                                    (id) => id !== person.id,
+                                  ),
+                            })
+                          }
+                        />
+                        {person.name}
+                      </label>
+                    ))}
+                  {team.error && (
+                    <p role="alert">Could not load available graders.</p>
+                  )}
+                  {fieldMessages("graderIds")}
+                </div>
+              )}
               {node.interview && (
                 <>
                   <label>
@@ -710,7 +787,9 @@ function Canvas({
                           update(node.id, {
                             advancementRule: behavioral
                               ? "manual"
-                              : node.advancementRule,
+                              : node.advancementRule === "manual"
+                                ? "threshold"
+                                : node.advancementRule,
                             scoreThreshold: behavioral
                               ? undefined
                               : node.scoreThreshold,
@@ -761,6 +840,21 @@ function Canvas({
                       Everyone selected must publish availability before
                       candidates can book a shared time.
                     </p>
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={node.interview.hiringManagerAssigned ?? false}
+                        onChange={(event) =>
+                          update(node.id, {
+                            interview: {
+                              ...node.interview!,
+                              hiringManagerAssigned: event.target.checked,
+                            },
+                          })
+                        }
+                      />
+                      Assign me as the hiring manager
+                    </label>
                     {team.data?.data.map((person) => (
                       <label key={person.id}>
                         <input
@@ -789,12 +883,6 @@ function Canvas({
                     ))}
                     {team.error && (
                       <p role="alert">Could not load interviewers.</p>
-                    )}
-                    {team.data?.data.length === 0 && (
-                      <p className={styles.inspectorIntro}>
-                        Add an interviewer to the company before configuring
-                        this stage.
-                      </p>
                     )}
                     {fieldMessages("interview.interviewerIds")}
                   </div>
@@ -1246,26 +1334,25 @@ function Canvas({
             </button>
           </div>
         )}
-      {reviewing && (
+      {reviewing && migrationPreview && (
         <ConfirmDialog
           title="Publish this pipeline?"
-          description={`${graph.stages.length} stages and ${graph.links.length} connections will be used for newly admitted applications. Existing applications keep their current progress. Your current draft will be saved and validated before publication.`}
+          description={`Version ${migrationPreview.versionNumber} will be used for new applications. Existing applications remain pinned to their assigned version. Review this read-only impact preview before publishing.`}
           confirmLabel="Publish pipeline"
-          onClose={() => setReviewing(false)}
+          onClose={() => {
+            setReviewing(false);
+            setMigrationPreview(undefined);
+          }}
           onConfirm={async () => {
             setBusy(true);
             try {
-              const saved = await apiRequest<PipelineGraph>(path + "/graph", {
-                method: "PUT",
-                body: graph,
-              });
-              resetGraph(saved);
               await apiRequest<void>(path + "/publish", {
                 method: "POST",
-                body: { revision: saved.revision ?? 0 },
+                body: { revision: history.saved?.revision ?? 0 },
               });
               setPublished(true);
               setReviewing(false);
+              setMigrationPreview(undefined);
               onChanged?.();
               setMessage("Pipeline published.");
             } catch (e) {
@@ -1281,7 +1368,54 @@ function Canvas({
               setBusy(false);
             }
           }}
-        />
+        >
+          <section
+            className={styles.publishPreview}
+            aria-label="Pipeline impact preview"
+          >
+            <h3>Impact preview</h3>
+            {migrationPreview.previousVersionNumber ? (
+              <p>
+                {migrationPreview.activeCandidateCount} active{" "}
+                {migrationPreview.activeCandidateCount === 1
+                  ? "application"
+                  : "applications"}{" "}
+                on version {migrationPreview.previousVersionNumber} will stay there.
+              </p>
+            ) : (
+              <p>This is the first published version.</p>
+            )}
+            {migrationPreview.sourceStages.length > 0 && (
+              <ul>
+                {migrationPreview.sourceStages.map((stage) => (
+                  <li key={stage.sourceStageId}>
+                    <strong>{stage.sourceStageName}</strong>:{" "}
+                    {stage.activeCandidateCount} active{" "}
+                    {stage.activeCandidateCount === 1
+                      ? "application"
+                      : "applications"}
+                    {stage.suggestedDestinationStageName ? (
+                      <>
+                        {" · matching stage in this version: "}
+                        {stage.suggestedDestinationStageName}
+                      </>
+                    ) : (
+                      " · no matching stage in this version"
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {migrationPreview.addedStages.length > 0 && (
+              <p>
+                New stages for applications using this version:{" "}
+                {migrationPreview.addedStages
+                  .map((stage) => stage.name)
+                  .join(", ")}.
+              </p>
+            )}
+          </section>
+        </ConfirmDialog>
       )}
       </section>
     </>

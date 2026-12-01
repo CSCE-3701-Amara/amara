@@ -36,6 +36,9 @@ test("extracts editable values from text, selections, and code", () => {
   expect(responseValue({ language: "go", code: "package main" })).toBe(
     "package main",
   );
+  expect(
+    responseValue({ videoUrl: "/v1/assessment-recordings/recording-id" }),
+  ).toBe("/v1/assessment-recordings/recording-id");
   expect(responseValue({ videoUrl: "https://example.test/video" })).toBe("");
   expect(responseValue(null)).toBe("");
 });

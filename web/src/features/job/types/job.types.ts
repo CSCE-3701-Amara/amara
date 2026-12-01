@@ -1,4 +1,5 @@
 export type EmploymentType = string;
+export type WorkMode = "onsite" | "hybrid" | "remote";
 export type TaxonomyKind = "job-grades" | "job-types";
 export interface TaxonomyValue {
   id: string;
@@ -16,7 +17,9 @@ export interface PostingInput {
   currency?: string | null;
   seniority_level: string;
   employment_type: EmploymentType;
+  work_mode?: WorkMode | "" | null;
   location?: string | null;
+  tags?: string[];
   salary_min?: number | null;
   salary_max?: number | null;
   salary_visible?: boolean | null;

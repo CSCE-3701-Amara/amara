@@ -16,6 +16,7 @@ import (
 
 	authdatabase "github.com/CSCE-3701-Amara/amara/internal/auth/adapters/database"
 	authemail "github.com/CSCE-3701-Amara/amara/internal/integration/email"
+	"github.com/CSCE-3701-Amara/amara/internal/integration/meetings"
 	invwdatabase "github.com/CSCE-3701-Amara/amara/internal/invw/adapters/database"
 	"github.com/CSCE-3701-Amara/amara/internal/invw/adapters/judge0"
 	jobdatabase "github.com/CSCE-3701-Amara/amara/internal/job/adapters/database"
@@ -114,16 +115,30 @@ func run() error {
 		})
 	}
 
+	googleCalendar, err := meetings.GoogleFromEnvironment()
+	if err != nil {
+		logger.Error("Google Calendar worker configuration failed", "error", err)
+	}
+	workers.Go(func() {
+		bookInterviews(ctx, logger, invwdatabase.NewInterviewRepository(dbSvc.Pool()), googleCalendar)
+	})
+
 	workers.Go(func() {
 		deliverCompanyRegistrationReviews(ctx, logger, reviewRepository, reviewSender)
 	})
 
 	telemetry := anadatabase.NewIDETelemetry(dbSvc.Pool())
-	var nextTelemetryPurge time.Time
-	offers := invwdatabase.NewOfferRepository(dbSvc.Pool())
+	var nextTelemetryPurge, nextOAuthPurge time.Time
 	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()
 	for {
+		if now := time.Now(); !now.Before(nextOAuthPurge) {
+			if err := reviewRepository.PurgeExpiredOAuthFlows(ctx); err != nil && ctx.Err() == nil {
+				logger.Error("Provider sign-in retention sweep failed", "error", err)
+			} else {
+				nextOAuthPurge = now.Add(time.Hour)
+			}
+		}
 		if now := time.Now(); !now.Before(nextTelemetryPurge) {
 			if err := telemetry.PurgeExpired(ctx); err != nil && ctx.Err() == nil {
 				logger.Error("IDE telemetry retention sweep failed", "error", err)
@@ -157,9 +172,6 @@ func run() error {
 			if !worked {
 				break
 			}
-		}
-		if err := offers.ExpireDue(ctx); err != nil && ctx.Err() == nil {
-			logger.Error("offer expiry sweep failed", "error", err)
 		}
 		select {
 		case <-ctx.Done():

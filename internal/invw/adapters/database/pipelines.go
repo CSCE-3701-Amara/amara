@@ -100,7 +100,7 @@ func (r *PipelineRepository) PublishRevision(ctx context.Context, company, versi
 		return ErrGraphConflict
 	}
 	if len(draft) > 0 && !published {
-		issues, err := r.validateGraphDraft(ctx, tx, company, draft)
+		issues, err := r.validateGraphDraft(ctx, tx, company, version, draft)
 		if err != nil {
 			return err
 		}
@@ -174,8 +174,10 @@ func (r *PipelineRepository) Stages(ctx context.Context, company, version string
 	rows, err := tx.Query(ctx, `
 		SELECT s.id::text, s.name, s.module_type, s.scheduled_start_at, s.scheduled_end_at,
 			s.interview_configuration,s.advancement_rule,s.score_threshold,s.below_threshold_action,
+			s.feedback_mode,
 			ARRAY(SELECT tc.test_module_id::text FROM test_configurations tc WHERE tc.stage_id = s.id
-				ORDER BY (tc.configuration->>'position')::integer)
+				ORDER BY (tc.configuration->>'position')::integer),
+			ARRAY(SELECT sg.interviewer_id::text FROM assessment_stage_graders sg WHERE sg.stage_id=s.id ORDER BY sg.interviewer_id)
 		FROM pipeline_stages s WHERE s.version_id = $1::text::uuid
 		ORDER BY s.stage_order`, version)
 	if err != nil {
@@ -186,7 +188,7 @@ func (r *PipelineRepository) Stages(ctx context.Context, company, version string
 	for rows.Next() {
 		var stage domain.Stage
 		err := rows.Scan(&stage.ID, &stage.Name, &stage.Type, &stage.OpensAt, &stage.Deadline,
-			&stage.Interview, &stage.Rule, &stage.ScoreThreshold, &stage.Below, &stage.ModuleIDs)
+			&stage.Interview, &stage.Rule, &stage.ScoreThreshold, &stage.Below, &stage.FeedbackMode, &stage.ModuleIDs, &stage.GraderIDs)
 		if err != nil {
 			return nil, err
 		}
@@ -231,20 +233,29 @@ func (r *PipelineRepository) ReplaceStages(ctx context.Context, company, version
 	}
 	definitions := make(map[string]domain.Definition)
 	for _, stage := range stages {
+		stageNeedsHumanGrader := false
 		if stage.Interview != nil {
 			if err := validateInterviewers(ctx, tx, company, stage.Interview.InterviewerIDs); err != nil {
 				return nil, err
 			}
 		}
+		if err := validateInterviewers(ctx, tx, company, stage.GraderIDs); err != nil {
+			return nil, err
+		}
 		for _, id := range stage.ModuleIDs {
-			if _, exists := definitions[id]; exists {
-				continue
+			definition, exists := definitions[id]
+			if !exists {
+				var err error
+				definition, err = moduleSnapshot(ctx, tx, company, id)
+				if err != nil {
+					return nil, err
+				}
+				definitions[id] = definition
 			}
-			definition, err := moduleSnapshot(ctx, tx, company, id)
-			if err != nil {
-				return nil, err
-			}
-			definitions[id] = definition
+			stageNeedsHumanGrader = stageNeedsHumanGrader || definition.NeedsHumanGrader()
+		}
+		if stageNeedsHumanGrader && len(stage.GraderIDs) == 0 {
+			return nil, &domain.InvalidPipelineError{Reason: fmt.Sprintf("stage %q needs at least one assigned grader", stage.Name)}
 		}
 	}
 
@@ -260,7 +271,7 @@ func (r *PipelineRepository) ReplaceStages(ctx context.Context, company, version
 		return nil, err
 	}
 	for i := range stages {
-		if err := insertStage(ctx, tx, version, i+1, &stages[i], definitions); err != nil {
+		if err := insertStage(ctx, tx, company, version, i+1, &stages[i], definitions); err != nil {
 			return nil, err
 		}
 	}
@@ -311,14 +322,14 @@ func validateInterviewers(ctx context.Context, tx pgx.Tx, company string, ids []
 	var count int
 	err := tx.QueryRow(ctx, `
 		SELECT count(*) FROM interviewers WHERE company_id = $1::text::uuid
-			AND id::text = ANY($2::text[]) AND deleted_at IS NULL AND deactivated_at IS NULL`, company, ids).Scan(&count)
+			AND id::text = ANY($2::text[]) AND account_status='active' AND deleted_at IS NULL AND deactivated_at IS NULL`, company, ids).Scan(&count)
 	if err == nil && count != len(ids) {
 		return &domain.InvalidPipelineError{Reason: "every interviewer must be active and belong to this company"}
 	}
 	return err
 }
 
-func insertStage(ctx context.Context, tx pgx.Tx, version string, position int, stage *domain.Stage, definitions map[string]domain.Definition) error {
+func insertStage(ctx context.Context, tx pgx.Tx, company, version string, position int, stage *domain.Stage, definitions map[string]domain.Definition) error {
 	rule := "completion"
 	var threshold *int
 	if stage.Interview != nil {
@@ -335,12 +346,12 @@ func insertStage(ctx context.Context, tx pgx.Tx, version string, position int, s
 		}
 	}
 	err := tx.QueryRow(ctx, `
-  INSERT INTO pipeline_stages (id, version_id, name, module_type, stage_order,
+		INSERT INTO pipeline_stages (id, version_id, name, module_type, stage_order,
 			scheduled_start_at, scheduled_end_at, interview_configuration, advancement_rule,
-			score_threshold)
-		VALUES (gen_random_uuid(), $1::text::uuid, $2, $3, $4, $5, $6, $7, $8, $9)
+			score_threshold, feedback_mode)
+		VALUES (gen_random_uuid(), $1::text::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 		RETURNING id::text`, version, stage.Name, stage.Type, position,
-		stage.OpensAt, stage.Deadline, stage.Interview, rule, threshold).Scan(&stage.ID)
+		stage.OpensAt, stage.Deadline, stage.Interview, rule, threshold, feedbackMode(stage.FeedbackMode)).Scan(&stage.ID)
 	if err != nil {
 		return err
 	}
@@ -353,15 +364,30 @@ func insertStage(ctx context.Context, tx pgx.Tx, version string, position int, s
 	}
 	for i, id := range stage.ModuleIDs {
 		_, err := tx.Exec(ctx, `
-			INSERT INTO test_configurations (id, stage_id, test_module_id, active_time_limit, configuration)
-			VALUES (gen_random_uuid(), $1::text::uuid, $2::text::uuid, make_interval(mins => $3),
-				jsonb_build_object('position', $4::integer, 'definition', $5::jsonb))`,
-			stage.ID, id, definitions[id].ActiveMinutes, i, definitions[id])
+			INSERT INTO test_configurations (id, stage_id, test_module_id, active_time_limit, completion_window, configuration)
+			VALUES (gen_random_uuid(), $1::text::uuid, $2::text::uuid, make_interval(mins => $3), make_interval(days => $4),
+				jsonb_build_object('position', $5::integer, 'definition', $6::jsonb))`,
+			stage.ID, id, definitions[id].ActiveMinutes, definitions[id].CompletionWindowDays, i, definitions[id])
 		if err != nil {
 			return err
 		}
 	}
+	for _, graderID := range stage.GraderIDs {
+		if _, err := tx.Exec(ctx, `INSERT INTO assessment_stage_graders(stage_id,interviewer_id,assigned_by_company_id)
+			VALUES($1::uuid,$2::uuid,$3::uuid)`, stage.ID, graderID, company); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+func feedbackMode(mode string) string {
+	switch mode {
+	case "human", "ai", "ai_with_approval":
+		return mode
+	default:
+		return "ai_with_approval"
+	}
 }
 
 func pipelineError(err error) error {
@@ -407,6 +433,11 @@ func (r *PipelineRepository) NewDraft(ctx context.Context, company, posting stri
 		return d, err
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO test_configurations(id,stage_id,test_module_id,active_time_limit,completion_window,configuration) SELECT gen_random_uuid(),m.new_id,t.test_module_id,t.active_time_limit,t.completion_window,t.configuration FROM test_configurations t JOIN pipeline_copy_ids m ON m.old_id=t.stage_id`); err != nil {
+		return d, err
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO assessment_stage_graders(stage_id,interviewer_id,assigned_by_company_id)
+		SELECT m.new_id,g.interviewer_id,g.assigned_by_company_id FROM assessment_stage_graders g
+		JOIN pipeline_copy_ids m ON m.old_id=g.stage_id`); err != nil {
 		return d, err
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO stage_transitions(id,pipeline_version_id,from_stage_id,to_stage_id) SELECT gen_random_uuid(),$1::text::uuid,a.new_id,b.new_id FROM stage_transitions t JOIN pipeline_copy_ids a ON a.old_id=t.from_stage_id JOIN pipeline_copy_ids b ON b.old_id=t.to_stage_id WHERE t.pipeline_version_id=$2::text::uuid`, d.VersionID, previous); err != nil {

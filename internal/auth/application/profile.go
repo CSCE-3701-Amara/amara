@@ -60,11 +60,49 @@ func (s *ProfileService) GetInterviewer(ctx context.Context, id string) (domain.
 	return s.repository.GetInterviewerProfile(ctx, id)
 }
 
+func (s *ProfileService) GetInterviewerForAdmin(ctx context.Context, id string) (domain.InterviewerProfile, error) {
+	if id == "" {
+		return domain.InterviewerProfile{}, domain.ErrProfileNotFound
+	}
+	repository, ok := s.repository.(interface {
+		GetAdminInterviewerProfile(context.Context, string) (domain.InterviewerProfile, error)
+	})
+	if !ok {
+		return domain.InterviewerProfile{}, errors.New("administrator interviewer profile read is unavailable")
+	}
+	return repository.GetAdminInterviewerProfile(ctx, id)
+}
+
+func (s *ProfileService) GetCandidateForCompanyApplication(ctx context.Context, companyID, applicationID string) (domain.EmployerCandidateProfile, error) {
+	if companyID == "" || applicationID == "" {
+		return domain.EmployerCandidateProfile{}, domain.ErrProfileNotFound
+	}
+	repository, ok := s.repository.(interface {
+		GetCandidateForCompanyApplication(context.Context, string, string) (domain.EmployerCandidateProfile, error)
+	})
+	if !ok {
+		return domain.EmployerCandidateProfile{}, errors.New("company candidate profile projection is unavailable")
+	}
+	return repository.GetCandidateForCompanyApplication(ctx, companyID, applicationID)
+}
+
 func (s *ProfileService) GetPublicCompany(ctx context.Context, id string) (domain.CompanyProfile, error) {
 	if id == "" {
 		return domain.CompanyProfile{}, domain.ErrProfileNotFound
 	}
-	return s.repository.GetPublicCompanyProfile(ctx, id)
+	profile, err := s.repository.GetPublicCompanyProfile(ctx, id)
+	if err != nil {
+		return domain.CompanyProfile{}, err
+	}
+	if repository, ok := s.repository.(interface {
+		ListPublicCompanyPostings(context.Context, string) ([]domain.PublicCompanyPosting, error)
+	}); ok {
+		profile.Postings, err = repository.ListPublicCompanyPostings(ctx, id)
+		if err != nil {
+			return domain.CompanyProfile{}, err
+		}
+	}
+	return profile, nil
 }
 
 func (s *ProfileService) UpdateCandidate(ctx context.Context, id string, patch domain.CandidateProfilePatch) (domain.CandidateProfile, error) {

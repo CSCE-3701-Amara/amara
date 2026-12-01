@@ -26,6 +26,8 @@ func TestPipelineGraphPostgres(t *testing.T) {
  INSERT INTO companies(id,email,password_hash,salt,legal_name) VALUES ('00000000-0000-0000-0000-000000000002','graph@example.test','','','Graph');
  INSERT INTO job_postings(id,company_id,title) VALUES ('00000000-0000-0000-0000-000000000003','00000000-0000-0000-0000-000000000002','Role');
  INSERT INTO modules(id,company_id,name,type,published,authoring_definition) VALUES ('00000000-0000-0000-0000-000000000020','00000000-0000-0000-0000-000000000002','Questions','behavioral',true,'{"name":"Questions","type":"behavioral","activeMinutes":10,"questions":[]}');
+ INSERT INTO interviewers(id,company_id,name,email,password_hash,salt,created_at,account_status) VALUES
+ ('00000000-0000-0000-0000-000000000030','00000000-0000-0000-0000-000000000002','Grader','graph-grader@example.test','','',now(),'active');
  `)
 	const company = "00000000-0000-0000-0000-000000000002"
 	const posting = "00000000-0000-0000-0000-000000000003"
@@ -39,7 +41,7 @@ func TestPipelineGraphPostgres(t *testing.T) {
 	}
 	g := domain.Graph{Links: []domain.Link{{From: "a", To: "c"}, {From: "b", To: "c"}}}
 	for i, id := range []string{"a", "b", "c"} {
-		g.Stages = append(g.Stages, domain.Stage{ID: id, Name: id, Type: "assessment", OpensAt: time.Now().Add(-time.Hour), Deadline: time.Now().Add(time.Hour), ModuleIDs: []string{"00000000-0000-0000-0000-000000000020"}, X: float64(i*300 + 100), Y: 120})
+		g.Stages = append(g.Stages, domain.Stage{ID: id, Name: id, Type: domain.AssessmentStage, Rule: "manual", OpensAt: time.Now().Add(-time.Hour), Deadline: time.Now().Add(time.Hour), ModuleIDs: []string{"00000000-0000-0000-0000-000000000020"}, GraderIDs: []string{"00000000-0000-0000-0000-000000000030"}, X: float64(i*300 + 100), Y: 120})
 	}
 	saved, err := repo.SaveGraph(ctx, company, d.VersionID, g)
 	if err != nil {

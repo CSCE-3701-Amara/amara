@@ -6,6 +6,7 @@ export class ApiError extends Error {
     readonly status: number,
     readonly retryAfter?: string | null,
     readonly requestId?: string | null,
+    readonly problem?: Record<string, unknown>,
   ) {
     super(message);
     this.name = "ApiError";
@@ -44,6 +45,10 @@ export async function apiRequest<T>(
   if (!path.startsWith("/v1/") || path.startsWith("//"))
     throw new Error("Invalid API path");
   let response: Response;
+  const multipartBody =
+    typeof FormData !== "undefined" && options.body instanceof FormData
+      ? options.body
+      : undefined;
   try {
     response = await fetch(path, {
       method: options.method || "GET",
@@ -54,11 +59,15 @@ export async function apiRequest<T>(
         Accept: "application/json, application/problem+json",
         ...(options.body === undefined
           ? {}
-          : { "Content-Type": "application/json" }),
+          : multipartBody
+            ? {}
+            : { "Content-Type": "application/json" }),
       },
       ...(options.body === undefined
         ? {}
-        : { body: JSON.stringify(options.body) }),
+        : {
+            body: multipartBody ?? JSON.stringify(options.body),
+          }),
     });
   } catch (cause) {
     if (options.signal?.aborted) throw cause;
@@ -70,9 +79,17 @@ export async function apiRequest<T>(
   }
   if (response.status === 204 && response.ok) return undefined as T;
   const contentType = response.headers.get("Content-Type") || "";
-  const data: unknown = contentType.includes("json")
-    ? await response.json().catch(() => null)
-    : null;
+  const responseBody = await response.text().catch(() => "");
+  if (response.status === 202 && response.ok && responseBody.trim() === "")
+    return undefined as T;
+  let data: unknown = null;
+  if (contentType.includes("json") && responseBody) {
+    try {
+      data = JSON.parse(responseBody);
+    } catch {
+      data = null;
+    }
+  }
   if (!response.ok) {
     const fields = errorFields(data);
     throw new ApiError(
@@ -81,6 +98,7 @@ export async function apiRequest<T>(
       response.status,
       response.headers.get("Retry-After"),
       response.headers.get("X-Request-ID") || fields.requestId,
+      isRecord(data) ? data : undefined,
     );
   }
   if (data === null)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -21,7 +22,7 @@ func NewPostingManagementRepository(pool *pgxpool.Pool) *PostingManagementReposi
 }
 
 const postingColumns = `id::text, company_id::text, title, description, language, currency,
-	seniority_level, employment_type, location, salary_min, salary_max, salary_visible,
+	seniority_level, employment_type, work_mode, location, tags, salary_min, salary_max, salary_visible,
 	open_positions, application_opening, application_deadline, max_applications, finalist_target, minimum_years_of_experience, status,
 	last_autosaved_at, published_at, archived_at, created_at, updated_at`
 
@@ -35,7 +36,7 @@ func scanPosting(row pgx.Row) (domain.Posting, error) {
 	var seniority, employmentType, status pgtype.Text
 	var createdAt, updatedAt pgtype.Timestamp
 	err := row.Scan(&p.ID, &p.CompanyID, &p.Title, &p.Description, &p.Language, &p.Currency,
-		&seniority, &employmentType, &p.Location, &p.SalaryMin, &p.SalaryMax,
+		&seniority, &employmentType, &p.WorkMode, &p.Location, &p.Tags, &p.SalaryMin, &p.SalaryMax,
 		&p.SalaryVisible, &p.OpenPositions, &p.ApplicationOpening, &p.ApplicationDeadline,
 		&p.MaxApplications, &p.FinalistTarget, &p.MinimumYearsOfExperience, &status, &p.LastAutosavedAt, &p.PublishedAt, &p.ArchivedAt,
 		&createdAt, &updatedAt)
@@ -71,13 +72,13 @@ func (r *PostingManagementRepository) Create(ctx context.Context, companyID stri
 	}
 	row, err := scanPosting(tx.QueryRow(ctx, `INSERT INTO job_postings
 		(id, company_id, title, description, language, currency, seniority_level, employment_type,
-		 location, salary_min, salary_max, salary_visible, open_positions, application_opening,
+		 work_mode, location, tags, salary_min, salary_max, salary_visible, open_positions, application_opening,
 		 application_deadline, max_applications, finalist_target, minimum_years_of_experience, status, created_at, updated_at)
-		SELECT gen_random_uuid(), owner.id, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, 'draft', now(), now()
+		SELECT gen_random_uuid(), owner.id, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, 'draft', now(), now()
 		FROM (SELECT id FROM companies WHERE id = $1::uuid AND deleted_at IS NULL FOR SHARE) AS owner
 		RETURNING `+postingColumns,
 		companyID, strings.TrimSpace(p.Title), p.Description, p.Language, p.Currency,
-		p.SeniorityLevel, p.EmploymentType, p.Location, p.SalaryMin,
+		p.SeniorityLevel, p.EmploymentType, p.WorkMode, p.Location, p.Tags, p.SalaryMin,
 		p.SalaryMax, p.SalaryVisible, p.OpenPositions, p.ApplicationOpening,
 		p.ApplicationDeadline, p.MaxApplications, p.FinalistTarget, p.MinimumYearsOfExperience))
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -151,16 +152,23 @@ func (r *PostingManagementRepository) Update(ctx context.Context, companyID, id 
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	var previous domain.Posting
+	var previousDeadlinePassed bool
 	err = tx.QueryRow(ctx, `
-		SELECT COALESCE(seniority_level, ''), COALESCE(employment_type, ''), minimum_years_of_experience
+		SELECT COALESCE(seniority_level, ''), COALESCE(employment_type, ''), minimum_years_of_experience,
+			application_deadline, COALESCE(application_deadline <= (clock_timestamp() AT TIME ZONE 'UTC'), FALSE)
 		FROM job_postings
 		WHERE id = $1::uuid AND company_id = $2::uuid AND deleted_at IS NULL
-		FOR UPDATE`, id, companyID).Scan(&previous.SeniorityLevel, &previous.EmploymentType, &previous.MinimumYearsOfExperience)
+		FOR UPDATE`, id, companyID).Scan(&previous.SeniorityLevel, &previous.EmploymentType,
+		&previous.MinimumYearsOfExperience, &previous.ApplicationDeadline, &previousDeadlinePassed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Posting{}, domain.ErrPostingNotFound
 	}
 	if err != nil {
 		return domain.Posting{}, fmt.Errorf("lock posting taxonomy values: %w", err)
+	}
+	if previousDeadlinePassed && previous.ApplicationDeadline != nil &&
+		(p.ApplicationDeadline == nil || p.ApplicationDeadline.After(*previous.ApplicationDeadline)) {
+		return domain.Posting{}, domain.ErrDeadlineExtensionClosed
 	}
 	// Nil and zero both disable screening and represent the same rule.
 	threshold := func(value *int32) int32 {
@@ -182,17 +190,36 @@ func (r *PostingManagementRepository) Update(ctx context.Context, companyID, id 
 		return domain.Posting{}, err
 	}
 	_, err = scanPosting(tx.QueryRow(ctx, `UPDATE job_postings SET title=$3, description=$4, language=$5,
-		currency=$6, seniority_level=$7, employment_type=$8, location=$9, salary_min=$10,
-		salary_max=$11, salary_visible=$12, open_positions=$13, application_opening=$14,
-		application_deadline=$15, max_applications=$16, finalist_target=$17, minimum_years_of_experience=$18, updated_at=now(),
-		keep_published_after_expiry=keep_published_after_expiry AND (application_deadline IS NOT DISTINCT FROM $15)
+		currency=$6, seniority_level=$7, employment_type=$8, work_mode=$9, location=$10, tags=$11,
+		salary_min=$12, salary_max=$13, salary_visible=$14, open_positions=$15, application_opening=$16,
+		application_deadline=$17, max_applications=$18, finalist_target=$19, minimum_years_of_experience=$20, updated_at=now(),
+		keep_published_after_expiry=keep_published_after_expiry AND (application_deadline IS NOT DISTINCT FROM $17)
 		WHERE id=$1::uuid AND company_id=$2::uuid AND deleted_at IS NULL
+			AND NOT (application_deadline IS NOT NULL
+				AND application_deadline <= (clock_timestamp() AT TIME ZONE 'UTC')
+				AND ($17::timestamp IS NULL OR $17::timestamp > application_deadline))
 		RETURNING `+postingColumns,
 		id, companyID, strings.TrimSpace(p.Title), p.Description, p.Language, p.Currency,
-		p.SeniorityLevel, p.EmploymentType, p.Location, p.SalaryMin,
+		p.SeniorityLevel, p.EmploymentType, p.WorkMode, p.Location, p.Tags, p.SalaryMin,
 		p.SalaryMax, p.SalaryVisible, p.OpenPositions, p.ApplicationOpening,
 		p.ApplicationDeadline, p.MaxApplications, p.FinalistTarget, p.MinimumYearsOfExperience))
 	if errors.Is(err, pgx.ErrNoRows) {
+		var currentDeadline *time.Time
+		var deadlinePassed bool
+		lookupErr := tx.QueryRow(ctx, `SELECT application_deadline,
+			COALESCE(application_deadline <= (clock_timestamp() AT TIME ZONE 'UTC'), FALSE)
+			FROM job_postings WHERE id=$1::uuid AND company_id=$2::uuid AND deleted_at IS NULL`,
+			id, companyID).Scan(&currentDeadline, &deadlinePassed)
+		if errors.Is(lookupErr, pgx.ErrNoRows) {
+			return domain.Posting{}, domain.ErrPostingNotFound
+		}
+		if lookupErr != nil {
+			return domain.Posting{}, fmt.Errorf("check posting after update was blocked: %w", lookupErr)
+		}
+		if deadlinePassed && currentDeadline != nil &&
+			(p.ApplicationDeadline == nil || p.ApplicationDeadline.After(*currentDeadline)) {
+			return domain.Posting{}, domain.ErrDeadlineExtensionClosed
+		}
 		return domain.Posting{}, domain.ErrPostingNotFound
 	}
 	if err != nil {

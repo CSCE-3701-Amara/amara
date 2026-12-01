@@ -173,7 +173,7 @@
   --selector-gap: 4px;
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--selector-gap);
   isolation: isolate;
   background: var(--surface-secondary);
@@ -358,6 +358,55 @@
 
 .mfaLink:hover, .loginLink:hover {
   color: var(--foreground);
+}
+
+.oauthProviders {
+  display: grid;
+  gap: 10px;
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+
+.oauthProviders h2,
+.oauthProviders p {
+  margin: 0;
+}
+
+.oauthProviders h2 {
+  font-size: 14px;
+}
+
+.oauthProviders > div {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.oauthProviders button {
+  display: grid;
+  gap: 4px;
+  min-height: 48px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  color: var(--foreground);
+  background: var(--surface-secondary);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.oauthProviders button:disabled {
+  opacity: 0.7;
+  cursor: default;
+}
+
+.oauthProviders button span,
+.oauthProviders p {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 400;
 }
 
 .workspace {

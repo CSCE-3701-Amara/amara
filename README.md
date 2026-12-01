@@ -132,6 +132,23 @@ The report routes require the analytics scorecard, execution, integrity, and
 report notification migrations. If rendering fails, Amara retries up to three
 times and posts an error on the application scorecard.
 
+### Candidate sign-in and document OCR
+
+Configure each candidate sign-in provider with its `_CLIENT_ID`,
+`_CLIENT_SECRET`, and `_REDIRECT_URL` variables. Use the prefix
+`GOOGLE_SIGNIN`, `GITHUB_OAUTH`, or `LINKEDIN_OAUTH`. Register the callback
+on the browser-facing Amara origin at `/v1/auth/oauth/{provider}/callback`,
+where the provider is `google`, `github`, or `linkedin`. Enable LinkedIn's
+OpenID Connect sign-in product for the LinkedIn application. Candidates
+connect their provider from their signed-in profile, and configured
+authenticator MFA applies to later provider sign-ins.
+
+Set `AMARA_BACKEND_BUILD_TARGET=api-with-ocr` in Docker Compose to enable
+local OCR for the first three pages of scanned English PDFs. For a native
+API deployment, install Poppler and Tesseract with English language data.
+Profile suggestions require candidate review. Documents are kept until
+the owner deletes the upload or the account is deleted.
+
 ## Configuration
 
 [.env.example](.env.example) lists non-secret settings and development values.

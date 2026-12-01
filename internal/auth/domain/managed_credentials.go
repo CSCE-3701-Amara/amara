@@ -10,6 +10,7 @@ import (
 var (
 	ErrInvalidCredentialCode = errors.New("invalid or expired credential code")
 	ErrCredentialDelivery    = errors.New("credential code delivery failed")
+	ErrCurrentPassword       = errors.New("current password is incorrect")
 )
 
 type ManagedAccountCreate struct {

@@ -11,9 +11,10 @@ const AssessmentStage = "assessment"
 const LiveInterviewStage = "live_interview"
 
 var (
-	ErrPipelineNotFound = errors.New("pipeline resource not found")
-	ErrPipelineExists   = errors.New("the posting already has a pipeline")
-	ErrPipelineLocked   = errors.New("only an unpublished draft can be edited")
+	ErrPipelineNotFound       = errors.New("pipeline resource not found")
+	ErrPipelineExists         = errors.New("the posting already has a pipeline")
+	ErrPipelineLocked         = errors.New("only an unpublished draft can be edited")
+	ErrPipelinePolicyConflict = errors.New("pipeline policy conflicts with active candidates")
 )
 
 type InvalidPipelineError struct {
@@ -30,10 +31,33 @@ type PipelineDraft struct {
 	Published     bool   `json:"published"`
 }
 
+type Pipeline struct {
+	ID                    string     `json:"id"`
+	PostingID             string     `json:"postingId"`
+	AnonymityEnabled      bool       `json:"anonymityEnabled"`
+	IdentityRevealPoint   *string    `json:"identityRevealPoint"`
+	RevealStageID         *string    `json:"revealStageId"`
+	RejectionFeedbackMode string     `json:"rejectionFeedbackMode"`
+	PublishedVersionID    *string    `json:"publishedVersionId"`
+	Status                *string    `json:"status"`
+	CreatedAt             time.Time  `json:"createdAt"`
+	UpdatedAt             *time.Time `json:"updatedAt"`
+}
+
+type PipelinePolicyUpdate struct {
+	AnonymityEnabled      *bool
+	IdentityRevealPoint   *string
+	RevealStageID         *string
+	RejectionFeedbackMode *string
+	IdentityRevealSet     bool
+	RevealStageSet        bool
+}
+
 type Stage struct {
 	Rule           string         `json:"advancementRule,omitempty"`
 	ScoreThreshold *int           `json:"scoreThreshold,omitempty"`
 	Below          string         `json:"belowThresholdAction,omitempty"`
+	FeedbackMode   string         `json:"feedbackMode,omitempty"`
 	X              float64        `json:"x"`
 	Y              float64        `json:"y"`
 	ID             string         `json:"id,omitempty"`
@@ -42,16 +66,18 @@ type Stage struct {
 	OpensAt        time.Time      `json:"scheduledStartAt"`
 	Deadline       time.Time      `json:"scheduledEndAt"`
 	ModuleIDs      []string       `json:"moduleIds,omitempty"`
+	GraderIDs      []string       `json:"graderIds,omitempty"`
 	Interview      *LiveInterview `json:"interview,omitempty"`
 }
 
 type LiveInterview struct {
-	Behavioral      bool        `json:"behavioral,omitempty"`
-	DurationMinutes int         `json:"durationMinutes"`
-	InterviewerIDs  []string    `json:"interviewerIds"`
-	Threshold       *int        `json:"threshold"`
-	Rubric          []Criterion `json:"rubric"`
-	Amarat          []Amara     `json:"amarat"`
+	Behavioral            bool        `json:"behavioral,omitempty"`
+	HiringManagerAssigned bool        `json:"hiringManagerAssigned,omitempty"`
+	DurationMinutes       int         `json:"durationMinutes"`
+	InterviewerIDs        []string    `json:"interviewerIds"`
+	Threshold             *int        `json:"threshold"`
+	Rubric                []Criterion `json:"rubric"`
+	Amarat                []Amara     `json:"amarat"`
 }
 
 func ValidateStages(stages []Stage) error {
@@ -80,8 +106,17 @@ type StageIssue struct {
 func (s Stage) StageIssues() []StageIssue {
 	var issues []StageIssue
 	add := func(code, field, message string) { issues = append(issues, StageIssue{code, field, message}) }
+	if s.Rule == "" {
+		add("rule", "advancementRule", "Choose exactly one advancement rule.")
+	}
 	if s.Rule != "" && s.Rule != "completion" && s.Rule != "manual" && s.Rule != "threshold" {
 		add("rule", "advancementRule", "Invalid advancement rule.")
+	}
+	if s.FeedbackMode != "" && s.FeedbackMode != "human" && s.FeedbackMode != "ai" && s.FeedbackMode != "ai_with_approval" {
+		add("feedback_mode", "feedbackMode", "Choose a supported feedback mode.")
+	}
+	if !uniqueIDs(s.GraderIDs) {
+		add("graders", "graderIds", "Choose distinct stage-authorized graders.")
 	}
 	if s.Below != "" && s.Below != "hold" && s.Below != "reject" {
 		add("below_threshold", "belowThresholdAction", "Invalid below-threshold action.")
@@ -102,7 +137,7 @@ func (s Stage) StageIssues() []StageIssue {
 			add("modules", "moduleIds", "Select distinct assessment modules.")
 		}
 	case LiveInterviewStage:
-		if len(s.ModuleIDs) != 0 || s.Interview == nil {
+		if len(s.ModuleIDs) != 0 || len(s.GraderIDs) != 0 || s.Interview == nil {
 			add("interview", "type", "A live interview needs interview settings and cannot contain assessment modules.")
 			break
 		}
@@ -110,8 +145,8 @@ func (s Stage) StageIssues() []StageIssue {
 		if i.DurationMinutes <= 0 || (scheduleValid && float64(i.DurationMinutes) > s.Deadline.Sub(s.OpensAt).Minutes()) {
 			add("duration", "interview.durationMinutes", "The interview duration must fit within the stage window.")
 		}
-		if len(i.InterviewerIDs) == 0 || !uniqueIDs(i.InterviewerIDs) {
-			add("interviewers", "interview.interviewerIds", "Select distinct interviewers.")
+		if (!i.HiringManagerAssigned && len(i.InterviewerIDs) == 0) || !uniqueIDs(i.InterviewerIDs) {
+			add("interviewers", "interview.interviewerIds", "Assign the hiring manager or select distinct interviewers.")
 		}
 		if i.Behavioral && i.Threshold != nil {
 			add("interview_threshold", "interview.threshold", "A behavioral interview cannot have a score threshold.")

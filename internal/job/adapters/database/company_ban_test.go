@@ -21,7 +21,7 @@ func TestCompanyBanPausesAndRestoresPostingWorkPostgres(t *testing.T) {
 		INSERT INTO companies(id,email,password_hash,salt,legal_name,approved)
 			VALUES(md5('co')::uuid,'co@example.test','','','Company',true);
 		INSERT INTO job_postings(id,company_id,title,status,application_deadline)
-			VALUES(md5('j')::uuid,md5('co')::uuid,'Published','published',now()-interval '1 hour'),
+			VALUES(md5('j')::uuid,md5('co')::uuid,'Published','published',(now() AT TIME ZONE 'UTC')-interval '1 hour'),
 			      (md5('archive')::uuid,md5('co')::uuid,'Archived','archived',NULL),
 			      (md5('draft')::uuid,md5('co')::uuid,'Draft','draft',NULL);
 		INSERT INTO applications(id,posting_id,cand_id,status,screened_out)
@@ -126,8 +126,8 @@ func TestCompanyBanPausesAndRestoresPostingWorkPostgres(t *testing.T) {
 	checkPosting("j", "published", false)
 	checkPosting("draft", "draft", false)
 	checkPosting("archive", "archived", false)
-	if _, err := NewApplicationRepository(pool).Apply(ctx, posting, newCandidate); !errors.Is(err, domain.ErrApplicationPostingUnavailable) {
-		t.Fatalf("expired reinstated posting accepted application: %v", err)
+	if _, err := NewApplicationRepository(pool).Apply(ctx, posting, newCandidate); !errors.Is(err, domain.ErrApplicationDeadlinePassed) {
+		t.Fatalf("expired reinstated posting returned %v, want deadline passed", err)
 	}
 	var deadline time.Time
 	var pause *time.Time

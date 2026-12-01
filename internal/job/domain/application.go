@@ -13,6 +13,9 @@ const (
 
 var (
 	ErrApplicationPostingUnavailable = errors.New("posting is not accepting applications")
+	ErrApplicationNotOpenYet         = fmt.Errorf("%w: applications have not opened yet", ErrApplicationPostingUnavailable)
+	ErrApplicationDeadlinePassed     = fmt.Errorf("%w: the application deadline has passed", ErrApplicationPostingUnavailable)
+	ErrApplicationPostingArchived    = fmt.Errorf("%w: the posting is archived", ErrApplicationPostingUnavailable)
 	ErrApplicationLimitReached       = errors.New("posting application limit reached")
 	ErrDuplicateApplication          = errors.New("candidate has already applied to this posting")
 	ErrCandidateUnavailable          = errors.New("candidate is not eligible to apply")

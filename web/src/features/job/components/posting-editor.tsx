@@ -79,8 +79,10 @@ function PostingForm({
       description: text("description") || null,
       seniority_level: text("seniority_level"),
       employment_type: text("employment_type"),
+      work_mode: text("work_mode") as PostingInput["work_mode"],
       language: text("language") || null,
       location: text("location") || null,
+      tags: lines("tags"),
       currency: text("currency") || null,
       salary_min: number("salary_min"),
       salary_max: number("salary_max"),
@@ -88,7 +90,7 @@ function PostingForm({
       open_positions: number("open_positions"),
       max_applications: number("max_applications"),
       minimum_years_of_experience: number("minimum_years_of_experience"),
-      finalist_target: initial?.finalist_target,
+      finalist_target: number("finalist_target"),
       application_opening: date("application_opening"),
       application_deadline: date("application_deadline"),
       requirements: [
@@ -146,6 +148,14 @@ function PostingForm({
           "Enter a title and seniority level.",
         ),
       );
+      return;
+    }
+    if ((body.tags?.length ?? 0) > 10) {
+      setInvalidField("tags");
+      setError(new Error("A posting can have at most 10 tags."));
+      event.currentTarget
+        .querySelector<HTMLTextAreaElement>('[name="tags"]')
+        ?.focus();
       return;
     }
     pending.current = true;
@@ -219,6 +229,15 @@ function PostingForm({
           </select>
         </label>
         <label className={e.field}>
+          Work mode
+          <select name="work_mode" defaultValue={initial?.work_mode ?? ""}>
+            <option value="">Unspecified</option>
+            <option value="onsite">On-site</option>
+            <option value="hybrid">Hybrid</option>
+            <option value="remote">Remote</option>
+          </select>
+        </label>
+        <label className={e.field}>
           Location
           <input name="location" defaultValue={initial?.location ?? ""} />
         </label>
@@ -237,6 +256,7 @@ function PostingForm({
             ["open_positions", "Open positions", 1],
             ["minimum_years_of_experience", "Minimum years of experience", 0],
             ["max_applications", "Application limit", 1],
+            ["finalist_target", "Finalist target (optional)", 1],
           ] as const
         ).map(([name, label, min]) => (
           <label key={name} className={e.field}>
@@ -250,6 +270,9 @@ function PostingForm({
               max="2147483647"
               defaultValue={initial?.[name] ?? ""}
             />
+            {name === "finalist_target" && (
+              <small>Used to plan score thresholds in the pipeline dashboard.</small>
+            )}
           </label>
         ))}
         <label className={e.field}>
@@ -299,6 +322,16 @@ function PostingForm({
           A skill must match by name, regardless of capitalization, to pass
           automatic screening.
         </span>
+      </label>
+      <label className={e.field}>
+        Tags (up to 10, one per line)
+        <textarea
+          name="tags"
+          aria-invalid={invalidField === "tags" || undefined}
+          aria-describedby={invalidField === "tags" ? errorId : undefined}
+          defaultValue={initial?.tags?.join("\n")}
+          placeholder={"FinTech\nEntry level"}
+        />
       </label>
       <div className={e.grid}>
         <label className={e.field}>

@@ -94,11 +94,18 @@ This subsystem offers the following functionality:
 |     ID      | Requirement | Related Use Case(s) | Jira |
 |-------------|-------------|------------------|------|
 | FR-AUTH-034 | The system **SHALL** provide a user management interface for admins. | UC-AUTH-013 | TBD |
-| FR-AUTH-035 | The system **SHALL** allow admins to add, edit, or delete all entities on the system, including candidates, companies, job positions, and tests. | UC-AUTH-014 | TBD |
+| FR-AUTH-035 | The system **SHALL** allow System Administrators to manage the release inventory below. | UC-AUTH-014 | TBD |
 | FR-AUTH-036 | The system **SHALL** allow admins to view, ban, or deactivate user accounts and reset account credentials. | UC-AUTH-013 | TBD |
 | FR-AUTH-037 | The system **SHALL** allow admins to view and accept/reject company registration requests. | UC-AUTH-015 | TBD |
-| FR-AUTH-038 | The system **SHALL** allow admins to manage system taxonomies, platform constants, and reference values. | UC-AUTH-016 | TBD |
+| FR-AUTH-038 | The system **SHALL** allow System Administrators to list active and retired job grade and job type values, add values with unique codes, rename labels, and retire values. Existing postings retain their stored codes, including after retirement. | UC-AUTH-016 | TBD |
 | FR-AUTH-039 | The system **SHOULD** provide statistics and reporting features for admins to obtain aggregate data related to job postings. This data can be used to enhance the platform or for other research purposes. | UC-AUTH-017 | TBD |
+
+| Entity | System Administrator operations |
+|---|---|
+| Candidate, Company, and Interviewer accounts | Create, find, view, ban, unban, deactivate, reactivate, and initiate a credential reset, subject to account state and the applicable activation rules. |
+| Candidate, Company, and Interviewer profiles | View and edit permitted fields for a selected account. |
+| Job postings | Select the owning company, list and view its postings, create a draft, edit permitted fields, and soft delete a posting under the posting lifecycle rules. |
+| Assessment modules | Select the owning company, list and view its modules, create a draft, edit permitted fields, and delete unused unpublished original modules. Published, copied, and referenced modules follow their existing lifecycle restrictions. |
 
 #### 5.1.3.12 Interviewer-Specific Requirements
 |     ID      | Requirement | Related Use Case(s) | Jira |

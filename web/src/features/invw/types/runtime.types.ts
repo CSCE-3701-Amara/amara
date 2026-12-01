@@ -2,6 +2,9 @@
 export interface RuntimePipelineDashboard {
   finalistTarget: number | null;
   active: number;
+  versionId?: string;
+  currentVersion?: boolean;
+  versions?: { id: string; number: number; current: boolean }[];
   links: { from: string; to: string }[];
   stages: {
     id: string;

@@ -83,11 +83,23 @@ func (r *ApplicationRepository) Apply(ctx context.Context, postingID, candidateI
 		return domain.Application{}, fmt.Errorf("load posting: %w", err)
 	}
 	var now time.Time
-	if err := tx.QueryRow(ctx, "SELECT clock_timestamp()::timestamp").Scan(&now); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT clock_timestamp() AT TIME ZONE 'UTC'").Scan(&now); err != nil {
 		return domain.Application{}, fmt.Errorf("read database time: %w", err)
 	}
-	if !domain.ApplicationIsOpen(postingStatus, opening, deadline, now) {
+	if postingStatus == domain.PostingArchived {
+		if deadline != nil && !now.Before(*deadline) {
+			return domain.Application{}, domain.ErrApplicationDeadlinePassed
+		}
+		return domain.Application{}, domain.ErrApplicationPostingArchived
+	}
+	if postingStatus != domain.PostingPublished {
 		return domain.Application{}, domain.ErrApplicationPostingUnavailable
+	}
+	if opening != nil && now.Before(*opening) {
+		return domain.Application{}, domain.ErrApplicationNotOpenYet
+	}
+	if deadline != nil && !now.Before(*deadline) {
+		return domain.Application{}, domain.ErrApplicationDeadlinePassed
 	}
 	var employerEligible bool
 	if err := tx.QueryRow(ctx, `SELECT deleted_at IS NULL AND deactivated_at IS NULL

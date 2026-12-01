@@ -1,0 +1,77 @@
+.panel {
+  display: grid;
+  gap: 16px;
+  padding: 20px;
+  border: 1px solid var(--border, #d7dce2);
+  border-radius: 12px;
+  background: var(--surface, #fff);
+}
+
+.panel h2,
+.panel p {
+  margin: 0;
+}
+
+.panel button {
+  justify-self: start;
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 8px;
+  color: #fff;
+  background: #26384a;
+  font: inherit;
+  cursor: pointer;
+}
+
+.panel button:disabled {
+  cursor: wait;
+  opacity: .65;
+}
+
+.form {
+  display: grid;
+  gap: 12px;
+  max-width: 640px;
+}
+
+.form label {
+  display: grid;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.form input {
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--border, #aeb8c2);
+  border-radius: 7px;
+  font: inherit;
+}
+
+.form textarea {
+  min-height: 96px;
+  padding: 8px 10px;
+  border: 1px solid var(--border, #aeb8c2);
+  border-radius: 7px;
+  font: inherit;
+  resize: vertical;
+}
+
+.report summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.report[open] .form {
+  margin-top: 14px;
+}
+
+.uri {
+  display: block;
+  overflow-wrap: anywhere;
+  padding: 10px;
+  border-radius: 7px;
+  background: #f3f5f7;
+  font-size: 12px;
+}

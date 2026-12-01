@@ -12,20 +12,21 @@ var (
 )
 
 type EvaluationReport struct {
-	ApplicationID      string
-	CandidateReference string
-	IdentityRevealed   bool
-	Attempts           []ReportAttempt
+	ApplicationID      string          `json:"applicationId"`
+	CandidateReference string          `json:"candidateReference"`
+	IdentityRevealed   bool            `json:"identityRevealed"`
+	BehavioralScore    *int            `json:"behavioralScore"`
+	Attempts           []ReportAttempt `json:"assessments"`
 }
 
 type ReportAttempt struct {
-	ID               string
-	SubmittedAt      time.Time
-	PassedCases      int
-	TotalCases       int
-	PassRateScore    int
-	SlowestRuntimeMs *int64
-	PeakMemoryBytes  *int64
-	IntegrityScore   *int
-	Questions        ExecutionMetrics
+	ID               string           `json:"id"`
+	SubmittedAt      time.Time        `json:"submittedAt"`
+	PassedCases      int              `json:"passedCases"`
+	TotalCases       int              `json:"totalCases"`
+	PassRateScore    int              `json:"passRateScore"`
+	SlowestRuntimeMs *int64           `json:"slowestRuntimeMs"`
+	PeakMemoryBytes  *int64           `json:"peakMemoryBytes"`
+	IntegrityScore   *int             `json:"integrityScore"`
+	Questions        ExecutionMetrics `json:"questions"`
 }

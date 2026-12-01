@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"fmt"
 	"github.com/CSCE-3701-Amara/amara/internal/invw/domain"
 	"github.com/jackc/pgx/v5"
 )
@@ -16,13 +17,13 @@ func (r *PipelineRepository) Graph(ctx context.Context, company, version string)
 		return domain.Graph{}, err
 	}
 	g := domain.Graph{Stages: []domain.Stage{}, Links: []domain.Link{}}
-	rows, err := tx.Query(ctx, `SELECT s.id::text,s.name,s.module_type,s.scheduled_start_at,s.scheduled_end_at,s.interview_configuration,s.advancement_rule,s.score_threshold,s.below_threshold_action,s.position_x::float8,s.position_y::float8,ARRAY(SELECT test_module_id::text FROM test_configurations WHERE stage_id=s.id ORDER BY (configuration->>'position')::int) FROM pipeline_stages s WHERE version_id=$1::uuid ORDER BY stage_order,id`, version)
+	rows, err := tx.Query(ctx, `SELECT s.id::text,s.name,s.module_type,s.scheduled_start_at,s.scheduled_end_at,s.interview_configuration,s.advancement_rule,s.score_threshold,s.below_threshold_action,s.feedback_mode,s.position_x::float8,s.position_y::float8,ARRAY(SELECT test_module_id::text FROM test_configurations WHERE stage_id=s.id ORDER BY (configuration->>'position')::int),ARRAY(SELECT interviewer_id::text FROM assessment_stage_graders WHERE stage_id=s.id ORDER BY interviewer_id) FROM pipeline_stages s WHERE version_id=$1::uuid ORDER BY stage_order,id`, version)
 	if err != nil {
 		return g, err
 	}
 	for rows.Next() {
 		var s domain.Stage
-		if err := rows.Scan(&s.ID, &s.Name, &s.Type, &s.OpensAt, &s.Deadline, &s.Interview, &s.Rule, &s.ScoreThreshold, &s.Below, &s.X, &s.Y, &s.ModuleIDs); err != nil {
+		if err := rows.Scan(&s.ID, &s.Name, &s.Type, &s.OpensAt, &s.Deadline, &s.Interview, &s.Rule, &s.ScoreThreshold, &s.Below, &s.FeedbackMode, &s.X, &s.Y, &s.ModuleIDs, &s.GraderIDs); err != nil {
 			rows.Close()
 			return g, err
 		}
@@ -100,10 +101,14 @@ func (r *PipelineRepository) materializeGraph(ctx context.Context, tx pgx.Tx, co
 	}
 	defs := map[string]domain.Definition{}
 	for _, s := range g.Stages {
+		stageNeedsHumanGrader := false
 		if s.Interview != nil {
 			if err := validateInterviewers(ctx, tx, company, s.Interview.InterviewerIDs); err != nil {
 				return g, err
 			}
+		}
+		if err := validateInterviewers(ctx, tx, company, s.GraderIDs); err != nil {
+			return g, err
 		}
 		for _, id := range s.ModuleIDs {
 			d, err := moduleSnapshot(ctx, tx, company, id)
@@ -111,6 +116,10 @@ func (r *PipelineRepository) materializeGraph(ctx context.Context, tx pgx.Tx, co
 				return g, err
 			}
 			defs[id] = d
+			stageNeedsHumanGrader = stageNeedsHumanGrader || d.NeedsHumanGrader()
+		}
+		if stageNeedsHumanGrader && len(s.GraderIDs) == 0 {
+			return g, &domain.InvalidPipelineError{Reason: fmt.Sprintf("stage %q needs at least one assigned grader", s.Name)}
 		}
 	}
 
@@ -125,7 +134,7 @@ func (r *PipelineRepository) materializeGraph(ctx context.Context, tx pgx.Tx, co
 	ids := map[string]string{}
 	for i := range g.Stages {
 		key := g.Stages[i].ID
-		if err := insertStage(ctx, tx, version, i+1, &g.Stages[i], defs); err != nil {
+		if err := insertStage(ctx, tx, company, version, i+1, &g.Stages[i], defs); err != nil {
 			return g, err
 		}
 

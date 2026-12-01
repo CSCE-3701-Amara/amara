@@ -8,7 +8,7 @@ test("hiring manager sees the review gate and downloads the PDF", async ({ page 
     route.fulfill({ json: { failedAt: null } }),
   );
   let reviewed = false;
-  await page.route(endpoint, (route) => {
+  await page.route(`${endpoint}?format=pdf`, (route) => {
     expect(route.request().method()).toBe("POST");
     if (!reviewed) {
       return route.fulfill({

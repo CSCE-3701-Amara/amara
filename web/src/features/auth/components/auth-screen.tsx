@@ -13,8 +13,12 @@ import {
 } from "../api/auth.api";
 import { sessionHome } from "../lib/session-home";
 import type { AccountKind, AuthState } from "../types/auth.types";
+import { apiRequest } from "@/shared/lib/api-client";
+import { oauthProviders, oauthStartPath, type OAuthProvider, type OAuthProviderStatus } from "../lib/oauth";
+import { useApiResource } from "@/shared/lib/use-api-resource";
 import { AuthShell } from "./auth-shell";
 import { FormField } from "./form-field";
+import { InterviewerMFASetup } from "./interviewer-mfa-setup";
 import styles from "./auth.module.css";
 
 const states: Record<
@@ -80,7 +84,12 @@ export function AuthRoute({
   initialState?: AuthState;
 }) {
   const params = useSearchParams();
-  const kind = params.get("account") === "company" ? "company" : "candidate";
+  const kind =
+    params.get("account") === "company"
+      ? "company"
+      : params.get("account") === "interviewer"
+        ? "interviewer"
+        : "candidate";
   const requestedState = requestedInitialState || params.get("state") || "form";
   const initialState: AuthState = Object.hasOwn(states, requestedState)
     ? (requestedState as AuthState)
@@ -91,6 +100,7 @@ export function AuthRoute({
       kind={kind}
       registration={registration}
       initialState={initialState}
+      oauthOutcome={params.get("oauth")}
     />
   );
 }
@@ -99,13 +109,16 @@ function AuthScreen({
   kind,
   registration,
   initialState,
+  oauthOutcome,
 }: {
   kind: AccountKind;
   registration: boolean;
   initialState: AuthState;
+  oauthOutcome: string | null;
 }) {
   const stateTitleId = useId();
   const company = kind === "company";
+  const interviewer = kind === "interviewer";
   const [state, setState] = useState<AuthState>(initialState);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -124,12 +137,31 @@ function AuthScreen({
   const screenRef = useRef<HTMLElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const router = useRouter();
+  const providerStatus = useApiResource<OAuthProviderStatus>(
+    !registration && !company && !interviewer ? "/v1/auth/oauth/providers" : null,
+  );
+  const [oauthCode, setOAuthCode] = useState("");
+  const [oauthError, setOAuthError] = useState("");
+  const [oauthBusy, setOAuthBusy] = useState(false);
+  const oauthMessage =
+    oauthOutcome === "unlinked"
+      ? "Sign in with your password, then connect this provider in your candidate profile."
+      : oauthOutcome === "expired"
+        ? "Provider sign-in expired. Start again with your provider."
+        : oauthOutcome === "failed"
+          ? "Provider sign-in could not be completed. Try again."
+          : "";
   const [emailMfa, setEmailMfa] = useState(false);
   const isMfa = state === "mfa" || state === "code-rejected";
   const awaitingVerification =
     registration && state === "verification-pending" && !company;
-  const loginHref = company ? "/login?account=company" : "/login";
-  const registerHref = company ? "/register?account=company" : "/register";
+  const accountQuery = company
+    ? "?account=company"
+    : interviewer
+      ? "?account=interviewer"
+      : "";
+  const loginHref = `/login${accountQuery}`;
+  const registerHref = `/register${accountQuery}`;
 
   useEffect(() => {
     return () => {
@@ -349,6 +381,9 @@ function AuthScreen({
           : {
               firstName: String(data.get("firstName") || "").trim(),
               lastName: String(data.get("lastName") || "").trim(),
+              ...(interviewer
+                ? { companySecret: String(data.get("companySecret") || "").trim() }
+                : {}),
             };
         if (Object.values(name).some((value) => !value)) {
           const errors = Object.fromEntries(
@@ -439,6 +474,55 @@ function AuthScreen({
     }
   }
 
+  async function submitOAuthCode(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setOAuthBusy(true);
+    setOAuthError("");
+    try {
+      await apiRequest("/v1/auth/oauth/mfa/verify", {
+        method: "POST",
+        body: { code: oauthCode },
+      });
+      window.location.replace("/candidate/dashboard");
+    } catch (cause) {
+      setOAuthError(cause instanceof Error ? cause.message : "Provider sign-in could not be verified. Start again with your provider.");
+      setOAuthBusy(false);
+    }
+  }
+
+  if (!registration && !company && !interviewer && oauthOutcome === "mfa") {
+    return (
+      <AuthShell company={false} registration={false}>
+        <section className={styles.stateCard} aria-labelledby={stateTitleId}>
+          <h1 id={stateTitleId}>Verify your provider sign-in</h1>
+          <p>Enter the current code from your authenticator app.</p>
+          <form className={styles.card} onSubmit={submitOAuthCode}>
+            <FormField
+              label="Authenticator code"
+              name="oauthMfaCode"
+              autoComplete="one-time-code"
+              inputMode="numeric"
+              pattern="[0-9]{6}"
+              maxLength={6}
+              required
+              value={oauthCode}
+              onChange={(event) => setOAuthCode(event.target.value)}
+              error={oauthError}
+            />
+            <button
+              className={styles.primary}
+              type="submit"
+              disabled={oauthBusy || oauthCode.length !== 6 || Boolean(oauthError)}
+            >
+              {oauthBusy ? "Verifying…" : "Verify sign-in"}
+            </button>
+          </form>
+          <Link className={styles.loginLink} href="/login">Back to sign-in</Link>
+        </section>
+      </AuthShell>
+    );
+  }
+
   return (
     <AuthShell
       contentRef={screenRef}
@@ -450,19 +534,25 @@ function AuthScreen({
           <header className={styles.heading} key={kind}>
             <h1 className={registration ? styles.registrationTitle : undefined}>
               {registration
-                ? `Create a ${company ? "company" : "candidate"} account`
+                ? `Create a ${company ? "company" : interviewer ? "interviewer" : "candidate"} account`
                 : company
                   ? "Log in to your company"
-                  : "Log in to your account"}
+                  : interviewer
+                    ? "Log in as an interviewer"
+                    : "Log in to your account"}
             </h1>
             <p>
               {registration
                 ? company
                   ? "Set up your company workspace to post roles and assess talent."
-                  : "Create an account to discover roles and show what you can do."
+                  : interviewer
+                    ? "Join your company’s hiring team and complete secure sign-in setup."
+                    : "Create an account to discover roles and show what you can do."
                 : company
                   ? "Access your hiring workspace, postings, and assessments."
-                  : "Pick up where you left off with jobs, applications, and assessments."}
+                  : interviewer
+                    ? "Sign in to your company’s assigned interview and assessment work."
+                    : "Pick up where you left off with jobs, applications, and assessments."}
             </p>
           </header>
           <form
@@ -491,12 +581,22 @@ function AuthScreen({
                 Hiring team
               </Link>
               <Link
+                href={`${registration ? "/register" : "/login"}?account=interviewer`}
+                aria-disabled={busy || undefined}
+                onClick={(event) => {
+                  if (inFlight.current) event.preventDefault();
+                }}
+                aria-current={interviewer ? "page" : undefined}
+              >
+                Interviewer
+              </Link>
+              <Link
                 href={registration ? "/register" : "/login"}
                 aria-disabled={busy || undefined}
                 onClick={(event) => {
                   if (inFlight.current) event.preventDefault();
                 }}
-                aria-current={!company ? "page" : undefined}
+                aria-current={!company && !interviewer ? "page" : undefined}
               >
                 <span
                   className={`${styles.optionIcon} ${styles.candidateIcon}`}
@@ -605,6 +705,18 @@ function AuthScreen({
                       autoComplete="family-name"
                       placeholder="Last name"
                     />
+                    {interviewer && (
+                      <FormField
+                        id="companySecret"
+                        error={fieldErrors.companySecret}
+                        name="companySecret"
+                        label="Company invitation code"
+                        required
+                        maxLength={255}
+                        autoComplete="off"
+                        placeholder="Code provided by your company"
+                      />
+                    )}
                   </>
                 )}
               </div>
@@ -674,6 +786,34 @@ function AuthScreen({
             >
               Forgot password?
             </button>
+          )}
+          {!registration && !company && !interviewer && (
+            <section className={styles.oauthProviders} aria-label="Other sign-in providers">
+              <h2>Other sign-in options</h2>
+              {oauthMessage && <p role="alert">{oauthMessage}</p>}
+              <div>
+                {Object.entries(oauthProviders).map(([key, label]) => {
+                  const provider = key as OAuthProvider;
+                  const status = providerStatus.data?.providers.find(
+                    (item) => item.provider === provider,
+                  );
+                  return (
+                    <button
+                      key={provider}
+                      type="button"
+                      disabled={!status?.available || oauthBusy}
+                      title={status?.message}
+                      onClick={() => window.location.assign(oauthStartPath(provider))}
+                    >
+                      {label} {!status?.available && <span>Unavailable</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+          {!registration && interviewer && isMfa && (
+            <InterviewerMFASetup email={email} password={password} />
           )}
         </>
       ) : (

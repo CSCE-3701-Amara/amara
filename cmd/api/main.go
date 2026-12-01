@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	anadatabase "github.com/CSCE-3701-Amara/amara/internal/ana/adapters/database"
@@ -20,6 +19,7 @@ import (
 
 	authdatabase "github.com/CSCE-3701-Amara/amara/internal/auth/adapters/database"
 	authhttp "github.com/CSCE-3701-Amara/amara/internal/auth/adapters/http"
+	authocr "github.com/CSCE-3701-Amara/amara/internal/auth/adapters/ocr"
 	authpassword "github.com/CSCE-3701-Amara/amara/internal/auth/adapters/password"
 	authapplication "github.com/CSCE-3701-Amara/amara/internal/auth/application"
 	canddatabase "github.com/CSCE-3701-Amara/amara/internal/cand/adapters/database"
@@ -138,6 +138,11 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("create login handler: %w", err)
 	}
+	oauthHandler := authhttp.NewOAuthHandler(loginService, authRepo, authRepo)
+	mfaEnrollmentHandler, err := authhttp.NewMFAEnrollmentHandler(mfaService, authRepo, authRepo)
+	if err != nil {
+		return fmt.Errorf("create MFA enrollment handler: %w", err)
+	}
 	logoutService, err := authapplication.NewLogoutService(authRepo)
 	if err != nil {
 		return fmt.Errorf("create logout service: %w", err)
@@ -165,6 +170,22 @@ func run() error {
 	profileHandler, err := authhttp.NewProfileHandler(profileService, authRepo)
 	if err != nil {
 		return fmt.Errorf("create profile handler: %w", err)
+	}
+	entityReports, err := authapplication.NewEntityReports(authdatabase.NewEntityReportRepository(dbSvc.Pool()))
+	if err != nil {
+		return fmt.Errorf("create entity report service: %w", err)
+	}
+	entityReportHandler, err := authhttp.NewEntityReportHandler(entityReports, authRepo)
+	if err != nil {
+		return fmt.Errorf("create entity report handler: %w", err)
+	}
+	supportingDocuments, err := authapplication.NewSupportingDocuments(authdatabase.NewSupportingDocumentRepository(dbSvc.Pool()), authocr.NewPDF())
+	if err != nil {
+		return fmt.Errorf("create supporting document service: %w", err)
+	}
+	supportingDocumentHandler, err := authhttp.NewSupportingDocumentHandler(supportingDocuments, authRepo)
+	if err != nil {
+		return fmt.Errorf("create supporting document handler: %w", err)
 	}
 
 	jobLifecycleRepo := jobdatabase.NewPostingLifecycleRepository(dbSvc.Pool())
@@ -203,7 +224,7 @@ func run() error {
 	moduleHandler := invwhttp.NewModuleHandler(invwdatabase.NewModuleRepository(dbSvc.Pool()), authRepo)
 	assessmentHandler := invwhttp.NewAssessmentHandler(invwdatabase.NewAssessmentRepository(dbSvc.Pool()), authRepo)
 	offerHandler := invwhttp.NewOfferHandler(invwdatabase.NewOfferRepository(dbSvc.Pool()), authRepo)
-	googleMeetingProvider, err := googleCalendarProvider()
+	googleMeetingProvider, err := meetings.GoogleFromEnvironment()
 	if err != nil {
 		return err
 	}
@@ -242,9 +263,11 @@ func run() error {
 		companyRegistrationHandler.RegisterRoutes,
 		authhttp.NewCompanyRegistrationReviewHandler(authRepo, authRepo).RegisterRoutes,
 		loginHandler.RegisterRoutes,
+		oauthHandler.RegisterRoutes,
 		func(group *gin.RouterGroup) {
 			authhttp.RegisterInterviewerMFAEnrollmentRoutes(group, loginService, mfaService)
 		},
+		mfaEnrollmentHandler.RegisterRoutes,
 		func(group *gin.RouterGroup) { authhttp.RegisterCurrentSessionRoutes(group, authRepo) },
 		logoutHandler.RegisterRoutes,
 		accountActionHandler.RegisterRoutes,
@@ -253,6 +276,8 @@ func run() error {
 			authhttp.RegisterManagedCredentialRoutes(group, authRepo, managedCredentials)
 		},
 		profileHandler.RegisterRoutes,
+		entityReportHandler.RegisterRoutes,
+		supportingDocumentHandler.RegisterRoutes,
 		func(group *gin.RouterGroup) {
 			admin := group.Group("/admin", authhttp.SystemAdminAuth(authRepo))
 			profileHandler.RegisterAdminRoutes(admin)
@@ -295,23 +320,6 @@ func run() error {
 	}
 
 	return server.Run(ctx)
-}
-
-func googleCalendarProvider() (*meetings.Google, error) {
-	clientID, secret, redirect, key := os.Getenv("GOOGLE_OAUTH_CLIENT_ID"), os.Getenv("GOOGLE_OAUTH_CLIENT_SECRET"), os.Getenv("GOOGLE_OAUTH_REDIRECT_URL"), os.Getenv("GOOGLE_TOKEN_ENCRYPTION_KEY")
-	configured := clientID != "" || secret != "" || redirect != "" || key != ""
-	if !configured {
-		return nil, nil
-	}
-	decoded, err := base64.StdEncoding.DecodeString(key)
-	if err != nil || len(decoded) != 32 {
-		return nil, fmt.Errorf("GOOGLE_TOKEN_ENCRYPTION_KEY must be base64-encoded 32-byte key material")
-	}
-	provider, err := meetings.NewGoogle(meetings.GoogleConfig{ClientID: clientID, ClientSecret: secret, RedirectURL: redirect, TokenKey: decoded})
-	if err != nil {
-		return nil, err
-	}
-	return provider, nil
 }
 
 func configureCompanyBanPostingEffects(repo *authdatabase.RegistrationRepository) {

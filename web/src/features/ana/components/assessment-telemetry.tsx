@@ -12,7 +12,7 @@ type Consent = { enabled: boolean; noticeVersion: number };
 
 const intervalMs = 400;
 const batchSize = 32;
-const queueSize = 1024;
+const queueSize = 4096;
 
 function isCodingEditor(target: EventTarget): boolean {
   return target instanceof HTMLTextAreaElement && target.hasAttribute("data-ide-telemetry");
@@ -28,6 +28,8 @@ export function AssessmentTelemetry({
   const path = attemptId
     ? `/v1/assessment-attempts/${resourceId(attemptId)}/ide-telemetry`
     : null;
+  const queueKey = attemptId ? `amara:ide-telemetry:${attemptId}` : null;
+  const pausedKey = queueKey ? `${queueKey}:paused` : null;
   const [consent, setConsent] = useState<Consent>();
   const [paused, setPaused] = useState(false);
   const [changing, setChanging] = useState(false);
@@ -37,9 +39,58 @@ export function AssessmentTelemetry({
 
   useEffect(() => {
     if (!path) return;
+    let restoreFailed = false;
+    if (queueKey) {
+      try {
+        const stored = localStorage.getItem(queueKey);
+        if (stored) {
+          const parsed: unknown = JSON.parse(stored);
+          if (Array.isArray(parsed)) {
+            const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
+            queue.current = parsed
+              .filter(
+                (event): event is TelemetryEvent =>
+                  event !== null &&
+                  typeof event === "object" &&
+                  typeof event.id === "string" &&
+                  typeof event.occurredAt === "string" &&
+                  Date.parse(event.occurredAt) >= cutoff &&
+                  ["keystroke", "focus_loss", "focus_return", "paste"].includes(
+                    event.kind,
+                  ) &&
+                  (event.kind !== "paste" ||
+                    (Number.isInteger(event.pasteSize) &&
+                      event.pasteSize > 0 &&
+                      event.pasteSize <= 65536)),
+              )
+              .slice(0, queueSize);
+            localStorage.setItem(queueKey, JSON.stringify(queue.current));
+          }
+        }
+      } catch {
+        restoreFailed = true;
+      }
+    }
     const controller = new AbortController();
     apiRequest<Consent>(`${path}/consent`, { signal: controller.signal })
-      .then(setConsent)
+      .then((value) => {
+        if (controller.signal.aborted) return;
+        setConsent(value);
+        let locallyPaused = false;
+        try {
+          locallyPaused = pausedKey !== null && localStorage.getItem(pausedKey) === "true";
+          if (!value.enabled && queueKey) {
+            queue.current = [];
+            localStorage.removeItem(queueKey);
+            if (pausedKey) localStorage.removeItem(pausedKey);
+          }
+        } catch {
+          restoreFailed = true;
+        }
+        if (restoreFailed)
+          setError("Queued telemetry could not be restored. You can continue your assessment.");
+        setPaused(locallyPaused);
+      })
       .catch(() => {
         if (!controller.signal.aborted) {
           setError(
@@ -48,7 +99,7 @@ export function AssessmentTelemetry({
         }
       });
     return () => controller.abort();
-  }, [path]);
+  }, [path, queueKey, pausedKey]);
 
   async function changeConsent(enabled: boolean) {
     if (!path || !consent || changing) return;
@@ -56,6 +107,12 @@ export function AssessmentTelemetry({
     setError("");
     if (!enabled) {
       queue.current = [];
+      try {
+        if (queueKey) localStorage.removeItem(queueKey);
+        if (pausedKey) localStorage.setItem(pausedKey, "true");
+      } catch {
+        setError("Telemetry could not be cleared from browser storage.");
+      }
       setPaused(true);
     }
     try {
@@ -65,6 +122,7 @@ export function AssessmentTelemetry({
       });
       setConsent({ ...consent, enabled });
       setPaused(false);
+      if (pausedKey) localStorage.removeItem(pausedKey);
     } catch {
       setError("The preference could not be saved. Please try again.");
     } finally {
@@ -74,14 +132,25 @@ export function AssessmentTelemetry({
 
   const record = useCallback(
     (metadata: EventMetadata) => {
-      if (!enabled || queue.current.length >= queueSize) return;
-      queue.current.push({
+      if (!enabled) return;
+      if (queue.current.length >= queueSize) {
+        setError("The telemetry buffer is full. You can continue your assessment.");
+        return;
+      }
+      const event: TelemetryEvent = {
         ...metadata,
         id: crypto.randomUUID(),
         occurredAt: new Date().toISOString(),
-      });
+      };
+      queue.current.push(event);
+      try {
+        if (queueKey) localStorage.setItem(queueKey, JSON.stringify(queue.current));
+      } catch {
+        queue.current.pop();
+        setError("Telemetry could not be queued in browser storage. You can continue your assessment.");
+      }
     },
-    [enabled],
+    [enabled, queueKey],
   );
 
   useEffect(() => {
@@ -122,7 +191,17 @@ export function AssessmentTelemetry({
             body: { events },
             signal: controller.signal,
           });
-          if (!controller.signal.aborted) queue.current.splice(0, events.length);
+          if (!controller.signal.aborted) {
+            queue.current.splice(0, events.length);
+            if (queueKey) {
+              if (queue.current.length) {
+                localStorage.setItem(queueKey, JSON.stringify(queue.current));
+              } else {
+                localStorage.removeItem(queueKey);
+              }
+            }
+            if (queue.current.length < queueSize) setError("");
+          }
         }
         delay = intervalMs;
       } catch (cause) {
@@ -135,6 +214,8 @@ export function AssessmentTelemetry({
           cause.status !== 429
         ) {
           queue.current = [];
+          if (queueKey) localStorage.removeItem(queueKey);
+          if (pausedKey) localStorage.setItem(pausedKey, "true");
           setPaused(true);
           setError("Telemetry stopped. You can continue your assessment.");
           return;
@@ -148,9 +229,8 @@ export function AssessmentTelemetry({
     return () => {
       controller.abort();
       clearTimeout(timer);
-      queue.current = [];
     };
-  }, [enabled, path]);
+  }, [enabled, path, queueKey, pausedKey]);
 
   if (!path) return <div>{children}</div>;
 
@@ -170,9 +250,9 @@ export function AssessmentTelemetry({
           <button
             type="button"
             disabled={changing}
-            onClick={() => void changeConsent(!consent.enabled)}
+            onClick={() => void changeConsent(!(consent.enabled && !paused))}
           >
-            {consent.enabled ? "Turn off and delete telemetry" : "Allow telemetry"}
+            {consent.enabled && !paused ? "Turn off and delete telemetry" : "Allow telemetry"}
           </button>
         )}
         {error && <p role="status">{error}</p>}

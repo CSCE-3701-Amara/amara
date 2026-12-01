@@ -1,0 +1,36 @@
+.profileDetails {
+  display: grid;
+  gap: 16px;
+  margin: 24px 0;
+}
+
+.profileDetails > div {
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) minmax(0, 3fr);
+  gap: 16px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--workspace-border);
+}
+
+.profileDetails dt {
+  color: var(--workspace-muted);
+  font-weight: 600;
+}
+
+.profileDetails dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.profileLinks {
+  display: grid;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .profileDetails > div {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+}

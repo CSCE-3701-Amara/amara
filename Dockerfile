@@ -8,7 +8,17 @@ COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/api ./cmd/api \
  && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/worker ./cmd/worker
 
-FROM gcr.io/distroless/static-debian12:nonroot
+# Optional backend runtime with local supporting-document extraction.
+FROM debian:12-slim AS api-with-ocr
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates poppler-utils tesseract-ocr tesseract-ocr-eng \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=build /out/api /api
+COPY --from=build /out/worker /worker
+USER 65532:65532
+CMD ["/api"]
+
+FROM gcr.io/distroless/static-debian12:nonroot AS runtime
 COPY --from=build /out/api /api
 COPY --from=build /out/worker /worker
 # The distroless :nonroot base already defaults to UID 65532; stating it keeps

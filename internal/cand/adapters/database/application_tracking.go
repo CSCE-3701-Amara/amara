@@ -23,7 +23,8 @@ const trackingColumns = `
 	a.id::text AS id, a.reference_number, p.id::text AS posting_id, p.title,
 	COALESCE(NULLIF(c.display_name, ''), c.legal_name) AS company_name,
 	a.created_at, a.updated_at, a.submitted_at, a.withdrawn_at, a.screened_out, a.screening_completed_at,
-	COALESCE(w.anonymity_enabled, FALSE) AND NOT EXISTS (SELECT 1 FROM identity_reveal_records r WHERE r.application_id = a.id) AS identity_hidden,
+	COALESCE(w.anonymity_enabled, FALSE) AND NOT EXISTS (SELECT 1 FROM identity_reveal_records r
+		WHERE r.application_id = a.id AND r.candidate_id = a.cand_id AND r.revealed_by = p.company_id) AS identity_hidden,
 	CASE
 		WHEN a.withdrawn_at IS NOT NULL THEN 'withdrawn'
 		WHEN a.screened_out IS TRUE THEN 'screened_out'

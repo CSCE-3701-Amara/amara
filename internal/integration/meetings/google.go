@@ -56,6 +56,8 @@ type Meeting struct {
 type calendarEvent struct {
 	EventID        string `json:"id"`
 	JoinURL        string `json:"hangoutLink"`
+	Start          point  `json:"start"`
+	End            point  `json:"end"`
 	ConferenceData struct {
 		CreateRequest struct {
 			Status struct {
@@ -208,9 +210,17 @@ func (g *Google) AccessToken(ctx context.Context, encryptedRefresh string) (stri
 	return tokens.AccessToken, nil
 }
 
-func (g *Google) CreateMeeting(ctx context.Context, access, requestID, title, description string, start, end time.Time, attendees []string) (Meeting, error) {
+func stableGoogleEventID(requestID string) string {
 	stableID := sha256.Sum256([]byte(requestID))
-	eventID := hex.EncodeToString(stableID[:16])
+	return hex.EncodeToString(stableID[:16])
+}
+
+func (g *Google) CreateMeeting(ctx context.Context, access, requestID, title, description string, start, end time.Time, attendees []string) (Meeting, error) {
+	return g.createMeeting(ctx, access, requestID, title, description, start, end, attendees, "all")
+}
+
+func (g *Google) createMeeting(ctx context.Context, access, requestID, title, description string, start, end time.Time, attendees []string, sendUpdates string) (Meeting, error) {
+	eventID := stableGoogleEventID(requestID)
 	body := eventRequest{ID: eventID, Summary: title, Description: description, Start: point{DateTime: start.UTC().Format(time.RFC3339), TimeZone: "UTC"}, End: point{DateTime: end.UTC().Format(time.RFC3339), TimeZone: "UTC"}}
 	body.ConferenceData.CreateRequest.RequestID = requestID
 	body.ConferenceData.CreateRequest.Solution.Type = "hangoutsMeet"
@@ -220,7 +230,7 @@ func (g *Google) CreateMeeting(ctx context.Context, access, requestID, title, de
 		}{Email: email})
 	}
 	payload, _ := json.Marshal(body)
-	endpoint := g.calendarURL + "/calendars/primary/events?conferenceDataVersion=1&sendUpdates=all"
+	endpoint := g.calendarURL + "/calendars/primary/events?conferenceDataVersion=1&sendUpdates=" + sendUpdates
 	request, _ := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
 	request.Header.Set("Authorization", "Bearer "+access)
 	request.Header.Set("Content-Type", "application/json")
@@ -288,12 +298,19 @@ func (g *Google) waitForMeet(ctx context.Context, access string, event calendarE
 }
 
 func (g *Google) UpdateMeeting(ctx context.Context, access, eventID string, start, end time.Time) error {
-	body, _ := json.Marshal(map[string]any{"start": point{DateTime: start.UTC().Format(time.RFC3339), TimeZone: "UTC"}, "end": point{DateTime: end.UTC().Format(time.RFC3339), TimeZone: "UTC"}})
-	request, _ := http.NewRequestWithContext(ctx, http.MethodPatch, g.calendarURL+"/calendars/primary/events/"+url.PathEscape(eventID)+"?conferenceDataVersion=1&sendUpdates=all", bytes.NewReader(body))
+	return g.patchCalendarEvent(ctx, access, eventID, "all", eventTimes(start, end), &calendarEvent{})
+}
+
+func eventTimes(start, end time.Time) map[string]any {
+	return map[string]any{"start": point{DateTime: start.UTC().Format(time.RFC3339), TimeZone: "UTC"}, "end": point{DateTime: end.UTC().Format(time.RFC3339), TimeZone: "UTC"}}
+}
+
+func (g *Google) patchCalendarEvent(ctx context.Context, access, eventID, sendUpdates string, values map[string]any, output *calendarEvent) error {
+	body, _ := json.Marshal(values)
+	request, _ := http.NewRequestWithContext(ctx, http.MethodPatch, g.calendarURL+"/calendars/primary/events/"+url.PathEscape(eventID)+"?conferenceDataVersion=1&sendUpdates="+sendUpdates, bytes.NewReader(body))
 	request.Header.Set("Authorization", "Bearer "+access)
 	request.Header.Set("Content-Type", "application/json")
-	var response map[string]any
-	return g.doJSON(request, &response)
+	return g.doJSON(request, output)
 }
 
 func (g *Google) getCalendarEvent(ctx context.Context, access, eventID string) (calendarEvent, error) {

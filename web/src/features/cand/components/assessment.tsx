@@ -46,6 +46,89 @@ import {
   AssessmentResultView,
 } from "./assessment-state-views";
 
+type LocalAssessmentDraft = {
+  answers: Record<string, string | number[]>;
+  languages: Record<string, string>;
+  updatedAt?: number;
+};
+
+const localAssessmentDraftMaxAgeMs = 30 * 24 * 60 * 60 * 1000;
+
+function assessmentDraftKey(attemptId: string) {
+  return `amara:assessment-draft:${attemptId}`;
+}
+
+function storeAssessmentDraft(attemptId: string, draft: LocalAssessmentDraft) {
+  if (typeof window === "undefined") return;
+  const key = assessmentDraftKey(attemptId);
+  if (!Object.keys(draft.answers).length && !Object.keys(draft.languages).length) {
+    try {
+      window.localStorage.removeItem(key);
+    } catch {
+      // Ignore unavailable browser storage.
+    }
+    return;
+  }
+  try {
+    draft.updatedAt = Date.now();
+    window.localStorage.setItem(key, JSON.stringify(draft));
+  } catch {
+    // Browser storage may be disabled or full; server autosave still applies.
+  }
+}
+
+function loadAssessmentDraft(
+  attemptId: string,
+  questions: CandidateQuestion[],
+): LocalAssessmentDraft {
+  const draft: LocalAssessmentDraft = { answers: {}, languages: {} };
+  if (typeof window === "undefined") return draft;
+  const key = assessmentDraftKey(attemptId);
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return draft;
+    const saved = JSON.parse(raw) as Partial<LocalAssessmentDraft>;
+    const now = Date.now();
+    const updatedAt = saved.updatedAt;
+    const age = now - (updatedAt ?? Number.NaN);
+    if (
+      typeof updatedAt !== "number" ||
+      !Number.isFinite(updatedAt) ||
+      age < 0 ||
+      age > localAssessmentDraftMaxAgeMs
+    ) {
+      window.localStorage.removeItem(key);
+      return draft;
+    }
+    draft.updatedAt = updatedAt;
+    const questionByID = new Map(
+      questions.map((question) => [question.id, question] as const),
+    );
+    for (const [questionId, value] of Object.entries(saved.answers ?? {})) {
+      const question = questionByID.get(questionId);
+      if (
+        question &&
+        question.responseFormat !== "video" &&
+        (typeof value === "string" ||
+          (Array.isArray(value) && value.every((item) => typeof item === "number")))
+      )
+        draft.answers[questionId] = value;
+    }
+    for (const [questionId, language] of Object.entries(saved.languages ?? {})) {
+      const question = questionByID.get(questionId);
+      if (question?.responseFormat === "code" && typeof language === "string")
+        draft.languages[questionId] = language;
+    }
+  } catch {
+    try {
+      window.localStorage.removeItem(key);
+    } catch {
+      // Ignore unavailable browser storage.
+    }
+  }
+  return draft;
+}
+
 export function AdvancedAssessment({
   questions,
   attempt,
@@ -280,6 +363,9 @@ export function CandidateAssessment({
   const [dialog, setDialog] = useState<string | null>(null);
   const pending = useRef(false);
   const answerLanguages = useRef<Record<string, string>>({});
+  const localDraft = useRef<LocalAssessmentDraft>({ answers: {}, languages: {} });
+  const initializedDraftFor = useRef("");
+  const [draftReadyFor, setDraftReadyFor] = useState("");
   const [runLanguages, setRunLanguages] = useState<Record<string, string>>({});
   const availableLanguages = useApiResource<string[]>(
     "/v1/execution-languages",
@@ -342,6 +428,64 @@ export function CandidateAssessment({
     );
   }
   const canEdit = attemptData?.status === "in_progress";
+  const localDraftReady = !canEdit || draftReadyFor === attemptId;
+  useEffect(() => {
+    if (!attemptData || attemptData.id !== attemptId) return;
+    const restore = window.setTimeout(() => {
+      if (initializedDraftFor.current && initializedDraftFor.current !== attemptId) {
+        answerLanguages.current = {};
+        dirtyQuestions.current.clear();
+        answerVersions.current = {};
+        localDraft.current = { answers: {}, languages: {} };
+        setAnswers({});
+        setRunLanguages({});
+        setSavedAnswers([]);
+        setDirty(false);
+      }
+      if (
+        attemptData.status === "in_progress" &&
+        initializedDraftFor.current === attemptId
+      )
+        return;
+      if (attemptData.status !== "in_progress") {
+        try {
+          window.localStorage.removeItem(assessmentDraftKey(attemptId));
+        } catch {
+          // Ignore unavailable browser storage.
+        }
+        localDraft.current = { answers: {}, languages: {} };
+        initializedDraftFor.current = attemptId;
+        setDraftReadyFor(attemptId);
+        return;
+      }
+      const restored = loadAssessmentDraft(attemptId, attemptData.questions ?? []);
+      localDraft.current = restored;
+      initializedDraftFor.current = attemptId;
+      answerLanguages.current = { ...restored.languages };
+      setAnswers((previous) => ({ ...previous, ...restored.answers }));
+      setRunLanguages((previous) => ({ ...previous, ...restored.languages }));
+      for (const questionId of Object.keys(restored.answers)) {
+        dirtyQuestions.current.add(questionId);
+        answerVersions.current[questionId] = 1;
+      }
+      if (Object.keys(restored.answers).length) setDirty(true);
+      setDraftReadyFor(attemptId);
+    }, 0);
+    return () => window.clearTimeout(restore);
+  }, [attemptData, attemptId]);
+  function rememberLocalDraft(
+    questionId: string,
+    value: string | number[],
+    language?: string,
+  ) {
+    if (!canEdit) return;
+    const question = questions.find((item) => item.id === questionId);
+    if (!question || question.responseFormat === "video") return;
+    localDraft.current.answers[questionId] = value;
+    if (language !== undefined)
+      localDraft.current.languages[questionId] = language;
+    storeAssessmentDraft(attemptId, localDraft.current);
+  }
   async function writeAnswers(only?: CandidateQuestion, language?: string) {
     const targets = only
       ? [only]
@@ -380,9 +524,13 @@ export function CandidateAssessment({
       if (
         (answerVersions.current[response.questionId] ?? 0) ===
         versions[response.questionId]
-      )
+      ) {
         dirtyQuestions.current.delete(response.questionId);
+        delete localDraft.current.answers[response.questionId];
+        delete localDraft.current.languages[response.questionId];
+      }
     });
+    storeAssessmentDraft(attemptId, localDraft.current);
     setDirty(dirtyQuestions.current.size > 0);
     setSavedAnswers((previous) => [
       ...previous.filter(
@@ -622,7 +770,7 @@ export function CandidateAssessment({
                       <label className={s.field}>
                         Language
                         <select
-                          disabled={busy || !canEdit}
+                          disabled={busy || !canEdit || !localDraftReady}
                           value={
                             runLanguages[question.id] ||
                             savedLanguage(question) ||
@@ -630,6 +778,11 @@ export function CandidateAssessment({
                           }
                           onChange={(e) => {
                             setActionError(undefined);
+                            rememberLocalDraft(
+                              question.id,
+                              answer(question),
+                              e.target.value,
+                            );
                             answerLanguages.current[question.id] =
                               e.target.value;
                             setRunLanguages((previous) => ({
@@ -663,7 +816,7 @@ export function CandidateAssessment({
                           savedLanguage(question) ||
                           defaultLanguage
                         }
-                        disabled={busy || !canEdit}
+                        disabled={busy || !canEdit || !localDraftReady}
                       />
                     </>
                   )}
@@ -672,6 +825,11 @@ export function CandidateAssessment({
                     value={answer(question)}
                     onChange={(value) => {
                       setActionError(undefined);
+                      rememberLocalDraft(
+                        question.id,
+                        value,
+                        runLanguages[question.id] || savedLanguage(question) || undefined,
+                      );
                       answerVersions.current[question.id] =
                         (answerVersions.current[question.id] ?? 0) + 1;
                       dirtyQuestions.current.add(question.id);
@@ -685,6 +843,7 @@ export function CandidateAssessment({
                       locked ||
                       busy ||
                       !canEdit ||
+                      !localDraftReady ||
                       (saving && question.responseFormat === "video")
                     }
                     questionId={`${prefix}-${question.id}`}
@@ -734,7 +893,7 @@ export function CandidateAssessment({
             <div className={s.actions}>
               <button
                 type="button"
-                disabled={busy || saving || !canEdit}
+                disabled={busy || saving || !canEdit || !localDraftReady}
                 onClick={() => void saveProgress()}
               >
                 {saving ? "Saving…" : "Save progress"}
@@ -742,7 +901,7 @@ export function CandidateAssessment({
               <button
                 type="button"
                 className={s.primary}
-                disabled={busy || saving || !canEdit}
+                disabled={busy || saving || !canEdit || !localDraftReady}
                 onClick={() => setDialog("submit")}
               >
                 Submit assessment

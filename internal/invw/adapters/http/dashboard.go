@@ -14,8 +14,17 @@ func (h *AssessmentHandler) pipelineDashboard(c *gin.Context) {
 	if !ok {
 		return
 	}
+	versionID := c.Query("versionId")
+	if versionID != "" {
+		ids := []string{versionID}
+		if !normalizeIDs(ids) {
+			writeError(c, http.StatusBadRequest, "invalid_version_id", "Pipeline version ID must be a UUID.")
+			return
+		}
+		versionID = ids[0]
+	}
 	identity, _ := authhttp.Identity(c)
-	dashboard, err := h.repo.PipelineDashboard(c.Request.Context(), posting, identity.CompanyID)
+	dashboard, err := h.repo.PipelineDashboard(c.Request.Context(), posting, identity.CompanyID, versionID)
 	writeAssessment(c, dashboard, err)
 }
 

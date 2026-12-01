@@ -94,7 +94,7 @@ const integrityReviewScope = `
 	JOIN applications app ON app.id = pe.application_id
 	JOIN job_postings j ON j.id = app.posting_id
 	WHERE j.company_id = $1::uuid AND j.deleted_at IS NULL AND a.submitted_at IS NOT NULL
-		AND NOT c.integrity_pending AND r.attempt_id = a.id AND r.score > $2 AND r.expires_at > now()
+		AND NOT c.integrity_pending AND r.attempt_id = a.id AND r.score > $2
 `
 
 func (r *IDETelemetry) ListIntegrityReviews(ctx context.Context, companyID string) ([]IntegrityReview, error) {

@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -45,6 +46,18 @@ func (r *EvaluationReports) Generate(ctx context.Context, companyID, application
 		err = renderErr
 	}
 	return nil, errors.Join(ErrReportRender, err, r.source.QueueFailure(ctx, companyID, applicationID))
+}
+
+func (r *EvaluationReports) GenerateJSON(ctx context.Context, companyID, applicationID string) ([]byte, error) {
+	report, err := r.source.Load(ctx, companyID, applicationID)
+	if err != nil {
+		return nil, err
+	}
+	data, err := json.Marshal(report)
+	if err != nil {
+		return nil, err
+	}
+	return data, nil
 }
 
 func (r *EvaluationReports) FailureAt(ctx context.Context, companyID, applicationID string) (*time.Time, error) {

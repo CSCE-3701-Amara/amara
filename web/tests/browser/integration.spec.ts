@@ -123,7 +123,7 @@ test("feed filters use handler query names and cursor pagination preserves filte
   await page.getByLabel("Company", { exact: true }).fill("Cairo Labs");
   await page.getByLabel("Employment type").selectOption("remote full-time");
   await page.getByRole("button", { name: "Search jobs", exact: true }).click();
-  await expect.poll(() => queries.at(-1)?.get("title")).toBe("C++ & React");
+  await expect.poll(() => queries.at(-1)?.get("q")).toBe("C++ & React");
   await expect(
     page.getByRole("heading", { name: "Frontend Engineer" }),
   ).toBeVisible();

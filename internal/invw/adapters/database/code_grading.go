@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	anadatabase "github.com/CSCE-3701-Amara/amara/internal/ana/adapters/database"
 	anadomain "github.com/CSCE-3701-Amara/amara/internal/ana/domain"
 	invwdomain "github.com/CSCE-3701-Amara/amara/internal/invw/domain"
 	"github.com/jackc/pgx/v5"
@@ -46,7 +47,7 @@ func (r *AssessmentRepository) SaveAssignedMixedEvidence(ctx context.Context, at
 	if reviewer == "" {
 		return ErrAssessmentConflict
 	}
-	return r.saveMixedEvidence(ctx, attempt, company, reviewer, evidence)
+	return r.SaveQuestionReviewEvidence(ctx, attempt, company, "interviewer", reviewer, evidence)
 }
 
 func (r *AssessmentRepository) saveMixedEvidence(ctx context.Context, attempt, company, reviewer string, evidence []QuestionEvidence) error {
@@ -111,6 +112,7 @@ func (r *AssessmentRepository) GradeNextCodeAttempt(ctx context.Context, runner 
 	var lease time.Time
 	var questions []codeGradingQuestion
 	var evidence []QuestionEvidence
+	var previousCodeEvidence []QuestionEvidence
 	err := r.pool.QueryRow(ctx, `
 		WITH next AS (
 			SELECT a.id
@@ -140,12 +142,12 @@ func (r *AssessmentRepository) GradeNextCodeAttempt(ctx context.Context, runner 
 		UPDATE assessment_attempts a
 		SET code_grading_retry_at = statement_timestamp() + interval '5 minutes'
 		FROM next WHERE a.id = next.id
-		RETURNING a.id::text, a.code_grading_retry_at, a.non_code_evidence, (
+		RETURNING a.id::text, a.code_grading_retry_at, a.non_code_evidence, a.code_partial_evidence, (
 			SELECT jsonb_agg(jsonb_build_object('id', q.id, 'question', q.question, 'legacy', (a.configuration_snapshot #> ARRAY['modules',(q.module_ordinal-1)::text,'configuration','definition','minimum_tests_passed'] IS NULL AND a.configuration_snapshot #> ARRAY['modules',(q.module_ordinal-1)::text,'configuration','definition','threshold'] IS NOT NULL),
 				'response', CASE WHEN q.question->>'format' = 'code' THEN a.saved_responses->q.id::text END)
 				ORDER BY q.module_ordinal, q.question_ordinal)
 			FROM (`+snapshotQuestions+`) q
-		)`).Scan(&attempt, &lease, &evidence, &questions)
+		)`).Scan(&attempt, &lease, &evidence, &previousCodeEvidence, &questions)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
@@ -155,12 +157,23 @@ func (r *AssessmentRepository) GradeNextCodeAttempt(ctx context.Context, runner 
 
 	var analytics submittedCodeAnalytics
 	hasNonCodeEvidence := len(evidence) > 0
+	previousByQuestion := make(map[string]QuestionEvidence, len(previousCodeEvidence))
+	for _, item := range previousCodeEvidence {
+		previousByQuestion[item.QuestionID] = item
+	}
+	completedCodeEvidence := append([]QuestionEvidence(nil), previousCodeEvidence...)
 	for _, q := range questions {
 		if q.Question.Format != "code" && hasNonCodeEvidence {
 			continue
 		}
 		item := QuestionEvidence{QuestionID: q.ID}
 		if q.Question.Format == "code" {
+			if previous, ok := previousByQuestion[q.ID]; ok && previous.TotalCases != nil && *previous.TotalCases == len(q.Question.TestCases) && previous.PassedCases != nil {
+				evidence = append(evidence, previous)
+				analytics.Scorecard.PassedCases += *previous.PassedCases
+				analytics.Scorecard.TotalCases += *previous.TotalCases
+				continue
+			}
 			metrics := anadomain.QuestionExecutionMetrics{
 				QuestionID:         q.ID,
 				ComplexityEstimate: "Unknown",
@@ -173,7 +186,7 @@ func (r *AssessmentRepository) GradeNextCodeAttempt(ctx context.Context, runner 
 			}
 			if strings.TrimSpace(q.Response.Code) != "" {
 				metrics.ComplexityEstimate = invwdomain.EstimateTimeComplexity(q.Response.Language, q.Response.Code)
-				for index, test := range q.Question.TestCases {
+				for _, test := range q.Question.TestCases {
 					// Renew before starting a case if the lease may expire during it.
 					if time.Until(lease) < time.Minute {
 						err := r.pool.QueryRow(ctx, `
@@ -189,6 +202,9 @@ func (r *AssessmentRepository) GradeNextCodeAttempt(ctx context.Context, runner 
 					}
 					result, err := runner.RunGradingCase(ctx, q.Response.Language, q.Response.Code, test.Input)
 					if err != nil {
+						if saveErr := savePartialCodeProgress(ctx, r, attempt, lease, completedCodeEvidence, metrics); saveErr != nil {
+							return true, fmt.Errorf("preserve partial grading evidence for attempt %s after provider failure: %w", attempt, saveErr)
+						}
 						return true, fmt.Errorf("grade attempt %s, question %s: %w", attempt, q.ID, err)
 					}
 					item.TestCaseRuntimesMs = append(item.TestCaseRuntimesMs, result.RuntimeMs)
@@ -196,18 +212,12 @@ func (r *AssessmentRepository) GradeNextCodeAttempt(ctx context.Context, runner 
 						RuntimeMs: result.RuntimeMs, PeakMemoryBytes: result.PeakMemoryBytes,
 						TimedOut: result.TimedOut, RuntimeErrorStatus: result.RuntimeErrorStatus,
 					})
-					if result.RuntimeErrorStatus != 0 {
-						analytics.Scorecard.RuntimeFailures = append(analytics.Scorecard.RuntimeFailures, anadomain.RuntimeFailure{
-							QuestionID: q.ID, CaseNumber: index + 1, SandboxStatus: result.RuntimeErrorStatus,
-						})
-					}
 					if result.Succeeded && normalizeCodeOutput(result.Output) == normalizeCodeOutput(test.ExpectedOutput) {
 						passed++
 						weighted += float64(test.Weight)
 					}
 				}
 			}
-			analytics.Execution = append(analytics.Execution, metrics)
 			item.PassedCases, item.TotalCases = &passed, &total
 			analytics.Scorecard.PassedCases += passed
 			analytics.Scorecard.TotalCases += total
@@ -218,14 +228,87 @@ func (r *AssessmentRepository) GradeNextCodeAttempt(ctx context.Context, runner 
 				score := int(math.Round(100 * float64(passed) / float64(total)))
 				item.Score = &score
 			}
+			completedCodeEvidence = append(completedCodeEvidence, item)
+			previousByQuestion[q.ID] = item
+			if err := savePartialCodeProgress(ctx, r, attempt, lease, completedCodeEvidence, metrics); err != nil {
+				return true, fmt.Errorf("preserve completed question evidence for attempt %s: %w", attempt, err)
+			}
 		}
 		evidence = append(evidence, item)
 	}
 	analytics.Lease = lease
+	analytics.Execution, err = loadCodeExecutionMetrics(ctx, r, attempt)
+	if err != nil {
+		return true, fmt.Errorf("load execution metrics for attempt %s: %w", attempt, err)
+	}
+	for _, question := range analytics.Execution {
+		for index, run := range question.Cases {
+			if run.RuntimeErrorStatus != 0 {
+				analytics.Scorecard.RuntimeFailures = append(analytics.Scorecard.RuntimeFailures, anadomain.RuntimeFailure{
+					QuestionID: question.QuestionID, CaseNumber: index + 1, SandboxStatus: run.RuntimeErrorStatus,
+				})
+			}
+		}
+	}
 	if err := r.finalizeEvidence(ctx, attempt, "", "", evidence, &analytics); err != nil {
 		return true, fmt.Errorf("finalize code grading for attempt %s: %w", attempt, err)
 	}
 	return true, nil
+}
+
+func savePartialCodeProgress(ctx context.Context, repo *AssessmentRepository, attempt string, lease time.Time, evidence []QuestionEvidence, question anadomain.QuestionExecutionMetrics) error {
+	tx, err := repo.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var locked string
+	if err := tx.QueryRow(ctx, `SELECT id::text FROM assessment_attempts WHERE id=$1::uuid
+		AND code_grading_retry_at=$2 AND code_grading_retry_at>statement_timestamp()
+		AND status IN ('pending_grading','scored') FOR UPDATE`, attempt, lease).Scan(&locked); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrAssessmentConflict
+		}
+		return err
+	}
+	var metrics anadomain.ExecutionMetrics
+	err = tx.QueryRow(ctx, `SELECT questions FROM ana_assessment_execution_metrics WHERE attempt_id=$1::uuid`, attempt).Scan(&metrics)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	if err := anadatabase.SaveExecutionMetrics(ctx, tx, attempt, mergeQuestionExecutionMetrics(metrics, question)); err != nil {
+		return err
+	}
+	if len(evidence) > 0 {
+		if _, err := tx.Exec(ctx, `UPDATE assessment_attempts SET code_partial_evidence=$3::jsonb
+			WHERE id=$1::uuid AND code_grading_retry_at=$2`, attempt, lease, evidence); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+func loadCodeExecutionMetrics(ctx context.Context, repo *AssessmentRepository, attempt string) (anadomain.ExecutionMetrics, error) {
+	var metrics anadomain.ExecutionMetrics
+	err := repo.pool.QueryRow(ctx, `SELECT questions FROM ana_assessment_execution_metrics WHERE attempt_id=$1::uuid`, attempt).Scan(&metrics)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	return metrics, err
+}
+
+func mergeQuestionExecutionMetrics(existing anadomain.ExecutionMetrics, incoming anadomain.QuestionExecutionMetrics) anadomain.ExecutionMetrics {
+	for index, question := range existing {
+		if question.QuestionID == incoming.QuestionID {
+			// Reruns replace the cases they reached with a fresh sandbox result.
+			if len(incoming.Cases) < len(question.Cases) {
+				incoming.Cases = append(incoming.Cases, question.Cases[len(incoming.Cases):]...)
+			}
+			existing[index] = incoming
+			return existing
+		}
+	}
+	return append(existing, incoming)
 }
 
 func normalizeCodeOutput(value string) string {

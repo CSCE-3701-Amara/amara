@@ -135,6 +135,11 @@ export function ApplicationDetail({
               A company ban paused this application. Your assessment time is preserved. If an interview needs to be rescheduled after the company is reinstated, you will agree on a new time.
             </p>
           )}
+          {progress && detail.data.identityHidden && (
+            <p className={styles.listSummary} role="status">
+              Your identity is hidden from the hiring team during the early stages of this hiring process.
+            </p>
+          )}
           <div className={progress ? styles.progressLayout : styles.detailGrid}>
             <section className={styles.panel}>
               <h2>{detail.data.jobTitle}</h2>

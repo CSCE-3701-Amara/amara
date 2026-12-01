@@ -16,6 +16,8 @@ var ErrInterviewNotFound = errors.New("interview not found")
 var ErrInterviewConflict = errors.New("interview state changed")
 var ErrInterviewAvailabilityInvalid = errors.New("interview availability is invalid")
 var ErrInterviewCalendarNotConnected = errors.New("no Google Calendar is connected for this interview")
+var ErrInterviewAlternateSlot = errors.New("another interview slot must be selected")
+var ErrInterviewBookingPending = errors.New("another interview time is already being booked")
 
 type InterviewRepository struct{ pool *pgxpool.Pool }
 
@@ -54,7 +56,17 @@ func (r *InterviewRepository) GetGoogleConnection(ctx context.Context, id, kind 
 	return c, err
 }
 
-func (r *InterviewRepository) ConfirmWithGoogle(ctx context.Context, id, candidate string, slot InterviewSlot, create func(GoogleConnection, []string, string, time.Time, time.Time) (string, string, error)) (json.RawMessage, error) {
+type createInterviewMeeting func(GoogleConnection, []string, string, time.Time, time.Time) (string, string, error)
+
+func (r *InterviewRepository) ConfirmWithGoogle(ctx context.Context, id, candidate string, slot InterviewSlot, create createInterviewMeeting) (json.RawMessage, error) {
+	return r.confirmInterview(ctx, id, candidate, slot, "", create)
+}
+
+func (r *InterviewRepository) QueueConfirmation(ctx context.Context, id, candidate string, slot InterviewSlot) (json.RawMessage, error) {
+	return r.confirmInterview(ctx, id, candidate, slot, "", nil)
+}
+
+func (r *InterviewRepository) confirmInterview(ctx context.Context, id, candidate string, slot InterviewSlot, requestID string, create createInterviewMeeting) (json.RawMessage, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -76,6 +88,22 @@ func (r *InterviewRepository) ConfirmWithGoogle(ctx context.Context, id, candida
 	if candidateID != candidate {
 		return nil, ErrInterviewNotFound
 	}
+	var request interviewBookingRequest
+	if requestID != "" {
+		request, err = getDueInterviewBooking(ctx, tx, requestID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		if status != "pending_confirmation" || !activeInterviewExecution(pipelineStatus, stageStatus) {
+			return nil, finishInterviewBooking(ctx, tx, requestID, "cancelled")
+		}
+		if !slot.StartAt.After(time.Now()) || time.Since(request.createdAt) >= 15*time.Minute {
+			return nil, failInterviewBooking(ctx, tx, id, request, false)
+		}
+	}
 	if !activeInterviewExecution(pipelineStatus, stageStatus) {
 		return nil, ErrInterviewConflict
 	}
@@ -85,15 +113,26 @@ func (r *InterviewRepository) ConfirmWithGoogle(ctx context.Context, id, candida
 		return existing, err
 	}
 	if status != "pending_confirmation" || duration < 1 || !slot.StartAt.After(time.Now()) || slot.EndAt.Sub(slot.StartAt) != time.Duration(duration)*time.Minute || slot.StartAt.Before(stageStart) || slot.EndAt.After(stageEnd) {
+		if requestID != "" {
+			return nil, failInterviewBooking(ctx, tx, id, request, false)
+		}
 		return nil, ErrInterviewConflict
 	}
-	rows, err := tx.Query(ctx, `SELECT ia.interviewer_id::text,coalesce(ia.interviewer_email,''),ia.available_slots FROM interviewer_assignments ia WHERE ia.interview_id=$1::uuid ORDER BY ia.assigned_at,ia.interviewer_id`, id)
+	if create == nil {
+		if pending, err := existingInterviewBooking(ctx, tx, id, slot); pending || err != nil {
+			if err != nil {
+				return nil, err
+			}
+			return json.RawMessage(`{"bookingStatus":"pending"}`), nil
+		}
+	}
+	rows, err := tx.Query(ctx, `SELECT coalesce(ia.staff_interviewer_id::text,''),coalesce(ia.interviewer_email,''),ia.available_slots FROM interviewer_assignments ia WHERE ia.interview_id=$1::uuid ORDER BY ia.assigned_at,ia.interviewer_id`, id)
 	if err != nil {
 		return nil, err
 	}
 	var organizer GoogleConnection
 	var emails []string
-	var interviewerIDs []string
+	interviewerIDs := make([]string, 0)
 	common := true
 	count := 0
 	for rows.Next() {
@@ -104,7 +143,9 @@ func (r *InterviewRepository) ConfirmWithGoogle(ctx context.Context, id, candida
 			return nil, err
 		}
 		count++
-		interviewerIDs = append(interviewerIDs, interviewer)
+		if interviewer != "" {
+			interviewerIDs = append(interviewerIDs, interviewer)
+		}
 		emails = append(emails, email)
 		var slots []InterviewSlot
 		if err = json.Unmarshal(raw, &slots); err != nil {
@@ -126,43 +167,62 @@ func (r *InterviewRepository) ConfirmWithGoogle(ctx context.Context, id, candida
 		return nil, err
 	}
 	if count == 0 || !common {
+		if requestID != "" {
+			return nil, failInterviewBooking(ctx, tx, id, request, false)
+		}
 		return nil, ErrInterviewConflict
 	}
-	err = tx.QueryRow(ctx, `SELECT account_id::text,account_type,google_email,encrypted_refresh_token FROM interview_google_connections WHERE account_id=$1::uuid AND account_type='company'`, companyID).Scan(&organizer.AccountID, &organizer.AccountType, &organizer.Email, &organizer.EncryptedRefreshToken)
+	if requestID != "" {
+		err = tx.QueryRow(ctx, `SELECT account_id::text,account_type,google_email,encrypted_refresh_token FROM interview_google_connections WHERE account_id=$1::uuid AND account_type=$2`, request.organizerID, request.organizerType).Scan(&organizer.AccountID, &organizer.AccountType, &organizer.Email, &organizer.EncryptedRefreshToken)
+	} else {
+		err = tx.QueryRow(ctx, `SELECT account_id::text,account_type,google_email,encrypted_refresh_token
+			FROM interview_google_connections
+			WHERE (account_type='company' AND account_id=$1::uuid)
+			   OR (account_type='interviewer' AND account_id::text=ANY($2::text[]))
+			ORDER BY account_type,array_position($2::text[],account_id::text) LIMIT 1`, companyID, interviewerIDs).
+			Scan(&organizer.AccountID, &organizer.AccountType, &organizer.Email, &organizer.EncryptedRefreshToken)
+	}
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
 	}
-	for _, interviewerID := range interviewerIDs {
-		if organizer.AccountID != "" {
-			break
+	if organizer.AccountID == "" {
+		if requestID != "" {
+			return nil, failInterviewBooking(ctx, tx, id, request, true)
 		}
-		err = tx.QueryRow(ctx, `SELECT account_id::text,account_type,google_email,encrypted_refresh_token FROM interview_google_connections WHERE account_id=$1::uuid AND account_type='interviewer'`, interviewerID).Scan(&organizer.AccountID, &organizer.AccountType, &organizer.Email, &organizer.EncryptedRefreshToken)
-		if errors.Is(err, pgx.ErrNoRows) {
-			err = nil
-			continue
-		}
-		if err != nil {
-			return nil, err
+		return nil, ErrInterviewCalendarNotConnected
+	}
+	for _, email := range emails {
+		if strings.TrimSpace(email) == "" {
+			if requestID != "" {
+				return nil, failInterviewBooking(ctx, tx, id, request, false)
+			}
+			return nil, ErrInterviewConflict
 		}
 	}
-	if organizer.AccountID == "" {
-		return nil, ErrInterviewCalendarNotConnected
+	if create == nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO interview_booking_requests
+			(interview_id,candidate_id,start_at,end_at,organizer_account_id,organizer_account_type)
+			VALUES ($1::uuid,$2::uuid,$3,$4,$5::uuid,$6)`, id, candidate, slot.StartAt, slot.EndAt, organizer.AccountID, organizer.AccountType); err != nil {
+			return nil, err
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return nil, err
+		}
+		return json.RawMessage(`{"bookingStatus":"pending"}`), nil
 	}
 	if err := lockGoogleCalendar(ctx, tx, organizer.AccountType, organizer.AccountID); err != nil {
 		return nil, err
 	}
-	for _, email := range emails {
-		if strings.TrimSpace(email) == "" {
-			return nil, ErrInterviewConflict
-		}
-	}
 	emails = append(emails, candidateEmail)
 	eventID, joinURL, err := create(organizer, emails, title, slot.StartAt, slot.EndAt)
-	if err != nil {
-		return nil, err
+	if err == nil && (eventID == "" || joinURL == "") {
+		err = errors.New("google did not return a meeting link")
 	}
-	if eventID == "" || joinURL == "" {
-		return nil, errors.New("google did not return a meeting link")
+	if err != nil {
+		if requestID != "" {
+			return nil, failInterviewBooking(ctx, tx, id, request, !errors.Is(err, ErrInterviewAlternateSlot))
+		}
+		return nil, err
 	}
 	var result json.RawMessage
 	err = tx.QueryRow(ctx, `UPDATE interviews SET scheduled_start_at=$2,scheduled_end_at=$3,status='confirmed',provider='google_calendar',google_event_id=$4,provider_meeting_id=$4,join_url=$5,candidate_email=$6,organizer_account_id=$7::uuid,organizer_account_type=$8,confirmed_at=statement_timestamp(),updated_at=statement_timestamp() WHERE id=$1::uuid RETURNING jsonb_build_object('id',id,'stageExecutionId',stage_execution_id,'scheduledStartAt',scheduled_start_at,'scheduledEndAt',scheduled_end_at,'status',status,'provider',provider,'joinUrl',join_url,'rescheduleCount',reschedule_count,'createdAt',created_at,'updatedAt',updated_at)`, id, slot.StartAt, slot.EndAt, eventID, joinURL, candidateEmail, organizer.AccountID, organizer.AccountType).Scan(&result)
@@ -171,6 +231,9 @@ func (r *InterviewRepository) ConfirmWithGoogle(ctx context.Context, id, candida
 	}
 	if err = enqueueInterviewParticipantNotice(ctx, tx, id, "interview.confirmed", "Interview confirmed", "Your interview is confirmed. Open the interview details for the schedule and Google Meet link."); err != nil {
 		return nil, err
+	}
+	if requestID != "" {
+		return result, finishInterviewBooking(ctx, tx, requestID, "confirmed")
 	}
 	if err = tx.Commit(ctx); err != nil {
 		return nil, err
@@ -293,6 +356,10 @@ func lockGoogleCalendar(ctx context.Context, tx pgx.Tx, accountType, accountID s
 }
 
 func enqueueInterviewParticipantNotice(ctx context.Context, tx pgx.Tx, interviewID, eventType, title, body string) error {
+	return enqueueInterviewParticipantNoticeWithRevision(ctx, tx, interviewID, "", eventType, title, body)
+}
+
+func enqueueInterviewParticipantNoticeWithRevision(ctx context.Context, tx pgx.Tx, interviewID, revision, eventType, title, body string) error {
 	_, err := tx.Exec(ctx, `WITH event AS (
 		SELECT i.id,i.scheduled_start_at,i.join_url,pe.application_id,a.cand_id,coalesce(i.candidate_email,c.email) candidate_email,
 			j.title job_title
@@ -304,17 +371,19 @@ func enqueueInterviewParticipantNotice(ctx context.Context, tx pgx.Tx, interview
 			e.application_id,e.job_title,e.join_url,'/candidate/interviews/'||e.id::text action_url
 		FROM event e
 		UNION ALL
-		SELECT 'interviewer',ia.interviewer_id,ia.interviewer_email,e.id,e.scheduled_start_at,e.application_id,e.job_title,e.join_url,
-			'/interviewer/interviews'
+		SELECT CASE WHEN ia.company_id IS NOT NULL THEN 'company' ELSE 'interviewer' END,
+			ia.interviewer_id,ia.interviewer_email,e.id,e.scheduled_start_at,e.application_id,e.job_title,e.join_url,
+			CASE WHEN ia.company_id IS NOT NULL THEN '/employer/interviews' ELSE '/interviewer/interviews' END
 		FROM event e JOIN interviewer_assignments ia ON ia.interview_id=e.id
 	)
 	INSERT INTO notifications(account_type,account_id,event_key,event_type,title,body,action_url,metadata,resource_id,source_revision,email_to,email_subject,email_status,email_next_attempt_at)
-	SELECT account_type,account_id,$2||':'||id::text||':'||scheduled_start_at::text||':'||account_type||':'||account_id::text,
+	SELECT account_type,account_id,$2||':'||id::text||':'||coalesce(nullif($5,''),scheduled_start_at::text)||':'||account_type||':'||account_id::text,
 		$2,$3,$4,action_url,
-		jsonb_build_object('factLabel','Interview','factValue',job_title,'detail','Starts '||to_char(scheduled_start_at AT TIME ZONE 'UTC','Dy, Mon DD, YYYY HH12:MI AM')||' UTC. Join via Google Meet: '||coalesce(join_url,'')),
-		id,scheduled_start_at::text,NULLIF(btrim(email),''),$3,CASE WHEN email IS NULL OR btrim(email)='' THEN 'skipped' ELSE 'pending' END,
+		jsonb_build_object('factLabel','Interview','factValue',job_title,'detail',
+			CASE WHEN join_url IS NOT NULL THEN 'Starts '||to_char(scheduled_start_at AT TIME ZONE 'UTC','Dy, Mon DD, YYYY HH12:MI AM')||' UTC. Join via Google Meet: '||join_url END),
+		id,coalesce(nullif($5,''),scheduled_start_at::text),NULLIF(btrim(email),''),$3,CASE WHEN email IS NULL OR btrim(email)='' THEN 'skipped' ELSE 'pending' END,
 		CASE WHEN email IS NULL OR btrim(email)='' THEN NULL ELSE statement_timestamp() END
-	FROM recipients ON CONFLICT(event_key) DO NOTHING`, interviewID, eventType, title, body)
+	FROM recipients ON CONFLICT(event_key) DO NOTHING`, interviewID, eventType, title, body, revision)
 	return err
 }
 func (r *InterviewRepository) DeleteGoogleConnection(ctx context.Context, id, kind string) error {
@@ -357,15 +426,16 @@ func (r *InterviewRepository) List(ctx context.Context, company, interviewer, ca
 	err := r.pool.QueryRow(ctx, `WITH accessible AS (
 		SELECT i.id,i.stage_execution_id,a.id AS application_id,pe.anonymous_identifier::text AS anonymous_identifier,j.title AS job_title,s.name AS stage_name,
 			(EXISTS (SELECT 1 FROM interview_google_connections gc WHERE gc.account_type='company' AND gc.account_id=j.company_id)
-			 OR EXISTS (SELECT 1 FROM interviewer_assignments ia JOIN interview_google_connections gc ON gc.account_type='interviewer' AND gc.account_id=ia.interviewer_id WHERE ia.interview_id=i.id)) AS calendar_ready,
-			i.scheduled_start_at,i.scheduled_end_at,i.status,i.outcome,i.provider,i.join_url,i.reschedule_count,i.created_at,i.updated_at
+			 OR EXISTS (SELECT 1 FROM interviewer_assignments ia JOIN interview_google_connections gc ON gc.account_type='interviewer' AND gc.account_id=ia.staff_interviewer_id WHERE ia.interview_id=i.id)) AS calendar_ready,
+			i.scheduled_start_at,i.scheduled_end_at,i.status,i.outcome,i.provider,i.join_url,i.reschedule_count,i.created_at,i.updated_at,
+			EXISTS(SELECT 1 FROM interviewer_assignments ia WHERE ia.interview_id=i.id AND ia.company_id::text=$1) AS manager_assigned
 		FROM interviews i JOIN stage_executions se ON se.id=i.stage_execution_id
 		JOIN pipeline_executions pe ON pe.id=se.pipeline_execution_id JOIN applications a ON a.id=pe.application_id
 		JOIN job_postings j ON j.id=a.posting_id JOIN pipeline_stages s ON s.id=se.stage_id
-		WHERE ($1<>'' AND j.company_id::text=$1) OR ($2<>'' AND EXISTS(SELECT 1 FROM interviewer_assignments ia WHERE ia.interview_id=i.id AND ia.interviewer_id::text=$2)) OR ($5<>'' AND a.cand_id::text=$5)
+		WHERE ($1<>'' AND j.company_id::text=$1) OR ($2<>'' AND EXISTS(SELECT 1 FROM interviewer_assignments ia WHERE ia.interview_id=i.id AND ia.staff_interviewer_id::text=$2)) OR ($5<>'' AND a.cand_id::text=$5)
 	), page AS (SELECT * FROM accessible ORDER BY scheduled_start_at,id LIMIT $3 OFFSET $4)
 	SELECT jsonb_build_object('data',coalesce((SELECT jsonb_agg(jsonb_build_object('id',id,'stageExecutionId',stage_execution_id,
-		'applicationId',application_id,'anonymousIdentifier',anonymous_identifier,'jobTitle',job_title,'stageName',stage_name,'calendarReady',calendar_ready,
+		'applicationId',application_id,'anonymousIdentifier',anonymous_identifier,'jobTitle',job_title,'stageName',stage_name,'calendarReady',calendar_ready,'hiringManagerAssigned',manager_assigned,
 		'scheduledStartAt',scheduled_start_at,'scheduledEndAt',scheduled_end_at,'status',status,'outcome',outcome,
 		'provider',provider,'joinUrl',join_url,'rescheduleCount',reschedule_count,'createdAt',created_at,'updatedAt',updated_at)
 		ORDER BY scheduled_start_at,id) FROM page),'[]'::jsonb),
@@ -377,14 +447,18 @@ func (r *InterviewRepository) Get(ctx context.Context, id, company, interviewer,
 	var result json.RawMessage
 	err := r.pool.QueryRow(ctx, `SELECT jsonb_build_object('id',i.id,'stageExecutionId',i.stage_execution_id,'applicationId',a.id,
 		'anonymousIdentifier',pe.anonymous_identifier,'jobTitle',j.title,'stageName',s.name,
+		'hiringManagerAssigned',EXISTS(SELECT 1 FROM interviewer_assignments ia WHERE ia.interview_id=i.id AND ia.company_id::text=$2),
+		'bookingStatus',CASE WHEN i.status='pending_confirmation' THEN (
+			SELECT coalesce(br.outcome,'pending') FROM interview_booking_requests br WHERE br.interview_id=i.id
+			ORDER BY br.created_at DESC,br.id DESC LIMIT 1) END,
 		'calendarReady',(EXISTS (SELECT 1 FROM interview_google_connections gc WHERE gc.account_type='company' AND gc.account_id=j.company_id)
-		 OR EXISTS (SELECT 1 FROM interviewer_assignments ia JOIN interview_google_connections gc ON gc.account_type='interviewer' AND gc.account_id=ia.interviewer_id WHERE ia.interview_id=i.id)),
+		 OR EXISTS (SELECT 1 FROM interviewer_assignments ia JOIN interview_google_connections gc ON gc.account_type='interviewer' AND gc.account_id=ia.staff_interviewer_id WHERE ia.interview_id=i.id)),
 		'scheduledStartAt',i.scheduled_start_at,'scheduledEndAt',i.scheduled_end_at,'status',i.status,'outcome',i.outcome,
 		'provider',i.provider,'joinUrl',i.join_url,'rescheduleCount',i.reschedule_count,'createdAt',i.created_at,'updatedAt',i.updated_at)
 	FROM interviews i JOIN stage_executions se ON se.id=i.stage_execution_id
 	JOIN pipeline_executions pe ON pe.id=se.pipeline_execution_id JOIN applications a ON a.id=pe.application_id
 	JOIN job_postings j ON j.id=a.posting_id JOIN pipeline_stages s ON s.id=se.stage_id WHERE i.id=$1::uuid AND
-	(($2<>'' AND j.company_id::text=$2) OR ($3<>'' AND EXISTS(SELECT 1 FROM interviewer_assignments ia WHERE ia.interview_id=i.id AND ia.interviewer_id::text=$3)) OR ($4<>'' AND a.cand_id::text=$4))`, id, company, interviewer, candidate).Scan(&result)
+	(($2<>'' AND j.company_id::text=$2) OR ($3<>'' AND EXISTS(SELECT 1 FROM interviewer_assignments ia WHERE ia.interview_id=i.id AND ia.staff_interviewer_id::text=$3)) OR ($4<>'' AND a.cand_id::text=$4))`, id, company, interviewer, candidate).Scan(&result)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrInterviewNotFound
 	}
@@ -393,17 +467,17 @@ func (r *InterviewRepository) Get(ctx context.Context, id, company, interviewer,
 
 func (r *InterviewRepository) ForApplication(ctx context.Context, application, candidate string) (json.RawMessage, error) {
 	var result json.RawMessage
-	err := r.pool.QueryRow(ctx, `SELECT coalesce(jsonb_agg(jsonb_build_object('id',i.id,'stageExecutionId',i.stage_execution_id,'calendarReady',(EXISTS (SELECT 1 FROM interview_google_connections gc WHERE gc.account_type='company' AND gc.account_id=j.company_id) OR EXISTS (SELECT 1 FROM interviewer_assignments ia JOIN interview_google_connections gc ON gc.account_type='interviewer' AND gc.account_id=ia.interviewer_id WHERE ia.interview_id=i.id)),'scheduledStartAt',i.scheduled_start_at,'scheduledEndAt',i.scheduled_end_at,'status',i.status,'outcome',i.outcome,'provider',i.provider,'joinUrl',i.join_url,'rescheduleCount',i.reschedule_count,'createdAt',i.created_at,'updatedAt',i.updated_at) ORDER BY i.scheduled_start_at),'[]'::jsonb)
+	err := r.pool.QueryRow(ctx, `SELECT coalesce(jsonb_agg(jsonb_build_object('id',i.id,'stageExecutionId',i.stage_execution_id,'calendarReady',(EXISTS (SELECT 1 FROM interview_google_connections gc WHERE gc.account_type='company' AND gc.account_id=j.company_id) OR EXISTS (SELECT 1 FROM interviewer_assignments ia JOIN interview_google_connections gc ON gc.account_type='interviewer' AND gc.account_id=ia.staff_interviewer_id WHERE ia.interview_id=i.id)),'scheduledStartAt',i.scheduled_start_at,'scheduledEndAt',i.scheduled_end_at,'status',i.status,'outcome',i.outcome,'provider',i.provider,'joinUrl',i.join_url,'rescheduleCount',i.reschedule_count,'createdAt',i.created_at,'updatedAt',i.updated_at) ORDER BY i.scheduled_start_at),'[]'::jsonb)
 	FROM interviews i JOIN stage_executions se ON se.id=i.stage_execution_id JOIN pipeline_executions pe ON pe.id=se.pipeline_execution_id JOIN applications a ON a.id=pe.application_id JOIN job_postings j ON j.id=a.posting_id
 	WHERE a.id=$1::uuid AND a.cand_id=$2::uuid AND pe.status='active' AND se.status IN ('available','in_progress','held')`, application, candidate).Scan(&result)
 	return result, err
 }
 
-func (r *InterviewRepository) SaveAvailability(ctx context.Context, id, interviewer string, slots []InterviewSlot) ([]InterviewSlot, error) {
+func (r *InterviewRepository) SaveAvailability(ctx context.Context, id, interviewer, kind string, slots []InterviewSlot) ([]InterviewSlot, error) {
 	if len(slots) > 100 {
 		return nil, ErrInterviewAvailabilityInvalid
 	}
-	slots = append([]InterviewSlot(nil), slots...)
+	slots = append(make([]InterviewSlot, 0, len(slots)), slots...)
 	sort.Slice(slots, func(i, j int) bool { return slots[i].StartAt.Before(slots[j].StartAt) })
 	for i, slot := range slots {
 		if slot.StartAt.IsZero() || !slot.EndAt.After(slot.StartAt) || slot.EndAt.Sub(slot.StartAt) > 12*time.Hour {
@@ -415,9 +489,15 @@ func (r *InterviewRepository) SaveAvailability(ctx context.Context, id, intervie
 	}
 	var stageStart, stageEnd time.Time
 	var status string
-	err := r.pool.QueryRow(ctx, `SELECT i.status,s.scheduled_start_at,s.scheduled_end_at
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	err = tx.QueryRow(ctx, `SELECT i.status,s.scheduled_start_at,s.scheduled_end_at
 		FROM interviews i JOIN stage_executions se ON se.id=i.stage_execution_id JOIN pipeline_stages s ON s.id=se.stage_id
-		WHERE i.id=$1::uuid AND EXISTS (SELECT 1 FROM interviewer_assignments ia WHERE ia.interview_id=i.id AND ia.interviewer_id=$2::uuid)`, id, interviewer).Scan(&status, &stageStart, &stageEnd)
+		WHERE i.id=$1::uuid AND EXISTS (SELECT 1 FROM interviewer_assignments ia WHERE ia.interview_id=i.id AND ia.interviewer_id=$2::uuid AND (ia.company_id IS NOT NULL)=($3='company'))
+		FOR UPDATE OF i`, id, interviewer, kind).Scan(&status, &stageStart, &stageEnd)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrInterviewNotFound
 	}
@@ -436,20 +516,20 @@ func (r *InterviewRepository) SaveAvailability(ctx context.Context, id, intervie
 	if err != nil {
 		return nil, err
 	}
-	tag, err := r.pool.Exec(ctx, `UPDATE interviewer_assignments ia SET available_slots=$3::jsonb
+	tag, err := tx.Exec(ctx, `UPDATE interviewer_assignments ia SET available_slots=$3::jsonb
 	FROM interviews i
 	WHERE ia.interview_id=i.id AND i.id=$1::uuid AND ia.interviewer_id=$2::uuid
-	AND i.status='pending_confirmation'`, id, interviewer, body)
+	AND i.status='pending_confirmation' AND (ia.company_id IS NOT NULL)=($4='company')`, id, interviewer, body, kind)
 	if err != nil {
 		return nil, err
 	}
 	if tag.RowsAffected() == 0 {
 		return nil, ErrInterviewConflict
 	}
-	return slots, nil
+	return slots, tx.Commit(ctx)
 }
 
-func (r *InterviewRepository) Availability(ctx context.Context, id, company, interviewer, candidate string) (json.RawMessage, error) {
+func (r *InterviewRepository) Availability(ctx context.Context, id, company, interviewer, candidate string, ownCompany bool) (json.RawMessage, error) {
 	var duration int
 	var status string
 	var current InterviewSlot
@@ -457,16 +537,21 @@ func (r *InterviewRepository) Availability(ctx context.Context, id, company, int
 	FROM interviews i JOIN stage_executions se ON se.id=i.stage_execution_id JOIN pipeline_executions pe ON pe.id=se.pipeline_execution_id
 	JOIN applications a ON a.id=pe.application_id JOIN job_postings j ON j.id=a.posting_id
 	JOIN pipeline_stages s ON s.id=se.stage_id
-	WHERE i.id=$1::uuid AND (($2<>'' AND j.company_id::text=$2) OR ($3<>'' AND EXISTS(SELECT 1 FROM interviewer_assignments x WHERE x.interview_id=i.id AND x.interviewer_id::text=$3)) OR ($4<>'' AND a.cand_id::text=$4))`, id, company, interviewer, candidate).Scan(&status, &current.StartAt, &current.EndAt, &duration)
+	WHERE i.id=$1::uuid AND (($2<>'' AND j.company_id::text=$2) OR ($3<>'' AND EXISTS(SELECT 1 FROM interviewer_assignments x WHERE x.interview_id=i.id AND x.staff_interviewer_id::text=$3)) OR ($4<>'' AND a.cand_id::text=$4))`, id, company, interviewer, candidate).Scan(&status, &current.StartAt, &current.EndAt, &duration)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrInterviewNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
-	if interviewer != "" {
+	if interviewer != "" || ownCompany {
+		if ownCompany {
+			interviewer = company
+		}
 		var own json.RawMessage
-		err = r.pool.QueryRow(ctx, `SELECT available_slots FROM interviewer_assignments WHERE interview_id=$1::uuid AND interviewer_id=$2::uuid`, id, interviewer).Scan(&own)
+		err = r.pool.QueryRow(ctx, `SELECT available_slots FROM interviewer_assignments
+			WHERE interview_id=$1::uuid AND interviewer_id=$2::uuid AND (company_id IS NOT NULL)=$3`,
+			id, interviewer, ownCompany).Scan(&own)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrInterviewNotFound
 		}
@@ -499,12 +584,30 @@ func (r *InterviewRepository) Availability(ctx context.Context, id, company, int
 		return nil, err
 	}
 	choices := make([]InterviewSlot, 0)
+	var failedSlot InterviewSlot
+	if status == "pending_confirmation" && candidate != "" {
+		err = r.pool.QueryRow(ctx, `SELECT start_at,end_at FROM (
+			SELECT start_at,end_at,outcome FROM interview_booking_requests WHERE interview_id=$1::uuid
+			ORDER BY created_at DESC,id DESC LIMIT 1
+		) last_request WHERE outcome='choose_another_slot'`, id).Scan(&failedSlot.StartAt, &failedSlot.EndAt)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return nil, err
+		}
+	}
 	if duration > 0 {
 		length := time.Duration(duration) * time.Minute
 		const step = 30 * time.Minute
 		for _, window := range common {
-			for start := window.StartAt; start.After(time.Now()) && !start.Add(length).After(window.EndAt); start = start.Add(step) {
+			now := time.Now()
+			start := window.StartAt
+			if !start.After(now) {
+				start = start.Add((now.Sub(start)/step + 1) * step)
+			}
+			for ; !start.Add(length).After(window.EndAt); start = start.Add(step) {
 				end := start.Add(length)
+				if start.Equal(failedSlot.StartAt) && end.Equal(failedSlot.EndAt) {
+					continue
+				}
 				if status == "confirmed" && start.Before(current.EndAt) && end.After(current.StartAt) {
 					continue
 				}
@@ -537,7 +640,7 @@ func intersectAvailability(left, right []InterviewSlot) []InterviewSlot {
 	return intersections
 }
 
-func (r *InterviewRepository) SaveFeedback(ctx context.Context, id, interviewer, notes, recommendation string, ratings map[string]int, submit bool) (json.RawMessage, error) {
+func (r *InterviewRepository) SaveFeedback(ctx context.Context, id, interviewer, kind, notes, recommendation string, ratings map[string]int, submit bool) (json.RawMessage, error) {
 	encoded, err := json.Marshal(ratings)
 	if err != nil {
 		return nil, err
@@ -552,7 +655,7 @@ func (r *InterviewRepository) SaveFeedback(ctx context.Context, id, interviewer,
 	err = tx.QueryRow(ctx, `SELECT i.status,coalesce(i.outcome,''),f.submitted_at IS NOT NULL
 		FROM interviews i JOIN interviewer_assignments ia ON ia.interview_id=i.id AND ia.interviewer_id=$2::uuid
 		LEFT JOIN interview_feedback f ON f.interview_id=i.id AND f.interviewer_id=ia.interviewer_id
-		WHERE i.id=$1::uuid FOR UPDATE OF i`, id, interviewer).Scan(&status, &outcome, &alreadySubmitted)
+		WHERE i.id=$1::uuid AND (ia.company_id IS NOT NULL)=($3='company') FOR UPDATE OF i`, id, interviewer, kind).Scan(&status, &outcome, &alreadySubmitted)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrInterviewNotFound
 	}
@@ -597,11 +700,11 @@ func (r *InterviewRepository) SaveFeedback(ctx context.Context, id, interviewer,
 	return result, nil
 }
 
-func (r *InterviewRepository) MyFeedback(ctx context.Context, id, interviewer string) (json.RawMessage, error) {
+func (r *InterviewRepository) MyFeedback(ctx context.Context, id, interviewer, kind string) (json.RawMessage, error) {
 	var result json.RawMessage
 	err := r.pool.QueryRow(ctx, `SELECT CASE WHEN f.id IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('id',f.id,'interviewId',f.interview_id,'interviewerId',f.interviewer_id,'notes',f.notes,'notesUpdatedAt',f.notes_updated_at,'ratings',coalesce(f.ratings,'{}'::jsonb),'recommendation',f.recommendation,'submittedAt',f.submitted_at,'createdAt',f.created_at,'updatedAt',f.updated_at) END
 	FROM interviewer_assignments ia JOIN interviews i ON i.id=ia.interview_id LEFT JOIN interview_feedback f ON f.interview_id=ia.interview_id AND f.interviewer_id=ia.interviewer_id
-	WHERE ia.interview_id=$1::uuid AND ia.interviewer_id=$2::uuid`, id, interviewer).Scan(&result)
+	WHERE ia.interview_id=$1::uuid AND ia.interviewer_id=$2::uuid AND (ia.company_id IS NOT NULL)=($3='company')`, id, interviewer, kind).Scan(&result)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrInterviewNotFound
 	}
@@ -612,7 +715,7 @@ func (r *InterviewRepository) Rubric(ctx context.Context, id, company, interview
 	var result json.RawMessage
 	err := r.pool.QueryRow(ctx, `SELECT coalesce((SELECT jsonb_agg(jsonb_build_object('id','criterion-'||entry.ordinality,'description',entry.item->>'description','amara',entry.item->>'amara') ORDER BY entry.ordinality)
 	FROM jsonb_array_elements(i.rubric_snapshot) WITH ORDINALITY entry(item,ordinality)),'[]'::jsonb) FROM interviews i JOIN stage_executions se ON se.id=i.stage_execution_id JOIN pipeline_executions pe ON pe.id=se.pipeline_execution_id JOIN applications a ON a.id=pe.application_id JOIN job_postings j ON j.id=a.posting_id
-	WHERE i.id=$1::uuid AND (($2<>'' AND j.company_id::text=$2) OR ($3<>'' AND EXISTS(SELECT 1 FROM interviewer_assignments ia WHERE ia.interview_id=i.id AND ia.interviewer_id::text=$3)))`, id, company, interviewer).Scan(&result)
+	WHERE i.id=$1::uuid AND (($2<>'' AND j.company_id::text=$2) OR ($3<>'' AND EXISTS(SELECT 1 FROM interviewer_assignments ia WHERE ia.interview_id=i.id AND ia.staff_interviewer_id::text=$3)))`, id, company, interviewer).Scan(&result)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrInterviewNotFound
 	}
@@ -621,9 +724,9 @@ func (r *InterviewRepository) Rubric(ctx context.Context, id, company, interview
 
 func (r *InterviewRepository) Assignments(ctx context.Context, id, company string) (json.RawMessage, error) {
 	var result json.RawMessage
-	err := r.pool.QueryRow(ctx, `SELECT coalesce(jsonb_agg(jsonb_build_object('interviewerId',ia.interviewer_id,'name',i.name,'scorecardStatus',ia.scorecard_status,'availableSlots',ia.available_slots,
+	err := r.pool.QueryRow(ctx, `SELECT coalesce(jsonb_agg(jsonb_build_object('interviewerId',ia.interviewer_id,'name',coalesce(i.name,nullif(co.display_name,''),co.legal_name),'accountType',CASE WHEN ia.company_id IS NOT NULL THEN 'company' ELSE 'interviewer' END,'scorecardStatus',ia.scorecard_status,'availableSlots',ia.available_slots,
 		'notes',f.notes,'notesUpdatedAt',f.notes_updated_at,'ratings',coalesce(f.ratings,'{}'::jsonb),'recommendation',f.recommendation,'submittedAt',f.submitted_at,'waiverReason',ia.waiver_reason) ORDER BY ia.interviewer_id),'[]'::jsonb)
-	FROM interviewer_assignments ia JOIN interviews iv ON iv.id=ia.interview_id JOIN stage_executions se ON se.id=iv.stage_execution_id JOIN pipeline_executions pe ON pe.id=se.pipeline_execution_id JOIN applications a ON a.id=pe.application_id JOIN job_postings j ON j.id=a.posting_id JOIN interviewers i ON i.id=ia.interviewer_id
+	FROM interviewer_assignments ia JOIN interviews iv ON iv.id=ia.interview_id JOIN stage_executions se ON se.id=iv.stage_execution_id JOIN pipeline_executions pe ON pe.id=se.pipeline_execution_id JOIN applications a ON a.id=pe.application_id JOIN job_postings j ON j.id=a.posting_id LEFT JOIN interviewers i ON i.id=ia.staff_interviewer_id LEFT JOIN companies co ON co.id=ia.company_id
 	LEFT JOIN interview_feedback f ON f.interview_id=ia.interview_id AND f.interviewer_id=ia.interviewer_id
 	WHERE iv.id=$1::uuid AND j.company_id=$2::uuid`, id, company).Scan(&result)
 	return result, err

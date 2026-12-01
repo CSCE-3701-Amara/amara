@@ -11,7 +11,7 @@ The INVW epic covers how Hiring Managers design and run a multi-stage interview 
 ## 2. Scope
 
 **In scope**
-- Pipeline design, assessment modules, live interviews, versioning and migration (3.1 to 3.4)
+- Pipeline design, assessment modules, live interviews, and versioning (3.1 to 3.4)
 - Stage advancement, dashboard and insights, anonymity (3.5 to 3.7)
 - Feedback and notifications (3.8)
 - Assessment test execution and scoring (3.9)
@@ -69,7 +69,7 @@ The INVW epic covers how Hiring Managers design and run a multi-stage interview 
 | FR-INVW-011 | The system *SHALL* allow the Hiring Manager to set an active time limit in minutes and a completion window in days for each individual assessment module; the completion window starts when the stage becomes available to the Candidate. Live-interview duration is configured separately (FR-INVW-023). | UC-INVW-002 |
 | FR-INVW-012 | The system *SHALL* submit a Candidate's answers automatically when the module time limit expires. | UC-INVW-010 |
 | FR-INVW-013 | The system *SHALL* email reminders to a Candidate with an unfinished assessment module 48, 24, 12, 6, and 1 hours before the applicable deadline (the earlier of the Candidate's completion-window deadline and the assessment's scheduled end time, as modified under FR-INVW-015), but only when the Candidate has not submitted and the reminder time falls before that deadline. | UC-INVW-010 |
-| FR-INVW-014 | The system *SHALL* mark an assessment instance as missed when the Candidate's completion window or the assessment's scheduled end time expires without a started or submitted attempt, notify the Hiring Manager, and hold the Candidate for the Hiring Manager's decision (FR-INVW-057). | UC-INVW-010 |
+| FR-INVW-014 | The system *SHALL* mark an assessment instance as missed when the Candidate's completion window or the assessment's scheduled end time expires without a started or submitted attempt, notify the Hiring Manager, and automatically reject the application with the missed module recorded as the reason, regardless of stage policy (FR-INVW-060). | UC-INVW-010 |
 | FR-INVW-015 | The system *SHALL* allow the Hiring Manager to grant a Candidate with a started assessment instance additional active time or a later individual completion deadline, including an extension beyond the assessment's scheduled end time, and record the change and reason. | UC-INVW-010 |
 | FR-INVW-016 | The system *SHALL* record a numeric score from 0 to 100 for every fully scored assessment instance and live interview. | UC-INVW-004, UC-INVW-010 |
 | FR-INVW-017 | The system *SHALL* allow the Hiring Manager to build a custom test module in a design studio using multiple-choice, short-text, long-text, and code questions. | UC-INVW-003 |
@@ -107,13 +107,13 @@ The INVW epic covers how Hiring Managers design and run a multi-stage interview 
 | FR-INVW-035 | The system *SHALL* calculate a live-interview score after every assigned scorecard is submitted or waived and at least one scorecard is submitted: it SHALL average all submitted rubric ratings and normalize the mean to 0–100 using ((mean rating − 1) / 4) × 100, rounded to the nearest whole number. If none is submitted, the System *SHALL* leave the score unset and hold the Candidate for the Hiring Manager's decision. | UC-INVW-004 |
 | FR-INVW-036 | The system *SHALL* hold a Candidate for the Hiring Manager's decision and notify the Hiring Manager when a live interview outcome is "Candidate absent" or "Interviewer absent". | UC-INVW-004 |
 
-### 3.4 Pipeline Versioning and Migration
+### 3.4 Pipeline Versioning
 
-**Feature Description:** A posting can have several saved pipeline versions, exactly one of which is published. When a new version is published while Candidates are in progress, the system moves them onto it without losing their results.
+**Feature Description:** A posting can have several saved pipeline versions, exactly one of which is published. Publishing a version changes the version used for new applications; existing applications stay pinned to their assigned version. A read-only preview shows active application counts and suggested stage matches.
 
 **Preconditions:**
 * At least one saved pipeline version exists for the posting.
-* For migration: Candidates are in progress on the currently published version.
+* The version being published passes all configured validation checks.
 
 #### Functional Requirements
 
@@ -125,14 +125,14 @@ The INVW epic covers how Hiring Managers design and run a multi-stage interview 
 | FR-INVW-040 | The system *SHALL* create a new draft version when the Hiring Manager edits the published version, and *SHALL* keep the published version in force until the new version is published. | UC-INVW-005 |
 | FR-INVW-041 | The system *SHALL* record, for every application in the pipeline, the pipeline version it is running on and its current stage or stages. | UC-INVW-005 |
 | FR-INVW-042 | The system *SHALL* show the Hiring Manager, for each version, the Candidates running on it and the stage each one is in. | UC-INVW-005 |
-| FR-INVW-043 | The system *SHALL* move all in-progress Candidates to the newly published version when it is published. | UC-INVW-005 |
-| FR-INVW-044 | The system *SHALL* show the Hiring Manager a migration preview before publication, giving for each stage the number of Candidates affected and where each group will be placed. | UC-INVW-005 |
-| FR-INVW-045 | The system *SHALL* keep all completed stage results of a Candidate during migration, *SHALL* not require the Candidate to repeat a stage whose module and configuration are unchanged, and *SHALL* never move a Candidate to an earlier stage. | UC-INVW-005 |
-| FR-INVW-046 | The system *SHALL* require the Hiring Manager to choose a destination stage in the new version for every removed stage that holds Candidates, and *SHALL* block publication until each is chosen. | UC-INVW-005 |
-| FR-INVW-047 | The system *SHALL* require the Hiring Manager to decide, for each added stage, whether it also applies to in-progress Candidates who are already at or past a stage that follows it, or only to Candidates who have not yet reached that point. | UC-INVW-005 |
-| FR-INVW-048 | The system *SHALL* re-evaluate Candidates waiting at a stage whose advancement rule or threshold changed under the new rule, and *SHALL* not reverse any pass already granted. | UC-INVW-005 |
-| FR-INVW-049 | The system *SHALL* notify by email each Candidate who, because of a migration, must complete an additional stage. | UC-INVW-005 |
-| FR-INVW-050 | The system *SHALL* record for each publication the Hiring Manager, the time, the previous and new version numbers, and the placement of each migrated Candidate. | UC-INVW-005 |
+| FR-INVW-043 | The system *SHALL* keep every admitted application pinned to the pipeline version assigned to it, even when a newer version is published. New applications use the newly published version. | UC-INVW-005 |
+| FR-INVW-044 | The system *SHALL* provide a read-only publication preview showing active application counts by current stage and any suggested stage matches in the new version. The preview *SHALL* state that publication does not move active applications. | UC-INVW-005 |
+| FR-INVW-045 | The system *SHALL* preserve each pinned application's stage assignments, completed results, and advancement rules when another pipeline version is published. | UC-INVW-005 |
+| FR-INVW-046 | Publishing a new version *SHALL NOT* require destination-stage mappings for active applications; those applications remain on their assigned version. | UC-INVW-005 |
+| FR-INVW-047 | Publishing a new version *SHALL NOT* require a decision about whether added stages apply to active applications; those applications remain on their assigned version. | UC-INVW-005 |
+| FR-INVW-048 | Changed stages, thresholds, or advancement rules in a newly published version *SHALL* apply to applications assigned to that version and *SHALL NOT* re-evaluate applications pinned to an earlier version. | UC-INVW-005 |
+| FR-INVW-049 | The system *SHALL NOT* notify an active Candidate to complete an additional stage solely because a newer pipeline version was published. | UC-INVW-005 |
+| FR-INVW-050 | The system *SHALL* record each publication's actor, time, and previous and new version numbers, while leaving active applications assigned to their existing versions. | UC-INVW-005 |
 
 ### 3.5 Stage Advancement
 
@@ -305,7 +305,7 @@ The INVW epic covers how Hiring Managers design and run a multi-stage interview 
 * **Ownership boundaries:** JOB owns posting criteria, including locking Must-have criteria after the first application (FR-JOB-097). Initial screening and pipeline admission belong to JOB. INVW begins after JOB admits a Candidate to the published pipeline. Application status names and transitions are owned by INVW.
 * **Scoring and advancement:** They are separate decisions. Closed questions use answer keys (FR-INVW-020); coding uses the external evaluator (FR-INVW-087); open-ended responses, video responses, and live interviews use human grading or scorecards (FR-INVW-021, FR-INVW-034, FR-INVW-093). AI drafting, insights, and feedback do not score Candidates or decide outcomes (FR-INVW-018, FR-INVW-064, FR-INVW-076). Advancement uses the rule configured for the stage (FR-INVW-051, FR-INVW-052, FR-INVW-054, FR-INVW-055, FR-INVW-056).
 * **Assessment dates:** Each assessment stage has a valid scheduled start/end interval; the first exam on every pipeline path starts after the posting deadline (FR-INVW-039, FR-INVW-094, FR-INVW-095).
-* **Pipeline versions:** Exactly one version is published at a time. Migration and preservation of Candidate progress follow FR-INVW-038, FR-INVW-045, FR-INVW-046, FR-INVW-047, and FR-INVW-048.
+* **Pipeline versions:** Exactly one version is published at a time. Existing applications remain pinned to their assigned version when a new version is published (FR-INVW-043–050).
 * **Identity and feedback:** Identity visibility follows the anonymity and reveal rules (FR-INVW-071, FR-INVW-072, FR-INVW-073). Feedback uses the configured mode and respects its content restrictions (FR-INVW-075, FR-INVW-077, FR-INVW-078, FR-INVW-081).
 * **Finalist qualification:** A Candidate becomes a Finalist only after passing every assessment stage on every path in the Candidate's published pipeline (FR-INVW-107). The JOB finalist target is a planning target and does not limit the number of Candidates added to the Finalist list.
 * **Posting capacity and offers:** JOB owns the posting's open-position capacity; INVW reads that value and does not configure it. Capacity checks count pending and accepted offers, not declined, expired, or withdrawn offers (FR-INVW-109, FR-INVW-113, FR-INVW-115, FR-INVW-116). An over-capacity offer may proceed only after the Hiring Manager explicitly confirms the warning.
@@ -316,7 +316,7 @@ The INVW epic covers how Hiring Managers design and run a multi-stage interview 
 ## 5. Error Handling
 
 * **Invalid pipeline:** block publication and list every failed check with the stage or link concerned (FR-INVW-039).
-* **Migration conflict:** block publication until every removed stage has a destination and every added stage has a decision (FR-INVW-046, FR-INVW-047).
+* **Pipeline publication:** show the read-only impact preview, then publish the new version for new applications; active applications remain pinned (FR-INVW-043–050).
 * **Meeting creation failure:** retry 3 times within 15 minutes. If it still fails, keep the slot unconfirmed and notify the Candidate and Interviewer to pick another time.
 * **Code-evaluation provider failure:** retain submitted code and keep the assessment pending; do not interpret an unavailable or invalid provider result as a failed test case (FR-INVW-087; provider interface details are tracked in `docs/srs/TBD.md` (TBD-004)).
 * **Email delivery failure:** retry up to 3 times, show the notification in the platform regardless, and flag the failure to the Hiring Manager when the email concerns a decision.

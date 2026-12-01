@@ -1,9 +1,22 @@
 package domain
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 )
+
+type ExistingOfferError struct {
+	ID     string `json:"id"`
+	Status string `json:"status"`
+}
+
+func (e *ExistingOfferError) Error() string {
+	return fmt.Sprintf("an offer already exists for this application (offer %s, status %s)", e.ID, e.Status)
+}
+
+func (e *ExistingOfferError) Unwrap() error { return ErrOfferConflict }
 
 var (
 	ErrOfferNotFound            = errors.New("offer or application was not found")
@@ -15,19 +28,20 @@ var (
 )
 
 type Offer struct {
-	ID                  string     `json:"id"`
-	ApplicationID       string     `json:"applicationId"`
-	JobTitle            string     `json:"jobTitle"`
-	CompensationSummary string     `json:"compensationSummary"`
-	ProposedStartDate   string     `json:"proposedStartDate"`
-	ResponseDeadline    time.Time  `json:"responseDeadline"`
-	Message             *string    `json:"message"`
-	Status              string     `json:"status"`
-	Response            *string    `json:"response"`
-	RespondedAt         *time.Time `json:"respondedAt"`
-	WithdrawnAt         *time.Time `json:"withdrawnAt"`
-	CreatedAt           time.Time  `json:"createdAt"`
-	UpdatedAt           *time.Time `json:"updatedAt"`
+	ID                  string          `json:"id"`
+	ApplicationID       string          `json:"applicationId"`
+	JobTitle            string          `json:"jobTitle"`
+	CompensationSummary string          `json:"compensationSummary"`
+	ProposedStartDate   string          `json:"proposedStartDate"`
+	ResponseDeadline    time.Time       `json:"responseDeadline"`
+	Message             *string         `json:"message"`
+	Status              string          `json:"status"`
+	Response            *string         `json:"response"`
+	RespondedAt         *time.Time      `json:"respondedAt"`
+	WithdrawnAt         *time.Time      `json:"withdrawnAt"`
+	CreatedAt           time.Time       `json:"createdAt"`
+	UpdatedAt           *time.Time      `json:"updatedAt"`
+	DeadlineHistory     json.RawMessage `json:"deadlineHistory"`
 }
 
 type OfferViewer struct {
@@ -47,4 +61,9 @@ type OfferCreate struct {
 	ResponseDeadline        time.Time `json:"responseDeadline"`
 	Message                 *string   `json:"message"`
 	ConfirmCapacityExceeded bool      `json:"confirmCapacityExceeded"`
+}
+
+type OfferDeadlineExtension struct {
+	ResponseDeadline time.Time `json:"responseDeadline"`
+	Reason           string    `json:"reason"`
 }

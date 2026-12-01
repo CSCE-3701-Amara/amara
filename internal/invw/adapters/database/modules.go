@@ -32,10 +32,10 @@ func scanModule(row pgx.Row) (domain.Module, error) {
 
 func (r *ModuleRepository) Create(ctx context.Context, company string, d domain.Definition) (domain.Module, error) {
 	return scanModule(r.pool.QueryRow(ctx, `
-		INSERT INTO modules (id, company_id, name, description, type, active_time_limit, published, authoring_definition)
-		SELECT gen_random_uuid(), owner.id, $2, $3, $4, make_interval(mins => $5), false, $6
+		INSERT INTO modules (id, company_id, name, description, type, active_time_limit, completion_window, published, authoring_definition)
+		SELECT gen_random_uuid(), owner.id, $2, $3, $4, make_interval(mins => $5), make_interval(days => $6), false, $7
 		FROM (SELECT id FROM companies WHERE id = $1::text::uuid AND deleted_at IS NULL FOR SHARE) AS owner
-		RETURNING `+moduleColumns, company, d.Name, d.Description, d.Type, d.ActiveMinutes, d))
+		RETURNING `+moduleColumns, company, d.Name, d.Description, d.Type, d.ActiveMinutes, d.CompletionWindowDays, d))
 }
 
 func (r *ModuleRepository) Get(ctx context.Context, company, id string) (domain.Module, error) {
@@ -47,10 +47,11 @@ func (r *ModuleRepository) Get(ctx context.Context, company, id string) (domain.
 func (r *ModuleRepository) Update(ctx context.Context, company, id string, d domain.Definition) (domain.Module, error) {
 	module, err := scanModule(r.pool.QueryRow(ctx, `
 		UPDATE modules SET name = $3, description = $4, type = $5,
-			active_time_limit = make_interval(mins => $6), authoring_definition = $7, updated_at = now()
+			active_time_limit = make_interval(mins => $6), completion_window = make_interval(days => $7),
+			authoring_definition = $8, updated_at = now()
 		WHERE id = $1::text::uuid AND company_id = $2::text::uuid
 			AND authoring_definition IS NOT NULL AND published = false AND copied_from_module_id IS NULL
-		RETURNING `+moduleColumns, id, company, d.Name, d.Description, d.Type, d.ActiveMinutes, d))
+		RETURNING `+moduleColumns, id, company, d.Name, d.Description, d.Type, d.ActiveMinutes, d.CompletionWindowDays, d))
 	if errors.Is(err, domain.ErrModuleNotFound) {
 		if _, getErr := r.Get(ctx, company, id); getErr != nil {
 			return domain.Module{}, getErr
@@ -117,9 +118,9 @@ func (r *ModuleRepository) List(ctx context.Context, company string, library boo
 
 func (r *ModuleRepository) Copy(ctx context.Context, company, id string) (domain.Module, error) {
 	return scanModule(r.pool.QueryRow(ctx, `
-		INSERT INTO modules (id, company_id, name, description, type, active_time_limit,
+		INSERT INTO modules (id, company_id, name, description, type, active_time_limit, completion_window,
 			published, authoring_definition, copied_from_module_id)
-		SELECT gen_random_uuid(), $2::text::uuid, name, description, type, active_time_limit,
+		SELECT gen_random_uuid(), $2::text::uuid, name, description, type, active_time_limit, completion_window,
 			false, authoring_definition, id
 		FROM modules WHERE id = $1::text::uuid AND company_id = $2::text::uuid AND published AND authoring_definition IS NOT NULL
 		RETURNING `+moduleColumns, id, company))

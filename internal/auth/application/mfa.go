@@ -97,6 +97,17 @@ func (s *MFAService) ConfirmEnrollment(ctx context.Context, accountID string, ac
 	return nil
 }
 
+func (s *MFAService) Status(ctx context.Context, accountID string, accountType domain.AccountType) (bool, error) {
+	record, err := s.repository.GetMFASecret(ctx, accountID, accountType)
+	if errors.Is(err, ports.ErrMFANotConfigured) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("load MFA status: %w", err)
+	}
+	return record.Enabled, nil
+}
+
 func (s *MFAService) VerifyLoginCode(ctx context.Context, accountID string, accountType domain.AccountType, code string) error {
 	record, err := s.repository.GetMFASecret(ctx, accountID, accountType)
 	if err != nil {

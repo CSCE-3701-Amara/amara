@@ -24,7 +24,12 @@ export function findSavedResponse(
 export function responseValue(response: CandidateResponse): string | number[] {
   if (typeof response === "string" || Array.isArray(response)) return response;
   if (response && "code" in response) return response.code;
-  if (response && "videoUrl" in response) return response.videoUrl;
+  if (
+    response &&
+    "videoUrl" in response &&
+    response.videoUrl.startsWith("/v1/assessment-recordings/")
+  )
+    return response.videoUrl;
   return "";
 }
 

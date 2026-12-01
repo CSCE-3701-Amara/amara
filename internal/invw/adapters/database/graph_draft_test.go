@@ -16,6 +16,8 @@ func TestGraphDraftPreservesIncompleteWorkAndDetectsConflicts(t *testing.T) {
 	_, err := pool.Exec(ctx, `
  INSERT INTO companies(id,email,password_hash,salt,legal_name) VALUES ('00000000-0000-0000-0000-000000000002','draft@example.test','','','Company');
  INSERT INTO job_postings(id,company_id,title) VALUES ('00000000-0000-0000-0000-000000000003','00000000-0000-0000-0000-000000000002','Role');
+ INSERT INTO interviewers(id,company_id,name,email,password_hash,salt,created_at,account_status) VALUES
+ ('00000000-0000-0000-0000-000000000050','00000000-0000-0000-0000-000000000002','Grader','draft-grader@example.test','','',now(),'active');
  `)
 	if err != nil {
 		t.Fatal(err)
@@ -36,7 +38,7 @@ func TestGraphDraftPreservesIncompleteWorkAndDetectsConflicts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var names, schedules, modules, connections int
+	var names, schedules, modules, connections, rules int
 	for _, issue := range issues {
 		switch issue.Code {
 		case "stage_name":
@@ -47,9 +49,11 @@ func TestGraphDraftPreservesIncompleteWorkAndDetectsConflicts(t *testing.T) {
 			modules++
 		case "missing_connections":
 			connections++
+		case "rule":
+			rules++
 		}
 	}
-	if names != 2 || schedules != 2 || modules != 2 || connections != 1 {
+	if names != 2 || schedules != 2 || modules != 2 || connections != 1 || rules != 2 {
 		t.Fatalf("incomplete issues: %+v", issues)
 	}
 	structural := json.RawMessage(`{"stages":[{"id":"a","name":"A","type":"assessment","scheduledStartAt":"","scheduledEndAt":"","moduleIds":[],"x":-1},{"id":"b","name":"B","type":"assessment","scheduledStartAt":"","scheduledEndAt":"","moduleIds":[],"y":100001}],"links":[{"fromStageId":"a","toStageId":"b"},{"fromStageId":"b","toStageId":"a"},{"fromStageId":"missing","toStageId":"b"}]}`)
@@ -103,7 +107,7 @@ func TestGraphDraftPreservesIncompleteWorkAndDetectsConflicts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	complete := json.RawMessage(`{"stages":[{"id":"local-1","name":"Assessment","type":"assessment","scheduledStartAt":"2026-12-01T10:00:00Z","scheduledEndAt":"2026-12-02T10:00:00Z","moduleIds":["00000000-0000-0000-0000-000000000020"],"x":40,"y":40}],"links":[],"revision":1}`)
+	complete := json.RawMessage(`{"stages":[{"id":"local-1","name":"Assessment","type":"assessment","advancementRule":"manual","scheduledStartAt":"2026-12-01T10:00:00Z","scheduledEndAt":"2026-12-02T10:00:00Z","moduleIds":["00000000-0000-0000-0000-000000000020"],"graderIds":["00000000-0000-0000-0000-000000000050"],"x":40,"y":40}],"links":[],"revision":1}`)
 	if _, err = repo.SaveGraphDraft(ctx, company, draft.VersionID, complete, 1); err != nil {
 		t.Fatal(err)
 	}

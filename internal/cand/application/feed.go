@@ -13,6 +13,7 @@ import (
 
 // FeedFilter contains optional filters accepted by the candidate job feed.
 type FeedFilter struct {
+	Keyword        string
 	Title          string
 	Company        string
 	Language       string
@@ -37,7 +38,9 @@ type FeedJob struct {
 	Currency                 *string    `json:"currency"`
 	SeniorityLevel           *string    `json:"seniority_level"`
 	EmploymentType           *string    `json:"employment_type"`
+	WorkMode                 *string    `json:"work_mode"`
 	Location                 *string    `json:"location"`
+	Tags                     []string   `json:"tags"`
 	SalaryMin                *int32     `json:"salary_min"`
 	SalaryMax                *int32     `json:"salary_max"`
 	SalaryVisible            *bool      `json:"salary_visible"`
@@ -98,7 +101,8 @@ func (s *JobFeed) list(ctx context.Context, filter FeedFilter, candidateID strin
 
 	query := ports.JobFeedQuery{
 		CandidateID: candidateID, Interest: interest,
-		Title: strings.TrimSpace(filter.Title), Company: strings.TrimSpace(filter.Company),
+		Keyword: strings.TrimSpace(filter.Keyword),
+		Title:   strings.TrimSpace(filter.Title), Company: strings.TrimSpace(filter.Company),
 		Language: strings.TrimSpace(filter.Language),
 		Currency: strings.TrimSpace(filter.Currency), SeniorityLevel: strings.TrimSpace(filter.SeniorityLevel),
 		EmploymentType: strings.TrimSpace(filter.EmploymentType), Location: strings.TrimSpace(filter.Location),
@@ -147,7 +151,8 @@ func mapFeedPosting(posting domain.FeedPosting) FeedJob {
 		ID: posting.ID, CompanyID: posting.CompanyID, CompanyName: posting.CompanyName, Title: posting.Title,
 		Description: posting.Description, Language: posting.Language, Currency: posting.Currency,
 		SeniorityLevel: posting.SeniorityLevel, EmploymentType: posting.EmploymentType,
-		Location: posting.Location, SalaryMin: posting.SalaryMin, SalaryMax: posting.SalaryMax,
+		WorkMode: posting.WorkMode, Location: posting.Location, Tags: posting.Tags,
+		SalaryMin: posting.SalaryMin, SalaryMax: posting.SalaryMax,
 		SalaryVisible: posting.SalaryVisible, OpenPositions: posting.OpenPositions,
 		ApplicationOpening: posting.ApplicationOpening, ApplicationDeadline: posting.ApplicationDeadline,
 		MaxApplications: posting.MaxApplications, Status: posting.Status,

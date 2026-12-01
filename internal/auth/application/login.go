@@ -56,6 +56,14 @@ func (s *LoginService) Login(ctx context.Context, login domain.Login) (domain.Se
 		return domain.Session{}, err
 	}
 
+	session, err := s.createSession(ctx, credentials)
+	if err == nil {
+		s.attempts.reset(strings.ToLower(strings.TrimSpace(login.Email)))
+	}
+	return session, err
+}
+
+func (s *LoginService) createSession(ctx context.Context, credentials ports.Credentials) (domain.Session, error) {
 	expiresAt := s.now().UTC().Add(sessionLifetime)
 	tokenBytes := make([]byte, 32)
 	if _, err := rand.Read(tokenBytes); err != nil {
@@ -68,7 +76,6 @@ func (s *LoginService) Login(ctx context.Context, login domain.Login) (domain.Se
 	}); err != nil {
 		return domain.Session{}, fmt.Errorf("create session: %w", err)
 	}
-	s.attempts.reset(strings.ToLower(strings.TrimSpace(login.Email)))
 	return domain.Session{
 		Token: token, AccountID: credentials.ID, AccountType: credentials.AccountType,
 		Email: credentials.Email, ExpiresAt: expiresAt.Format(time.RFC3339),

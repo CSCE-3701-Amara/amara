@@ -13,6 +13,7 @@ Make time-sensitive candidate, interviewer, and employer work visible in the pro
 
 ## Delivery and email design
 - Persist each notification and its email delivery state in PostgreSQL before delivery. A worker claims due email rows with `SKIP LOCKED`, retries transient errors with bounded backoff, and stops after three attempts. In-app rows remain available regardless of delivery outcome. Email delivery state and recipient addresses are protected by row-level security, with no client-facing policies.
+- The hiring team receives an in-app alert when email delivery for a hiring decision uses all three attempts. The alert links to the application or offer and keeps the recipient address and email provider response private.
 - Stale reminder cleanup leaves an in-flight email claim intact and preserves sent/failed delivery history. SMTP response text is redacted from application logs and stored delivery errors because relays can echo recipient addresses.
 - An event key makes every reminder and lifecycle notice idempotent. Reminder keys include the current deadline/schedule so rescheduling or extending does not duplicate current alerts.
 - Use responsive, table-based HTML with inline styles, AMARA’s forest green, warm cream, and orange accent; include a clear event/deadline panel and one accessible CTA. Always include a useful plain-text alternative and escape every dynamic value.
