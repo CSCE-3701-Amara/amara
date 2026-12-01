@@ -1,6 +1,7 @@
 name: Release-Specific Checks
 
 on:
+  push:
   release:
     types: [published]
 
@@ -8,8 +9,17 @@ permissions:
   contents: read
 
 jobs:
+  push-validation:
+    name: Skip release scan on push
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirm release scan is not applicable
+        run: echo "The active DAST scan runs only for published releases."
+
   active-dast:
     name: ZAP Active Security Scan
+    if: github.event_name == 'release'
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
