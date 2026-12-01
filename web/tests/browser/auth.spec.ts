@@ -76,6 +76,36 @@ test("self-serve password reset requests a generic email and redeems the code", 
   await expect(page.getByRole("heading", { name: "Password updated" })).toBeVisible();
   await page.getByRole("button", { name: "Continue to sign-in" }).click();
   await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByRole("button", { name: "Log in to amara" })).toBeVisible();
+});
+
+for (const accountQuery of ["", "?account=company", "?account=interviewer"]) {
+  test(`password reset returns to sign-in on the same URL ${accountQuery}`, async ({ page }) => {
+    await page.route("**/v1/auth/password-reset-requests", (route) =>
+      route.fulfill({ status: 202, json: {} }),
+    );
+    await page.goto(`/login${accountQuery}`);
+    await page.getByLabel("Email", { exact: true }).fill("candidate@example.com");
+    await page.getByRole("button", { name: "Forgot password?" }).click();
+    await page.getByRole("button", { name: "Back to sign-in" }).click();
+    await expect(page.getByRole("button", { name: "Log in to amara" })).toBeVisible();
+
+    await page.getByRole("button", { name: "Forgot password?" }).click();
+    await page.getByRole("button", { name: "Send reset instructions" }).click();
+    await expect(page.getByLabel("Password reset code")).toBeVisible();
+    await page.getByRole("button", { name: "Update password" }).click();
+    await page.getByRole("link", { name: "Back to sign-in" }).click();
+    await expect(page).toHaveURL(`/login${accountQuery}`);
+    await expect(page.getByRole("button", { name: "Log in to amara" })).toBeVisible();
+    await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
+  });
+}
+
+test("direct password reset returns to the sign-in route", async ({ page }) => {
+  await page.goto("/reset-password");
+  await page.getByRole("link", { name: "Back to sign-in" }).click();
+  await expect(page).toHaveURL("/login");
+  await expect(page.getByRole("button", { name: "Log in to amara" })).toBeVisible();
 });
 
 test("password reset remains available directly and allows retrying a rejected code", async ({

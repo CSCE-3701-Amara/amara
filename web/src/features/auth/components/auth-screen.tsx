@@ -194,7 +194,10 @@ function AuthScreen({
   function backToForm() {
     setState("form");
     setError("");
+    setFieldErrors({});
     setCode("");
+    setResetCode("");
+    setNewPassword("");
   }
 
   async function submitVerification(event: FormEvent<HTMLFormElement>) {
@@ -901,7 +904,7 @@ function AuthScreen({
               <button className={styles.stateAction} type="submit" disabled={busy}>
                 {busy ? "Updating…" : "Update password"}
               </button>
-              <Link className={styles.stateBack} href={loginHref}>
+              <Link className={styles.stateBack} href={loginHref} onClick={backToForm}>
                 Back to sign-in
               </Link>
             </form>
@@ -993,7 +996,7 @@ function AuthScreen({
               >
                 {busy ? "Verifying…" : "Verify account"}
               </button>
-              <Link className={styles.stateBack} href={loginHref}>
+              <Link className={styles.stateBack} href={loginHref} onClick={backToForm}>
                 Back to sign-in
               </Link>
             </form>
@@ -1001,9 +1004,9 @@ function AuthScreen({
             <button
               className={styles.stateAction}
               onClick={() => {
+                backToForm();
                 if (registration || state === "reset-complete")
                   router.push(loginHref);
-                else backToForm();
               }}
             >
               {verified || state === "reset-complete"
