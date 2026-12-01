@@ -73,6 +73,7 @@ export interface CandidateSubmission {
 export interface AssessmentResult {
   assessment_id: string;
   status: "pending" | "evaluated";
+  score?: number | null;
   outcome?: { passed: boolean };
   feedback?: {
     text?: string;

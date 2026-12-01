@@ -134,8 +134,8 @@ func TestCandidateAssessmentResultsDisclosurePostgres(t *testing.T) {
 		VALUES (md5('stage')::uuid, md5('version')::uuid, 'Assessment', 'assessment');
 		INSERT INTO assessment_instances (id, application_id, stage_id, status)
 		VALUES (md5('instance')::uuid, '00000000-0000-0000-0000-000000000130', md5('stage')::uuid, 'completed');
-		INSERT INTO assessment_results (id, instance_id, passed, feedback, is_disclosed, feedback_is_ai_generated)
-		VALUES (md5('result')::uuid, md5('instance')::uuid, false, 'Private assessment feedback', false, true);
+		INSERT INTO assessment_results (id, instance_id, passed, score, feedback, is_disclosed, feedback_is_ai_generated)
+		VALUES (md5('result')::uuid, md5('instance')::uuid, false, 62, 'Private assessment feedback', false, true);
 	`); err != nil {
 		t.Fatal(err)
 	}
@@ -166,6 +166,12 @@ func TestCandidateAssessmentResultsDisclosurePostgres(t *testing.T) {
 			if result.Status != "evaluated" || (result.Outcome != nil) != check.outcome || (result.Feedback != nil) != check.feedback {
 				t.Fatalf("unexpected disclosure: %+v", result)
 			}
+			if check.outcome && (result.Score == nil || *result.Score != 62) {
+				t.Errorf("released score = %v, want 62", result.Score)
+			}
+			if !check.outcome && result.Score != nil {
+				t.Errorf("undisclosed score leaked: %v", *result.Score)
+			}
 			if check.outcome && result.Outcome.Passed {
 				t.Error("released failure was mapped to a pass")
 			}
@@ -173,6 +179,42 @@ func TestCandidateAssessmentResultsDisclosurePostgres(t *testing.T) {
 				t.Errorf("released feedback = %+v", result.Feedback)
 			}
 		})
+	}
+}
+
+func TestCandidateAssessmentResultsReportCompletedEvaluationBeforeDisclosure(t *testing.T) {
+	pool := testutil.Postgres(t)
+	ctx := t.Context()
+	if _, err := pool.Exec(ctx, candidateFeatureFixture+`
+		INSERT INTO pipeline_versions (id, version_number) VALUES (md5('completed-version')::uuid, 1);
+		INSERT INTO pipeline_stages (id, version_id, name, module_type)
+		VALUES (md5('completed-stage')::uuid, md5('completed-version')::uuid, 'Assessment', 'assessment');
+		INSERT INTO pipeline_executions (id, application_id, pipeline_version_id)
+		VALUES (md5('completed-execution')::uuid, '00000000-0000-0000-0000-000000000130', md5('completed-version')::uuid);
+		INSERT INTO stage_executions (id, pipeline_execution_id, stage_id, status)
+		VALUES (md5('completed-stage-execution')::uuid, md5('completed-execution')::uuid,
+			md5('completed-stage')::uuid, 'held');
+		INSERT INTO assessment_instances (id, application_id, stage_id, status)
+		VALUES (md5('completed-instance')::uuid, '00000000-0000-0000-0000-000000000130',
+			md5('completed-stage')::uuid, 'scored');
+		INSERT INTO assessment_attempts (id, stage_execution_id, candidate_id, instance_id, status,
+			deadline, submitted_at, final_evidence, evaluated_at, final_score)
+		VALUES (md5('completed-attempt')::uuid, md5('completed-stage-execution')::uuid,
+			'00000000-0000-0000-0000-000000000101', md5('completed-instance')::uuid, 'scored',
+			now() + interval '1 hour', now(), '[]', now(), 62);
+	`); err != nil {
+		t.Fatal(err)
+	}
+
+	results, found, err := NewAssessmentResultRepository(pool).ListByCandidateApplication(
+		ctx, featureCandidate, featureApplication,
+	)
+	if err != nil || !found || len(results) != 1 {
+		t.Fatalf("candidate results = %+v, %v, %v", results, found, err)
+	}
+	result := results[0]
+	if result.Status != "evaluated" || result.Score != nil || result.Outcome != nil {
+		t.Fatalf("undisclosed completed result = %+v; expected evaluated status without score or outcome", result)
 	}
 }
 

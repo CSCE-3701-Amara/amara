@@ -138,3 +138,10 @@ func (p Posting) ValidateForSave() error {
 	}
 	return nil
 }
+
+func (p Posting) ValidateForCreate() error {
+	if p.ApplicationOpening == nil {
+		return fmt.Errorf("%w: application_opening is required", ErrInvalidPosting)
+	}
+	return p.ValidateForSave()
+}
