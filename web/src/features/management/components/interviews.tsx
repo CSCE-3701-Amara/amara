@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { apiRequest, resourceId } from "@/shared/lib/api-client";
 import { useApiResource } from "@/shared/lib/use-api-resource";
 import type { InterviewPage } from "@/shared/lib/contract.types";
@@ -36,6 +36,33 @@ type InterviewCriterion = {
 };
 
 type InterviewOutcome = "held" | "candidate_absent" | "interviewer_absent";
+const PAGE_SIZE = 20;
+
+function interviewStatus(interview: InterviewPage["data"][number]) {
+  if (interview.outcome === "held") return { label: "Held", tone: "success" as const };
+  if (interview.outcome === "candidate_absent") {
+    return { label: "Candidate absent", tone: "warning" as const };
+  }
+  if (interview.outcome === "interviewer_absent") {
+    return { label: "Interviewer absent", tone: "warning" as const };
+  }
+  switch (interview.status) {
+    case "pending_confirmation":
+      return { label: "Awaiting availability", tone: "warning" as const };
+    case "confirmed":
+      return { label: "Scheduled", tone: "success" as const };
+    case "completed":
+      return { label: "Completed", tone: "neutral" as const };
+    case "cancelled":
+      return { label: "Cancelled", tone: "neutral" as const };
+  }
+}
+
+function interviewLabel(interview: InterviewPage["data"][number]) {
+  return interview.anonymousIdentifier
+    ? `Candidate ${interview.anonymousIdentifier.slice(0, 8)}`
+    : `Interview ${interview.id.slice(0, 8)}`;
+}
 
 export function Interviews({ interviewer = false }: { interviewer?: boolean }) {
   const [dialog, setDialog] = useState<"outcome" | "waiver" | null>(null);
@@ -43,8 +70,26 @@ export function Interviews({ interviewer = false }: { interviewer?: boolean }) {
   const [waiverInterviewerId, setWaiverInterviewerId] = useState("");
   const [offset, setOffset] = useState(0);
   const [outcome, setOutcome] = useState<InterviewOutcome>("held");
+  const [now, setNow] = useState(0);
+  useEffect(() => {
+    const initialClock = window.setTimeout(() => setNow(Date.now()), 0);
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => {
+      window.clearTimeout(initialClock);
+      window.clearInterval(timer);
+    };
+  }, []);
+  function selectInterview(id: string) {
+    if (selected !== id) setOutcome("held");
+    setSelected(id);
+  }
+  function changePage(nextOffset: number) {
+    setSelected("");
+    setOutcome("held");
+    setOffset(nextOffset);
+  }
   const resource = useApiResource<InterviewPage>(
-    `/v1/interviews?limit=20&offset=${offset}`,
+    `/v1/interviews?limit=${PAGE_SIZE}&offset=${offset}`,
   );
   const assignments = useApiResource<InterviewAssignmentReview[]>(
     !interviewer && selected
@@ -59,7 +104,7 @@ export function Interviews({ interviewer = false }: { interviewer?: boolean }) {
   const active = resource.data?.data.find((interview) => interview.id === selected);
   const canRecordOutcome = Boolean(
     active?.status === "confirmed" &&
-      Date.parse(active.scheduledEndAt) <= Date.now(),
+      now > 0 && Date.parse(active.scheduledEndAt) <= now,
   );
   const canReviewScorecards = Boolean(
     active?.status === "completed" && active.outcome === "held",
@@ -101,7 +146,7 @@ export function Interviews({ interviewer = false }: { interviewer?: boolean }) {
               <h2>Schedule</h2>
               <p>Choose an interview to view its details and scorecards.</p>
             </div>
-            <span>
+            <span className={s.interviewCount}>
               {resource.data
                 ? `${resource.data.pagination.total} interviews`
                 : resource.loading
@@ -111,113 +156,138 @@ export function Interviews({ interviewer = false }: { interviewer?: boolean }) {
                     : "0 interviews"}
             </span>
           </div>
-          <div className={e.tableWrap}>
-            <table className={e.table}>
-              <thead>
-                <tr>
-                  <th scope="col">Interview</th>
-                  <th scope="col">Booking window / time</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {resource.data?.data.map((row) => (
-                  <tr
-                    key={row.id}
-                    className={row.id === selected ? s.selectedRow : undefined}
-                  >
-                    <td>
-                      <button
-                        aria-pressed={row.id === selected}
-                        onClick={() => setSelected(row.id)}
-                      >
-                        {row.anonymousIdentifier
-                          ? `Candidate ${row.anonymousIdentifier.slice(0, 8)}`
-                          : `Interview ${row.id.slice(0, 8)}`}
-                      </button>
-                      <small className={s.metaLine}>
-                        {[row.jobTitle, row.stageName].filter(Boolean).join(" · ")}
-                      </small>
-                    </td>
-                    <td>
-                      {row.status === "pending_confirmation" && (
-                        <strong>Booking window: </strong>
-                      )}
-                      {new Date(row.scheduledStartAt).toLocaleString()} –{" "}
-                      {new Date(row.scheduledEndAt).toLocaleString()}
-                    </td>
-                    <td>
-                      {row.outcome?.replaceAll("_", " ") || row.status.replaceAll("_", " ")}
-                    </td>
-                    <td>
-                      <div className={s.rowActions}>
-                        {interviewer ? (
-                          row.status === "pending_confirmation" ? (
-                            <Link href={`/interviewer/availability?interview=${resourceId(row.id)}`}>
-                              Set availability
-                            </Link>
-                          ) : row.status === "confirmed" ||
-                            (row.status === "completed" && row.outcome === "held") ? (
-                            <Link href={`/interviewer/interviews/${resourceId(row.id)}/scorecard`}>
-                              Open scorecard
-                            </Link>
-                          ) : (
-                            <span>Scorecard unavailable</span>
-                          )
-                        ) : row.status === "completed" ? (
-                          <span>{row.outcome?.replaceAll("_", " ") || "Outcome recorded"}</span>
-                        ) : row.status === "confirmed" &&
-                          Date.parse(row.scheduledEndAt) <= Date.now() ? (
-                          <button
-                            onClick={() => {
-                              setSelected(row.id);
-                              setDialog("outcome");
-                            }}
-                          >
-                            Record outcome
-                          </button>
-                        ) : (
-                          <span>Awaiting interview</span>
-                        )}
-                        {row.status === "confirmed" &&
-                          row.joinUrl &&
-                          /^https?:\/\//.test(row.joinUrl) && (
-                            <a
-                              href={row.joinUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                            >
-                              Join meeting
-                            </a>
-                          )}
-                      </div>
-                    </td>
+          {resource.data?.data.length ? (
+            <div className={`${e.tableWrap} ${s.tableWrap}`}>
+              <table className={`${e.table} ${s.table}`}>
+                <thead>
+                  <tr>
+                    <th scope="col">Interview</th>
+                    <th scope="col">Booking window / time</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Action</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {resource.data?.data.map((row) => (
+                    <tr
+                      key={row.id}
+                      className={row.id === selected ? s.selectedRow : undefined}
+                    >
+                      <td data-label="Interview">
+                        <button
+                          aria-pressed={row.id === selected}
+                          type="button"
+                          onClick={() => selectInterview(row.id)}
+                        >
+                          {interviewLabel(row)}
+                        </button>
+                        <small className={s.metaLine}>
+                          {[row.jobTitle, row.stageName].filter(Boolean).join(" · ")}
+                        </small>
+                      </td>
+                      <td data-label="Booking window / time">
+                        {row.status === "pending_confirmation" && (
+                          <strong>Booking window: </strong>
+                        )}
+                        {new Date(row.scheduledStartAt).toLocaleString()} –{" "}
+                        {new Date(row.scheduledEndAt).toLocaleString()}
+                      </td>
+                      <td data-label="Status">
+                        <StatusBadge tone={interviewStatus(row).tone}>
+                          {interviewStatus(row).label}
+                        </StatusBadge>
+                      </td>
+                      <td data-label="Action">
+                        <div className={s.rowActions}>
+                          {interviewer ? (
+                            row.status === "pending_confirmation" ? (
+                              <Link href={`/interviewer/availability?interview=${resourceId(row.id)}`}>
+                                Set availability
+                              </Link>
+                            ) : row.status === "confirmed" ||
+                              (row.status === "completed" && row.outcome === "held") ? (
+                              <Link href={`/interviewer/interviews/${resourceId(row.id)}/scorecard`}>
+                                Open scorecard
+                              </Link>
+                            ) : (
+                              <span>Scorecard unavailable</span>
+                            )
+                          ) : row.status === "completed" ? (
+                            <span>{interviewStatus(row).label}</span>
+                          ) : row.status === "confirmed" &&
+                            now > 0 && Date.parse(row.scheduledEndAt) <= now ? (
+                            <button
+                              type="button"
+                              aria-label={`Record outcome for ${interviewLabel(row)}`}
+                              onClick={() => {
+                                selectInterview(row.id);
+                                setDialog("outcome");
+                              }}
+                            >
+                              Record outcome
+                            </button>
+                          ) : (
+                            <span>Awaiting interview</span>
+                          )}
+                          {row.status === "confirmed" &&
+                            row.joinUrl &&
+                            /^https?:\/\//.test(row.joinUrl) && (
+                              <a
+                                href={row.joinUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
+                                Join meeting
+                              </a>
+                            )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
           {resource.data && !resource.data.data.length && (
-              <EmptyState
-                title="No interviews available"
-                description="Interviews appear here when a live interview stage is assigned in a published pipeline."
-              />
-            )}
+            <EmptyState
+              title="No interviews available"
+              description="Interviews appear here when a live interview stage is assigned in a published pipeline."
+            />
+          )}
         </section>
 
         <section className={s.details} aria-label="Interview details">
-          <h2>Selected interview</h2>
-          <p>
-            {active
-              ? `${active.status.replaceAll("_", " ")} · ${new Date(active.scheduledStartAt).toLocaleString()}`
-              : "Select an interview to review its scheduling details."}
-          </p>
-          <p>
-            Absence holds the stage and does not record a failing score. A
-            meeting is joinable only after provider confirmation.
-          </p>
-          {!interviewer && (
+          <h2>Interview details</h2>
+          {active ? (
+            <>
+              <p className={s.activeCandidate}>{interviewLabel(active)}</p>
+              <p className={s.activeMeta}>
+                {[active.jobTitle, active.stageName].filter(Boolean).join(" · ") || "Live interview"}
+              </p>
+              <StatusBadge tone={interviewStatus(active).tone}>
+                {interviewStatus(active).label}
+              </StatusBadge>
+              <dl className={s.interviewTimes}>
+                <div>
+                  <dt>Starts</dt>
+                  <dd>{new Date(active.scheduledStartAt).toLocaleString()}</dd>
+                </div>
+                <div>
+                  <dt>Ends</dt>
+                  <dd>{new Date(active.scheduledEndAt).toLocaleString()}</dd>
+                </div>
+              </dl>
+            </>
+          ) : (
+            <p>Select an interview to review its schedule and scorecards.</p>
+          )}
+          {active && (
+            <p>
+              Absence holds the stage and does not record a failing score. A
+              meeting is joinable only after provider confirmation.
+            </p>
+          )}
+          {!interviewer && active && (
             <label className={e.field}>
               Interview outcome
               <select
@@ -241,15 +311,18 @@ export function Interviews({ interviewer = false }: { interviewer?: boolean }) {
             >
               {interviewer ? "View availability" : "View interview team"}
             </Link>
-            {!interviewer && (
+            {!interviewer && active?.status === "confirmed" && (
               <button
                 disabled={!canRecordOutcome}
                 onClick={() => setDialog("outcome")}
               >
-                Record outcome
+                Confirm selected outcome
               </button>
             )}
           </div>
+          {!interviewer && active?.status === "confirmed" && !canRecordOutcome && (
+            <p className={s.detailHint}>You can record the outcome after the scheduled end time.</p>
+          )}
 
           {!interviewer && active && (
             <section className={s.feedback} aria-label="Interviewer scorecards">
@@ -329,17 +402,21 @@ export function Interviews({ interviewer = false }: { interviewer?: boolean }) {
         </section>
       </div>
 
-      {resource.data && (
+      {resource.data && resource.data.pagination.total > PAGE_SIZE && (
         <div className={e.actions}>
+          <span className={s.pageCount}>
+            Page {Math.floor(offset / PAGE_SIZE) + 1} of{" "}
+            {Math.max(1, Math.ceil(resource.data.pagination.total / PAGE_SIZE))}
+          </span>
           <button
             disabled={!offset}
-            onClick={() => setOffset((n) => Math.max(0, n - 20))}
+            onClick={() => changePage(Math.max(0, offset - PAGE_SIZE))}
           >
             Previous page
           </button>
           <button
-            disabled={offset + 20 >= resource.data.pagination.total}
-            onClick={() => setOffset((n) => n + 20)}
+            disabled={offset + PAGE_SIZE >= resource.data.pagination.total}
+            onClick={() => changePage(offset + PAGE_SIZE)}
           >
             Next page
           </button>
