@@ -46,7 +46,9 @@ export function InterviewScorecard({ id }: { id: string }) {
         {!held && canEdit && <p role="status">You can save notes during the interview. Submit your scorecard after the hiring team records a held outcome.</p>}
         {!canEdit && <p role="status">Scorecards are available after a meeting is confirmed. An absent interview is held for manager review.</p>}
         {submitted && <p role="status">This scorecard has been submitted and is now locked.</p>}
-        {!rubric.data?.length && <p>The assigned rubric is not available for this interview.</p>}
+        {!rubric.loading && !rubric.error && !rubric.data?.length && (
+          <p>The assigned rubric is not available for this interview.</p>
+        )}
         <form ref={formRef} onSubmit={(event) => { event.preventDefault(); void persist(false, event.currentTarget); }}>
         {rubric.data?.map((criterion) => <fieldset key={criterion.id} className={e.panel} disabled={submitted || !canEdit}>
           <legend>{criterion.description}</legend>

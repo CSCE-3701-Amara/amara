@@ -263,7 +263,7 @@ export function Interviews({ interviewer = false }: { interviewer?: boolean }) {
               />
               {assignments.loading || rubric.loading ? (
                 <p>Loading interviewer feedback…</p>
-              ) : assignments.data?.length ? (
+              ) : assignments.error ? null : assignments.data?.length ? (
                 assignments.data.map((assignment) => (
                   <article key={assignment.interviewerId} className={s.feedbackCard}>
                     <div className={s.feedbackHeading}>

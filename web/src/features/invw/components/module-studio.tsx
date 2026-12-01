@@ -73,6 +73,7 @@ export function ModuleLibrary({
   const bank = useApiResource<LibraryProblem[] | null>(
     problems ? "/v1/modules/library/problems" : null,
   );
+  const resourceError = problems ? bank.error : modules.error;
   async function copy() {
     if (!selected || pending.current) return;
     pending.current = true;
@@ -114,7 +115,7 @@ export function ModuleLibrary({
       />
       <BusyState loading={modules.loading || bank.loading} />
       <ApiFeedback
-        error={modules.error || bank.error || error}
+        error={resourceError || error}
         retry={() => {
           modules.reload();
           bank.reload();
@@ -221,6 +222,7 @@ export function ModuleLibrary({
       )}
       {!modules.loading &&
         !bank.loading &&
+        !resourceError &&
         (problems ? !bank.data?.length : !modules.data?.length) && (
           <EmptyState
             title={problems ? "No coding problems" : "No modules yet"}

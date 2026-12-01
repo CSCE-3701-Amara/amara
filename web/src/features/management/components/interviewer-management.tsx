@@ -35,7 +35,7 @@ export function InterviewerManagement() {
           <p>{person.accountStatus}</p>
         </article>
       ))}
-      {!team.loading && !team.data?.data.length && (
+      {!team.loading && !team.error && team.data && !team.data.data.length && (
         <EmptyState
           title="No interviewers available"
           description="Your company interviewers will appear here when available."

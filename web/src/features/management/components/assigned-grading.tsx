@@ -118,7 +118,10 @@ export function AssignedGrading() {
       />
       <BusyState loading={resource.loading || saving} />
       <ApiFeedback error={resource.error || error} retry={resource.reload} />
-      {!resource.loading && !resource.data?.data.length && (
+      {!resource.loading &&
+        !resource.error &&
+        resource.data &&
+        !resource.data.data.length && (
         <EmptyState
           title="No answers waiting for review"
           description="Submitted written responses will appear here."

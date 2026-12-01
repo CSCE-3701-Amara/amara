@@ -305,6 +305,7 @@ export function HiringApplications({
         )}
       </div>
       {!loading &&
+        !error &&
         !list.data?.data.length &&
         !cards?.length &&
         !scorecard.data &&
