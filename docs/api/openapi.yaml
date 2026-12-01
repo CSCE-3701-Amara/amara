@@ -120,7 +120,7 @@ paths:
               $ref: '#/components/schemas/CompanyRegistrationRequest'
       responses:
         '201':
-          description: Request recorded as pending_review. Development deployments with explicit auto-approval enabled may return active.
+          description: Request recorded as pending_review. The company remains unavailable until a system administrator approves the registration.
           content:
             application/json:
               schema:
