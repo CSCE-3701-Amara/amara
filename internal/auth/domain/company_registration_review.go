@@ -50,6 +50,9 @@ type CompanyRegistrationDecision struct {
 
 func (d CompanyRegistrationDecision) Normalized() CompanyRegistrationDecision {
 	d.Reason = strings.TrimSpace(d.Reason)
+	if d.Decision == ApproveCompanyRegistration && d.Reason == "" {
+		d.Reason = "Requester identity verified."
+	}
 	d.VerificationSource = strings.TrimSpace(d.VerificationSource)
 	d.VerificationReference = strings.TrimSpace(d.VerificationReference)
 	d.RequesterIdentityMethod = strings.TrimSpace(d.RequesterIdentityMethod)
@@ -62,19 +65,19 @@ func (d CompanyRegistrationDecision) Validate() error {
 	default:
 		return ErrInvalidCompanyReview
 	}
-	if d.Reason == "" || utf8.RuneCountInString(d.Reason) > 2000 || strings.ContainsRune(d.Reason, 0) {
+	if (d.Decision != ApproveCompanyRegistration && strings.TrimSpace(d.Reason) == "") || utf8.RuneCountInString(d.Reason) > 2000 || strings.ContainsRune(d.Reason, 0) {
 		return ErrInvalidCompanyReview
 	}
 	if d.Decision == ApproveCompanyRegistration &&
-		(!reviewEvidenceText(d.VerificationSource, 300) || !reviewEvidenceText(d.VerificationReference, 1000) ||
-			!d.RequesterIdentityVerified || !reviewEvidenceText(d.RequesterIdentityMethod, 300)) {
+		(!optionalReviewEvidenceText(d.VerificationSource, 300) || !optionalReviewEvidenceText(d.VerificationReference, 1000) ||
+			!d.RequesterIdentityVerified || !optionalReviewEvidenceText(d.RequesterIdentityMethod, 300)) {
 		return ErrInvalidCompanyReview
 	}
 	return nil
 }
 
-func reviewEvidenceText(value string, max int) bool {
-	return strings.TrimSpace(value) != "" && utf8.RuneCountInString(value) <= max && !strings.ContainsRune(value, 0)
+func optionalReviewEvidenceText(value string, max int) bool {
+	return utf8.RuneCountInString(value) <= max && !strings.ContainsRune(value, 0)
 }
 
 type CompanyRegistrationPage struct {

@@ -63,10 +63,10 @@ VALUES ($1, 'First', 'first-reg', 'Sample Requester', 'first@example.test', '', 
 	if err := pool.QueryRow(ctx, "SELECT count(*) FROM auth_company_registration_review_events WHERE request_id = $1", first).Scan(&events); err != nil || events != 2 {
 		t.Fatalf("expected two review events after retries, got %d, error %v", events, err)
 	}
-	approve := domain.CompanyRegistrationDecision{Decision: domain.ApproveCompanyRegistration, Reason: "Registry extract verified."}
+	approve := (domain.CompanyRegistrationDecision{Decision: domain.ApproveCompanyRegistration, RequesterIdentityVerified: true}).Normalized()
 	for i := 0; i < 2; i++ {
 		review, err := repo.ReviewCompanyRegistration(ctx, second, reviewer, approve)
-		if err != nil || review.Status != domain.CompanyRegistrationApproved {
+		if err != nil || review.Status != domain.CompanyRegistrationApproved || !review.RequesterIdentityVerified || review.ReviewReason == nil || *review.ReviewReason != approve.Reason {
 			t.Fatalf("approving returned %+v, error %v", review, err)
 		}
 	}

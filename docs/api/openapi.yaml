@@ -8304,7 +8304,8 @@ paths:
       description: System administrator only. Records the review and queues email to the requester atomically.
         Approval creates a company account eligible for sign-in with MFA. Requesting more information
         leaves the request pending. An identical retry by the same reviewer returns the existing result.
-        Conflicting reviews of a finalized request return 409.
+        Conflicting reviews of a finalized request return 409. Approval requires only requester identity
+        confirmation; verification details and a written reason are optional.
       x-erd-entities:
         - AUTH_COMPANY_REGISTRATION_REQUESTS
         - COMPANIES
@@ -8318,11 +8319,7 @@ paths:
               $ref: '#/components/schemas/CompanyRegistrationDecision'
             example:
               decision: approve
-              reason: Registry and representative identity verified.
-              verificationSource: National company registry
-              verificationReference: Registration record checked by the administrator.
               requesterIdentityVerified: true
-              requesterIdentityMethod: Government-issued representative ID checked by video call.
       responses:
         '200':
           description: Recorded review and queued requester notification.
@@ -13883,27 +13880,40 @@ components:
             - request_more_info
         reason:
           type: string
-          minLength: 1
           maxLength: 2000
-          description: Reviewer message sent to the requester by email.
+          description: Reviewer message sent by email. Required and nonblank for rejection or more information;
+            optional for approval, which defaults to "Requester identity verified." when omitted or blank.
         verificationSource:
           type: string
           maxLength: 300
-          description: Required when approving; identifies the external registry or verification source checked.
+          description: Optional external registry or verification source checked.
         verificationReference:
           type: string
           maxLength: 1000
-          description: Required when approving; identifies the reviewed record or reference.
+          description: Optional reviewed record or reference.
         requesterIdentityVerified:
           type: boolean
           description: Must be true when approving the company request.
         requesterIdentityMethod:
           type: string
           maxLength: 300
-          description: Required when approving; identifies how the requester’s representative identity was verified.
+          description: Optional method used to verify the requester’s representative identity.
       required:
         - decision
-        - reason
+      if:
+        properties:
+          decision:
+            const: approve
+      then:
+        required: [requesterIdentityVerified]
+        properties:
+          requesterIdentityVerified:
+            const: true
+      else:
+        required: [reason]
+        properties:
+          reason:
+            minLength: 1
 
     CompanyRegistrationPage:
       type: object

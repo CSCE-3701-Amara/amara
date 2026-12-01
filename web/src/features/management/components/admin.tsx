@@ -150,17 +150,17 @@ export function Administration({ accounts = false }: { accounts?: boolean }) {
         )}
         {!accounts && requestDetail.data?.status === "pending_review" && (
           <fieldset className={e.grid}>
-            <legend>Evidence required before approval</legend>
+            <legend>Approval verification</legend>
             <label className={e.field}>
-              Registry or reliable source
+              Registry or reliable source (optional)
               <input value={verificationSource} onChange={(event) => setVerificationSource(event.target.value)} maxLength={300} placeholder="Official registry or trusted source" />
             </label>
             <label className={e.field}>
-              Source URL or registry reference
+              Source URL or registry reference (optional)
               <input value={verificationReference} onChange={(event) => setVerificationReference(event.target.value)} maxLength={1000} placeholder="URL or registry record number" />
             </label>
             <label className={e.field}>
-              Requester identity verification method
+              Requester identity verification method (optional)
               <input value={requesterIdentityMethod} onChange={(event) => setRequesterIdentityMethod(event.target.value)} maxLength={300} placeholder="For example, callback to published company number" />
             </label>
             <label>
@@ -191,7 +191,7 @@ export function Administration({ accounts = false }: { accounts?: boolean }) {
           ).map((action) => (
             <button
               key={action}
-              disabled={!active || (!accounts && (requestDetail.loading || requestDetail.data?.status !== "pending_review")) || (!accounts && action === "approve" && (!verificationSource.trim() || !verificationReference.trim() || !requesterIdentityMethod.trim() || !requesterIdentityVerified))}
+              disabled={!active || (!accounts && (requestDetail.loading || requestDetail.data?.status !== "pending_review")) || (!accounts && action === "approve" && !requesterIdentityVerified)}
               onClick={() => { setNotice(""); setDialog(action); }}
             >
               {action === "request_more_info" ? "Request more information" : action[0].toUpperCase() + action.slice(1)}{" "}
@@ -225,14 +225,16 @@ export function Administration({ accounts = false }: { accounts?: boolean }) {
           title={titles[dialog] || "Review this action?"}
           description={
             active
-              ? `This changes the status of ${active.name}. Review the reason before continuing.`
+              ? dialog === "approve"
+                ? `Approve ${active.name} after verifying the requester’s identity.`
+                : `This changes the status of ${active.name}. Review the reason before continuing.`
               : "Select and review a record before making this decision."
           }
           confirmLabel={dialog === "request_more_info" ? "Request more information" : dialog[0].toUpperCase() + dialog.slice(1)}
           intent={
             ["reject", "ban", "delete"].includes(dialog) ? "danger" : "success"
           }
-          reason
+          reason={dialog !== "approve"}
           reasonMaxLength={2000}
           unavailable={accounts ? "This account action is not available yet." : undefined}
           onConfirm={accounts ? undefined : async (decisionReason) => {
