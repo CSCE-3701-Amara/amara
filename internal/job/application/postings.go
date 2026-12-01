@@ -45,7 +45,7 @@ func (s *PostingManagement) Publish(ctx context.Context, companyID, id string) (
 	if err != nil {
 		return domain.Posting{}, err
 	}
-	if err := posting.ValidateForSave(); err != nil {
+	if err := posting.ValidateForCreate(); err != nil {
 		return domain.Posting{}, err
 	}
 	canPublish, err := s.repository.CompanyCanPublish(ctx, companyID)
