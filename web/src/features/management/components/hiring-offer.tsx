@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { ApiError, apiRequest, resourceId } from "@/shared/lib/api-client";
 import { useApiResource } from "@/shared/lib/use-api-resource";
+import { useUnsavedChanges } from "@/shared/lib/use-unsaved-changes";
 import type { Offer, OfferPage } from "@/features/cand/types/product.types";
 import {
   ConfirmDialog,
@@ -18,22 +19,39 @@ import e from "@/shared/ui/editor.module.css";
 
 const art = { src: "/figma/hiring-dag.svg", width: 200.16, height: 138.96 };
 
+function offerStatus(status: Offer["status"]) {
+  return status
+    .replaceAll("_", " ")
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
 export function HiringOffer({ id }: { id?: string }) {
   const params = useSearchParams();
   const applicationId = params.get("application") || "";
+  return (
+    <HiringOfferWorkspace
+      key={id ? `offer:${id}` : applicationId ? `application:${applicationId}` : "offers"}
+      id={id}
+      applicationId={applicationId}
+    />
+  );
+}
+
+function HiringOfferWorkspace({
+  id,
+  applicationId,
+}: {
+  id?: string;
+  applicationId: string;
+}) {
   const formRef = useRef<HTMLFormElement>(null);
   const [dialog, setDialog] = useState<string | null>(null);
-  const [capacityConfirmationFor, setCapacityConfirmationFor] = useState<string>();
-  const [createdOfferFor, setCreatedOfferFor] = useState<{ applicationId: string; offer: Offer }>();
+  const [capacityConfirmation, setCapacityConfirmation] = useState(false);
+  const [createdOffer, setCreatedOffer] = useState<Offer>();
   const [operationMessage, setOperationMessage] = useState("");
   const [actionError, setActionError] = useState<Error>();
-  const capacityConfirmation = capacityConfirmationFor === applicationId;
-  const createdOffer = createdOfferFor?.applicationId === applicationId ? createdOfferFor.offer : undefined;
-  useEffect(() => {
-    setOperationMessage("");
-    setActionError(undefined);
-    setDialog(null);
-  }, [applicationId]);
+  const [formDirty, setFormDirty] = useState(false);
+  useUnsavedChanges(formDirty);
   const detail = useApiResource<Offer>(id ? `/v1/offers/${resourceId(id)}` : null);
   const list = useApiResource<OfferPage>(
     !id && !applicationId ? "/v1/offers?limit=20&offset=0" : null,
@@ -69,7 +87,8 @@ export function HiringOffer({ id }: { id?: string }) {
             confirmCapacityExceeded: capacityConfirmation,
           },
         });
-        setCreatedOfferFor({ applicationId, offer: created });
+        setCreatedOffer(created);
+        setFormDirty(false);
         list.reload();
         return;
       }
@@ -83,21 +102,28 @@ export function HiringOffer({ id }: { id?: string }) {
           method: "POST",
           body: { responseDeadline: deadline.toISOString(), reason: values.get("reason") },
         });
+        setFormDirty(false);
         setOperationMessage("The response deadline was extended. The candidate’s AMARA inbox was updated; email delivery is queued when an address is available.");
         detail.reload();
       } else if (dialog === "withdraw") {
         await apiRequest<Offer>(`/v1/offers/${resourceId(id)}/withdrawal`, { method: "POST" });
+        setFormDirty(false);
         setOperationMessage("The offer was withdrawn. The candidate’s AMARA inbox was updated; email delivery is queued when an address is available.");
         detail.reload();
       }
     } catch (cause) {
       if (cause instanceof ApiError && cause.code === "offer_capacity_exceeded" && !capacityConfirmation) {
-        setCapacityConfirmationFor(applicationId);
+        setCapacityConfirmation(true);
         const message = new Error("This offer exceeds the posting’s available positions. Confirm the capacity warning to send it anyway.");
         setActionError(message);
         throw message;
       }
       const error = cause instanceof Error ? cause : new Error("The offer could not be updated.");
+      if (cause instanceof ApiError && cause.status === 409) {
+        setDialog(null);
+        if (dialog === "send") applicationContext.reload();
+        else detail.reload();
+      }
       setActionError(error);
       throw error;
     }
@@ -129,8 +155,15 @@ export function HiringOffer({ id }: { id?: string }) {
         <>
           {list.data.data.map((item) => (
             <article key={item.id} className={e.panel}>
-              <h2>{item.jobTitle}</h2>
-              <p>{item.status} · {item.compensationSummary} · Respond by {new Date(item.responseDeadline).toLocaleString()}</p>
+              <div className={e.actions}>
+                <h2>{item.jobTitle}</h2>
+                <StatusBadge
+                  tone={item.status === "accepted" ? "success" : item.status === "pending" ? "warning" : "neutral"}
+                >
+                  {offerStatus(item.status)}
+                </StatusBadge>
+              </div>
+              <p>{item.compensationSummary} · Respond by {new Date(item.responseDeadline).toLocaleString()}</p>
               <Link href={`/employer/offers/${resourceId(item.id)}`}>Manage offer</Link>
             </article>
           ))}
@@ -168,7 +201,7 @@ export function HiringOffer({ id }: { id?: string }) {
       )}
 
       {!id && applicationId && context && context.applicationStatus === "finalist" && !pendingOffer && !createdOffer && (
-        <form ref={formRef} onSubmit={(event) => { event.preventDefault(); setDialog("send"); }}>
+        <form ref={formRef} onChange={() => setFormDirty(true)} onSubmit={(event) => { event.preventDefault(); setDialog("send"); }}>
           <section className={e.section}>
             <h2>Offer details</h2>
             <div className={e.grid}>
@@ -205,7 +238,7 @@ export function HiringOffer({ id }: { id?: string }) {
                 {offer.candidateLabel && <p>Offer recipient: {offer.candidateLabel}</p>}
                 <h2>{offer.jobTitle}</h2>
               </div>
-              <StatusBadge tone={offer.status === "accepted" ? "success" : offer.status === "pending" ? "warning" : "neutral"}>{offer.status}</StatusBadge>
+              <StatusBadge tone={offer.status === "accepted" ? "success" : offer.status === "pending" ? "warning" : "neutral"}>{offerStatus(offer.status)}</StatusBadge>
             </div>
             <dl>
               <dt>Compensation</dt><dd>{offer.compensationSummary}</dd>
@@ -215,7 +248,7 @@ export function HiringOffer({ id }: { id?: string }) {
             </dl>
           </section>
           {offer.status === "pending" && (
-            <form ref={formRef} onSubmit={(event) => { event.preventDefault(); setDialog("extend"); }}>
+            <form ref={formRef} onChange={() => setFormDirty(true)} onSubmit={(event) => { event.preventDefault(); setDialog("extend"); }}>
               <section className={e.section}>
                 <h2>Manage response deadline</h2>
                 <p>Extend the deadline before it passes. A notice will be added to the candidate’s AMARA inbox, and email delivery will be queued when an address is available.</p>
@@ -244,9 +277,11 @@ export function HiringOffer({ id }: { id?: string }) {
           ) : null}
         </>
       )}
-      <div className={e.actions}>
-        <Link href={id ? "/employer/offers" : "/employer/jobs"}>Back</Link>
-      </div>
+      {!id && (
+        <div className={e.actions}>
+          <Link href="/employer/jobs">Back to job postings</Link>
+        </div>
+      )}
       <WorkspaceFooter />
       {dialog && (
         <ConfirmDialog
@@ -258,7 +293,7 @@ export function HiringOffer({ id }: { id?: string }) {
           onClose={() => {
             setDialog(null);
             setActionError(undefined);
-            if (dialog === "send") setCapacityConfirmationFor(undefined);
+            if (dialog === "send") setCapacityConfirmation(false);
           }}
         />
       )}
