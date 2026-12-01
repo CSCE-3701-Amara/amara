@@ -40,7 +40,7 @@ func NewInterviewHandler(repo *database.InterviewRepository, sessions authports.
 func (h *InterviewHandler) RegisterRoutes(v1 *gin.RouterGroup) {
 	auth := authhttp.AuthenticatedAuth(h.sessions)
 	v1.GET("/interviews", auth, h.list)
-	v1.GET("/applications/:applicationId/interviews", auth, h.forApplication)
+	v1.GET("/applications/:application_id/interviews", auth, h.forApplication)
 	v1.GET("/google-calendar/connect", auth, h.googleConnect)
 	v1.GET("/google-calendar/callback", auth, h.googleCallback)
 	v1.GET("/google-calendar/status", auth, h.googleStatus)
@@ -59,7 +59,7 @@ func (h *InterviewHandler) RegisterRoutes(v1 *gin.RouterGroup) {
 }
 
 func (h *InterviewHandler) forApplication(c *gin.Context) {
-	application, ok := assessmentID(c, "applicationId")
+	application, ok := assessmentID(c, "application_id")
 	if !ok {
 		return
 	}

@@ -288,7 +288,6 @@ func run() error {
 		trackingHandler.RegisterRoutes,
 		credentialHandler.RegisterRoutes,
 		pipelineHandler.RegisterRoutes,
-		offerHandler.RegisterRoutes,
 		pipelineProgressHandler.RegisterRoutes,
 	)
 	if err != nil {
