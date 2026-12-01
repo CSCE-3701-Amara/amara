@@ -1,4 +1,5 @@
 import { workspaceStyles as s } from "@/shared/ui/workspace";
+import Link from "next/link";
 import { StatusBadge } from "@/shared/ui/product-ui";
 import type {
   AssessmentAttempt,
@@ -10,56 +11,119 @@ import styles from "./candidate.module.css";
 
 export function AssessmentResultView({
   result,
+  needsApplication = false,
+  onReload,
 }: {
   result?: AssessmentResult;
+  needsApplication?: boolean;
+  onReload: () => void;
 }) {
+  const outcome = result?.outcome;
+  const feedback = result?.feedback;
+  const hasFeedback = Boolean(
+    feedback &&
+      (feedback.text?.trim() ||
+        feedback.ai_generated ||
+        feedback.strengths.length > 0 ||
+        feedback.areas_for_improvement.length > 0),
+  );
+  const state = !result
+    ? "missing"
+    : result.status === "pending"
+      ? "review"
+      : outcome
+        ? "released"
+        : "awaiting-release";
+  const outcomeTone =
+    outcome?.passed === undefined
+      ? "neutral"
+      : outcome.passed
+        ? "success"
+        : "warning";
   return (
     <>
-      <section className={result ? s.success : styles.panel}>
-        <StatusBadge tone={result ? "success" : "neutral"}>
-          {result ? "Result available" : "Result unavailable"}
+      <section className={outcomeTone === "success" ? s.success : styles.panel}>
+        <StatusBadge tone={outcomeTone}>
+          {state === "released"
+            ? "Result available"
+            : state === "review"
+              ? "Under review"
+              : state === "missing"
+                ? needsApplication
+                  ? "Application needed"
+                  : "No result found"
+                : "Awaiting release"}
         </StatusBadge>
         <h2>
-          {result ? "Assessment completed" : "Your result hasn’t been released"}
+          {state === "released"
+            ? "Assessment completed"
+            : state === "review"
+              ? "Your assessment is being reviewed"
+              : state === "missing"
+                ? needsApplication
+                  ? "Open this result from an application"
+                  : "No submitted result was found"
+                : "Your result hasn’t been released"}
         </h2>
         <p>
-          {result
-            ? "Your score and reviewer feedback are now available."
-            : "Scores and reviewer feedback appear only after disclosure."}
+          {state === "released"
+            ? "This assessment outcome is separate from the hiring-stage decision."
+            : state === "review"
+              ? "The hiring team has received your submission. You can return here to check for an update."
+              : state === "missing"
+                ? needsApplication
+                  ? "Choose the application this assessment belongs to so we can load its result securely."
+                  : "If you have just submitted, check again later. Results appear here after the hiring team releases them."
+                : "The assessment has been evaluated. The outcome will appear here when the hiring team releases it."}
         </p>
-      </section>
-      {result && (
-        <>
-          <div className={styles.detailGrid}>
-            <section className={styles.panel}>
-              <p>Overall score</p>
-              <strong className={styles.clock}>
-                {result.score !== null && result.score !== undefined
-                  ? `${result.score} / 100`
-                  : "Not scored"}
-              </strong>
-            </section>
-            <section className={styles.panel}>
-              <p>Assessment outcome</p>
-              <h2>
-                {result.passed
-                  ? "Threshold achieved"
-                  : "Threshold not achieved"}
-              </h2>
-              <p>
-                This outcome does not automatically determine whether you
-                progress to the next hiring stage.
-              </p>
-            </section>
+        {state === "missing" && (
+          <div className={styles.actions}>
+            {needsApplication ? (
+              <Link href="/candidate/applications" className={s.button}>
+                View applications
+              </Link>
+            ) : (
+              <>
+                <button type="button" onClick={onReload}>
+                  Check again
+                </button>
+                <Link href="/candidate/applications" className={s.button}>
+                  Back to applications
+                </Link>
+              </>
+            )}
           </div>
+        )}
+      </section>
+      {outcome && (
+        <>
           <section className={styles.panel}>
-            <h2>Reviewer feedback</h2>
-            <p>{result.feedback || "No feedback was released."}</p>
+            <h2>Assessment outcome</h2>
+            <p>{outcome.passed ? "Threshold achieved" : "Threshold not achieved"}</p>
             <p>
-              {result.feedbackIsAiGenerated ? "AI-generated feedback · " : ""}
-              Released {new Date(result.disclosedAt).toLocaleString()}
+              This outcome does not automatically determine whether you progress
+              to the next hiring stage.
             </p>
           </section>
+          {feedback && hasFeedback && (
+            <section className={styles.panel}>
+              <h2>Reviewer feedback</h2>
+              {feedback.text && <p>{feedback.text}</p>}
+              {feedback.strengths.length > 0 && (
+                <>
+                  <h3>Strengths</h3>
+                  <ul>{feedback.strengths.map((item, index) => <li key={`${index}-${item}`}>{item}</li>)}</ul>
+                </>
+              )}
+              {feedback.areas_for_improvement.length > 0 && (
+                <>
+                  <h3>Areas to work on</h3>
+                  <ul>{feedback.areas_for_improvement.map((item, index) => <li key={`${index}-${item}`}>{item}</li>)}</ul>
+                </>
+              )}
+              {feedback.ai_generated && <p>AI-assisted feedback</p>}
+            </section>
+          )}
         </>
       )}
     </>
@@ -68,33 +132,60 @@ export function AssessmentResultView({
 
 export function AssessmentAvailabilityView({
   instance,
+  needsApplication = false,
   busy,
   onOpen,
 }: {
   instance?: AssessmentInstance;
+  needsApplication?: boolean;
   busy: boolean;
   onOpen: () => Promise<void>;
 }) {
+  const canResume = instance?.status === "in_progress";
+  const canStart = instance?.status === "available";
+  if (needsApplication)
+    return (
+      <section className={styles.panel}>
+        <StatusBadge>Application needed</StatusBadge>
+        <h2>Open this assessment from an application</h2>
+        <p>
+          Choose the application this assessment belongs to so we can check its
+          assignment and deadline.
+        </p>
+        <Link href="/candidate/applications" className={s.button}>
+          View applications
+        </Link>
+      </section>
+    );
   return (
     <>
       <section className={styles.panel}>
         <StatusBadge>
-          {instance?.status || "Availability unavailable"}
+          {instance?.status.replaceAll("_", " ") || "Not released"}
         </StatusBadge>
-        <h2>Technical skills assessment</h2>
+        <h2>{instance?.stageName || "Assessment assignment"}</h2>
         <p>
-          {instance?.deadline
+          {instance?.jobTitle && <>For {instance.jobTitle}. </>}
+          {instance?.status === "missed"
+            ? "The deadline passed before an attempt was started. Contact the hiring team if you need help."
+            : instance?.deadline
             ? `Available until ${new Date(instance.deadline).toLocaleString()}`
-            : "Assessment availability will appear here when it is released."}
+            : instance
+              ? "No completion deadline is set."
+              : "This assessment hasn’t been released for this application."}
         </p>
       </section>
       <div className={styles.detailGrid}>
         <section className={styles.panel}>
           <h2>Continue where you left off</h2>
-          <p>Your saved answers can be restored while the attempt is active.</p>
+          <p>
+            {canResume
+              ? "Your saved answers can be restored while the attempt is active."
+              : "There is no active attempt to resume."}
+          </p>
           <button
             type="button"
-            disabled={busy || !instance || instance.status !== "in_progress"}
+            disabled={busy || !canResume}
             onClick={() => void onOpen()}
           >
             {busy ? "Opening…" : "Resume assessment"}
@@ -103,27 +194,32 @@ export function AssessmentAvailabilityView({
         <section className={styles.panel}>
           <h2>Start a new attempt</h2>
           <p>
-            Check your connection, available time, and the completion deadline
-            before starting.
+            {instance?.status === "missed"
+              ? "This assessment is closed. The hiring team can advise you if the deadline should be reviewed."
+              : canStart
+              ? "Check your available time before starting. The server enforces the completion deadline."
+              : "A new attempt can start only while this assessment is available."}
           </p>
           <button
             type="button"
             className={s.primary}
-            disabled={busy || (!!instance && instance.status !== "available")}
+            disabled={busy || !canStart}
             onClick={() => void onOpen()}
           >
             {busy ? "Opening…" : "Start assessment"}
           </button>
         </section>
       </div>
-      <section className={styles.panel}>
-        <h2>Countdown and auto-submit</h2>
-        <p>
-          Starting begins the active timer. The server enforces the completion
-          deadline and locks closed attempts. Opening this overview does not
-          start an attempt.
-        </p>
-      </section>
+      {instance?.status !== "missed" && (
+        <section className={styles.panel}>
+          <h2>Countdown and auto-submit</h2>
+          <p>
+            Starting begins the active timer. The server enforces the completion
+            deadline and locks closed attempts. Opening this overview does not
+            start an attempt.
+          </p>
+        </section>
+      )}
     </>
   );
 }

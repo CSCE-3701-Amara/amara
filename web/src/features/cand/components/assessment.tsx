@@ -22,7 +22,7 @@ import {
 import type {
   AssessmentAttempt,
   AssessmentInstance,
-  AssessmentResult,
+  AssessmentResultPage,
   CandidateQuestion,
   CandidateSubmission,
 } from "../types/product.types";
@@ -90,13 +90,18 @@ export function CandidateAssessment({
   );
   const attemptData = submission?.id === attemptId ? submission : attempt.data;
   const instanceData = instances.data?.find((item) => item.id === id);
-  const result = useApiResource<AssessmentResult>(
-    state === "result"
-      ? `/v1/assessment-instances/${resourceId(id)}/result`
+  const result = useApiResource<AssessmentResultPage>(
+    state === "result" && applicationId
+      ? `/v1/applications/${resourceId(applicationId)}/assessments/results`
       : null,
   );
   const error = attempt.error || instances.error || result.error;
   const loading = attempt.loading || instances.loading || result.loading;
+  const feedbackError = error;
+  const attemptReady = Boolean(attemptData) && !attempt.loading && !attempt.error;
+  const availabilityReady = !instances.loading && !instances.error;
+  const resultReady = !result.loading && !result.error;
+  const resultItem = result.data?.items.find((item) => item.assessment_id === id);
   const locked =
     !!attemptData &&
     ["submitted", "pending_grading", "scored", "missed"].includes(
@@ -226,7 +231,7 @@ export function CandidateAssessment({
       await writeAnswers();
       setSubmission(await submitAssessmentAttempt(attemptId));
       router.replace(
-        `/candidate/assessments/${resourceId(id)}?attempt=${resourceId(attemptId)}&state=submitted`,
+        `/candidate/assessments/${resourceId(id)}?attempt=${resourceId(attemptId)}&state=submitted${applicationId ? "&application=" + resourceId(applicationId) : ""}`,
       );
     } finally {
       pending.current = false;
@@ -275,10 +280,19 @@ export function CandidateAssessment({
 
       <ApiFeedback error={actionError} />
       {message && <p role="status">{message}</p>}
-      <BusyState loading={loading} />
-      {error?.status !== 404 && (
+      <BusyState
+        loading={loading}
+        message={
+          state === "availability"
+            ? "Checking assessment availability…"
+            : state === "result"
+              ? "Loading your result…"
+              : "Loading assessment…"
+        }
+      />
+      {feedbackError && (
         <ApiFeedback
-          error={error}
+          error={feedbackError}
           retry={() => {
             attempt.reload();
             instances.reload();
@@ -286,25 +300,37 @@ export function CandidateAssessment({
           }}
         />
       )}
-      {state === "result" ? (
-        <AssessmentResultView result={result.data} />
-      ) : state === "availability" ? (
+      {state === "result" && resultReady && (
+        <AssessmentResultView
+          result={resultItem}
+          needsApplication={Boolean(!applicationId)}
+          onReload={result.reload}
+        />
+      )}
+      {state === "availability" && availabilityReady && (
         <AssessmentAvailabilityView
           instance={instanceData}
+          needsApplication={Boolean(!applicationId)}
           busy={busy}
           onOpen={openAttempt}
         />
-      ) : state === "submitted" || locked ? (
-        <AssessmentLockedView
-          locked={locked}
-          attempt={attemptData}
-          questions={questions}
-        />
-      ) : (
+      )}
+      {state !== "result" &&
+        state !== "availability" &&
+        attemptReady &&
+        (state === "submitted" || locked ? (
+          <AssessmentLockedView
+            locked={locked}
+            attempt={attemptData}
+            questions={questions}
+          />
+        ) : (
         <div className={styles.assessmentGrid}>
           <aside className={styles.panel}>
             <h2>Questions</h2>
-            <p>{questions.length} questions</p>
+            <p>
+              {questions.length} {questions.length === 1 ? "question" : "questions"}
+            </p>
             <div className={styles.problemList}>
               {questions.map((question, index) => (
                 <button
@@ -345,10 +371,10 @@ export function CandidateAssessment({
           <div>
             {questions.length === 0 ? (
               <section className={styles.panel}>
-                <h2>Questions aren’t available yet</h2>
+                <h2>No questions are attached to this attempt</h2>
                 <p>
-                  Your assigned questions will appear here when the assessment
-                  service is available.
+                  Contact the hiring team so they can check the assessment
+                  assignment.
                 </p>
               </section>
             ) : (
@@ -501,10 +527,17 @@ export function CandidateAssessment({
             </p>
           </div>
         </div>
-      )}
+        ))}
       <div className={s.actions}>
-        <Link href="/candidate/applications" className={s.button}>
-          Back to application
+        <Link
+          href={
+            applicationId
+              ? `/candidate/applications/${resourceId(applicationId)}`
+              : "/candidate/applications"
+          }
+          className={s.button}
+        >
+          {applicationId ? "Back to application" : "Back to applications"}
         </Link>
       </div>
       {variant !== "questions" && <WorkspaceFooter />}

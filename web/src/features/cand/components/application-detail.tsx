@@ -23,6 +23,7 @@ import {
 } from "@/shared/ui/product-ui";
 import type { ApplicationDetail as ApplicationDetailData } from "../types/cand.types";
 import type { Interview } from "@/shared/lib/contract.types";
+import { assessmentNavigation } from "../lib/assessment-navigation";
 import styles from "./candidate.module.css";
 /** Application detail uses the existing ownership-checked candidate read handler. */
 export function ApplicationDetail({
@@ -47,15 +48,12 @@ export function ApplicationDetail({
     `/v1/applications/${resourceId(id)}/interviews`,
   );
   function assessmentLink(instance: AssessmentInstance) {
+    const navigation = assessmentNavigation(instance.status);
     return (
       <Link
-        href={`/candidate/assessments/${resourceId(instance.id)}?state=availability&application=${resourceId(id)}`}
+        href={`/candidate/assessments/${resourceId(instance.id)}?state=${navigation.state}&application=${resourceId(id)}`}
       >
-        {instance.status === "in_progress"
-          ? "Continue assessment"
-          : instance.status === "available"
-            ? "Open assessment"
-            : "Review assessment"}
+        {navigation.label}
       </Link>
     );
   }

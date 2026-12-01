@@ -407,16 +407,21 @@ export async function productFixtures(page: Page) {
           },
         ],
       };
-    else if (p.endsWith("/result"))
+    else if (p.endsWith("/assessments/results"))
       body = {
-        id: ids.application,
-        instanceId: ids.application,
-        passed: pageState !== "failed",
-        score: 82,
-        feedback: "Clear reasoning and strong implementation.",
-        feedbackIsAiGenerated: false,
-        disclosedAt: "2026-11-12T12:00:00Z",
-        scoredAt: "2026-11-12T12:00:00Z",
+        items: [
+          {
+            assessment_id: ids.application,
+            status: "evaluated",
+            outcome: { passed: pageState !== "failed" },
+            feedback: {
+              text: "Clear reasoning and strong implementation.",
+              strengths: ["Explained the tradeoffs"],
+              areas_for_improvement: [],
+              ai_generated: false,
+            },
+          },
+        ],
       };
     else if (p.match(/^\/v1\/assessment-instances\/[^/]+$/))
       body = {
