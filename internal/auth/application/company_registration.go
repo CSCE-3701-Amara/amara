@@ -14,17 +14,16 @@ import (
 )
 
 type CompanyRegistrationService struct {
-	repository  ports.CompanyRegistrationRepository
-	checker     ports.PasswordCompromiseChecker
-	now         func() time.Time
-	autoApprove bool
+	repository ports.CompanyRegistrationRepository
+	checker    ports.PasswordCompromiseChecker
+	now        func() time.Time
 }
 
-func NewCompanyRegistrationService(repository ports.CompanyRegistrationRepository, checker ports.PasswordCompromiseChecker, autoApprove bool) (*CompanyRegistrationService, error) {
+func NewCompanyRegistrationService(repository ports.CompanyRegistrationRepository, checker ports.PasswordCompromiseChecker) (*CompanyRegistrationService, error) {
 	if repository == nil || checker == nil {
 		return nil, errors.New("company registration dependencies must not be nil")
 	}
-	return &CompanyRegistrationService{repository: repository, checker: checker, now: time.Now, autoApprove: autoApprove}, nil
+	return &CompanyRegistrationService{repository: repository, checker: checker, now: time.Now}, nil
 }
 
 func (s *CompanyRegistrationService) Register(ctx context.Context, registration domain.CompanyRegistration) (domain.Account, error) {
@@ -63,7 +62,7 @@ func (s *CompanyRegistrationService) Register(ctx context.Context, registration 
 		CompanyName: registration.CompanyName, RegistrationNumber: registration.RegistrationNumber,
 		RequesterName: registration.RequesterName, Email: registration.Email,
 		PasswordHash: argon2.IDKey([]byte(registration.Password), salt, 3, 64*1024, 1, 32),
-		Salt:         salt, CreatedAt: s.now().UTC(), AutoApprove: s.autoApprove,
+		Salt:         salt, CreatedAt: s.now().UTC(),
 	})
 	if err != nil {
 		return domain.Account{}, fmt.Errorf("create company registration: %w", err)

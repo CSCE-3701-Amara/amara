@@ -2,7 +2,6 @@ package application
 
 import (
 	"context"
-	"maps"
 
 	"github.com/CSCE-3701-Amara/amara/internal/job/domain"
 	"github.com/CSCE-3701-Amara/amara/internal/job/ports"
@@ -16,16 +15,26 @@ func NewPostingReport(repository ports.PostingReportRepository) *PostingReport {
 	return &PostingReport{repository: repository}
 }
 
-func (s *PostingReport) CountByStatus(ctx context.Context) (map[string]int64, error) {
-	counts, err := s.repository.CountByStatus(ctx)
+func (s *PostingReport) Load(ctx context.Context) (domain.AdminReport, error) {
+	report, err := s.repository.Load(ctx)
 	if err != nil {
-		return nil, err
+		return domain.AdminReport{}, err
 	}
-	report := map[string]int64{
-		domain.PostingDraft:     0,
-		domain.PostingPublished: 0,
-		domain.PostingArchived:  0,
-	}
-	maps.Copy(report, counts)
+	report.CountsByStatus = withZeroStatuses(report.CountsByStatus, domain.PostingDraft, domain.PostingPublished, domain.PostingArchived)
+	report.ApplicationCountsByStatus = withZeroStatuses(report.ApplicationCountsByStatus, domain.ApplicationAdmitted, domain.ApplicationScreenedOut)
+	report.CompanyRegistrationCountsByStatus = withZeroStatuses(report.CompanyRegistrationCountsByStatus, "pending_review", "approved", "rejected")
+	report.AccountCounts = withZeroStatuses(report.AccountCounts, "companies", "candidates", "interviewers")
 	return report, nil
+}
+
+func withZeroStatuses(counts map[string]int64, statuses ...string) map[string]int64 {
+	if counts == nil {
+		counts = make(map[string]int64, len(statuses))
+	}
+	for _, status := range statuses {
+		if _, exists := counts[status]; !exists {
+			counts[status] = 0
+		}
+	}
+	return counts
 }

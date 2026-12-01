@@ -53,21 +53,13 @@ const createCompanyRegistration = `-- name: CreateCompanyRegistration :one
 WITH request AS (
     INSERT INTO auth_company_registration_requests
         (company_name, registration_number, email, password_hash, salt, status, created_at, reviewed_at, requester_name)
-    VALUES ($1, $2, $3, $4, $5,
-            CASE WHEN $6::boolean THEN 'approved' ELSE 'pending_review' END, $7::timestamp,
-            CASE WHEN $6::boolean THEN $7::timestamp END,
-            $8::text)
+    VALUES ($1, $2, $3, $4, $5, 'pending_review', $6::timestamp,
+            NULL,
+            $7::text)
     RETURNING id, company_name, email, password_hash, salt, status, created_at
-), company AS (
-    INSERT INTO companies (id, legal_name, email, password_hash, salt, approved, created_at)
-    SELECT id, company_name, email, password_hash, salt, TRUE, created_at
-    FROM request WHERE status = 'approved'
-    RETURNING id
 )
-SELECT request.id::text AS id, request.email,
-       (CASE WHEN company.id IS NOT NULL THEN 'active' ELSE request.status END)::text AS status,
-       request.created_at
-FROM request LEFT JOIN company ON company.id = request.id
+SELECT request.id::text AS id, request.email, request.status, request.created_at
+FROM request
 `
 
 type CreateCompanyRegistrationParams struct {
@@ -76,7 +68,6 @@ type CreateCompanyRegistrationParams struct {
 	Email              string
 	PasswordHash       []byte
 	Salt               []byte
-	AutoApprove        bool
 	CreatedAt          pgtype.Timestamp
 	RequesterName      pgtype.Text
 }
@@ -95,7 +86,6 @@ func (q *Queries) CreateCompanyRegistration(ctx context.Context, arg CreateCompa
 		arg.Email,
 		arg.PasswordHash,
 		arg.Salt,
-		arg.AutoApprove,
 		arg.CreatedAt,
 		arg.RequesterName,
 	)

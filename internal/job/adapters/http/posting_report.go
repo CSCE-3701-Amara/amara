@@ -26,7 +26,7 @@ func (h *PostingReportHandler) RegisterRoutes(group *gin.RouterGroup) {
 func (h *PostingReportHandler) getReport(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	ctx := c.Request.Context()
-	counts, err := h.report.CountByStatus(ctx)
+	report, err := h.report.Load(ctx)
 	if err != nil {
 		slog.ErrorContext(ctx, "generate job posting report", "request_id", httpserver.RequestID(ctx), "error", err)
 		httpserver.WriteProblem(c, httpserver.ProblemDetails{
@@ -36,5 +36,5 @@ func (h *PostingReportHandler) getReport(c *gin.Context) {
 		})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"countsByStatus": counts})
+	c.JSON(http.StatusOK, report)
 }

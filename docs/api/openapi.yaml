@@ -120,7 +120,7 @@ paths:
               $ref: '#/components/schemas/CompanyRegistrationRequest'
       responses:
         '201':
-          description: Request recorded as pending_review. Development deployments with explicit auto-approval enabled may return active.
+          description: Request recorded as pending_review. The company remains unavailable until a system administrator approves the registration.
           content:
             application/json:
               schema:
@@ -7173,15 +7173,15 @@ paths:
 
   /v1/admin/reports/job-postings:
     get:
-      summary: Count job postings by status
+      summary: Get platform-wide administrative analytics
       operationId: getAdministrativeJobPostingReport
       tags: [Administration]
-      description: System administrator only. Aggregates non-deleted postings across all companies by stored status. Postings with no stored status count as drafts.
+      description: System administrator only. Aggregates non-deleted postings, applications, company registration requests, and non-deleted account totals across the platform. Postings with no stored status count as drafts; applications with no stored status count as unknown.
       security:
         - SessionCookie: []
       responses:
         '200':
-          description: Posting counts from a single database snapshot.
+          description: Platform-wide administrative metrics.
           headers:
             Cache-Control:
               description: Prevents caching the administrative report.
@@ -12115,7 +12115,7 @@ components:
     AdministrativeJobPostingReport:
       type: object
       additionalProperties: false
-      required: [countsByStatus]
+      required: [countsByStatus, applicationCountsByStatus, companyRegistrationCountsByStatus, accountCounts]
       properties:
         countsByStatus:
           description: Counts keyed by posting status. Draft, published, and archived keys are present even when their counts are zero. Other stored statuses appear if present.
@@ -12129,6 +12129,30 @@ components:
             draft: 12
             published: 8
             archived: 3
+        applicationCountsByStatus:
+          description: Counts keyed by application status. Admitted and screened_out keys are present even when their counts are zero. Other stored statuses appear if present.
+          type: object
+          required: [admitted, screened_out]
+          additionalProperties:
+            type: integer
+            format: int64
+            minimum: 0
+        companyRegistrationCountsByStatus:
+          description: Counts keyed by company registration decision status.
+          type: object
+          required: [pending_review, approved, rejected]
+          additionalProperties:
+            type: integer
+            format: int64
+            minimum: 0
+        accountCounts:
+          description: Counts of non-deleted accounts by account type.
+          type: object
+          required: [companies, candidates, interviewers]
+          additionalProperties:
+            type: integer
+            format: int64
+            minimum: 0
 
     ManagedAccountPage:
       type: object
