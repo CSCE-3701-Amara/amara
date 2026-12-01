@@ -225,3 +225,30 @@ with `DATABASE_URL` set for the intended environment and the administrator passw
 standard input by your secret manager. The command creates an administrator account and prints its ID.
 Sign in through `POST /v1/auth/sessions` with the administrator email and password, then submit the
 same credentials with the MFA code delivered to that email.
+
+## Assessment IDE telemetry
+
+Candidates can opt in separately for each active coding attempt. The service
+accepts only event timestamps, event kinds, and paste sizes. Paste sizes are
+measured in UTF-16 code units and capped at 65,536. It associates
+events with the authenticated candidate's attempt. The browser retains pending
+events in memory during a connection interruption and retries while the
+workspace is open. Disabling telemetry deletes stored events for that attempt.
+
+Raw events expire seven days after receipt. The worker sweeps expired data
+hourly and removes expired consent records. Raw events are available to the
+backend and have no employer-facing endpoint. Apply the telemetry migration
+before deploying its API and worker.
+
+The integrity score awards 10 points per 250 pasted UTF-16 code units, capped
+at 60. A focus loss of at least five seconds adds 10 points if a qualifying
+paste follows within 30 seconds after focus returns, capped at 40. At most
+one focus bonus applies to each absence. Scores above 70 require manual
+review and attach paste sizes and corroborating focus-loss timestamps. The
+score is a review signal and does not change an application's hiring status.
+
+With the integrity review workflow enabled, candidates see a new notice and
+must opt in before their interactions are evaluated. Company reviewers see
+only submitted attempts that belong to their company and exceed the review
+threshold. Raw events and derived review evidence expire within the same
+seven-day window. Withdrawing consent deletes both.

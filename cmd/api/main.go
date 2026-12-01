@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	anadatabase "github.com/CSCE-3701-Amara/amara/internal/ana/adapters/database"
+	anahttp "github.com/CSCE-3701-Amara/amara/internal/ana/adapters/http"
 	"github.com/CSCE-3701-Amara/amara/internal/invw/adapters/judge0"
 	"log/slog"
 	"net/http"
@@ -262,6 +264,11 @@ func run() error {
 		},
 		moduleHandler.RegisterRoutes,
 		assessmentHandler.RegisterRoutes,
+		func(group *gin.RouterGroup) {
+			telemetry := anadatabase.NewIDETelemetry(dbSvc.Pool())
+			anahttp.RegisterIDETelemetry(group, telemetry, authRepo)
+			anahttp.RegisterIntegrityReviews(group, telemetry, authRepo)
+		},
 		taxonomyHandler.RegisterRoutes,
 		trackingHandler.RegisterRoutes,
 		credentialHandler.RegisterRoutes,
