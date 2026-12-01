@@ -12,7 +12,6 @@ import type {
 import type { RuntimePipelineDashboard } from "@/features/invw/types/runtime.types";
 import type { PipelineDraft } from "@/features/invw/types/invw.types";
 import {
-  ConfirmDialog,
   EmptyState,
   ProductHeading,
   Stats,
@@ -21,10 +20,20 @@ import {
 } from "@/shared/ui/product-ui";
 import e from "@/shared/ui/editor.module.css";
 import { PlannedRead } from "./planned-read";
+import s from "./hiring-applications.module.css";
+
+const MAX_COMPARISON_SIZE = 4;
 
 function identity(row: ApplicationScorecard) {
   return row.identity?.name || `Candidate ${row.anonymousIdentifier}`;
 }
+
+function stageStatus(status: string) {
+  return status
+    .replaceAll("_", " ")
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
 export function HiringApplications({
   id,
   view = "applications",
@@ -34,18 +43,45 @@ export function HiringApplications({
     "applications" | "finalists" | "comparison" | "scorecard" | "dashboard";
 }) {
   const params = useSearchParams();
-  const [selected, setSelected] = useState<string[]>([]);
+  const selectionKey = `${view}:${params.getAll("applicationId").join(",")}`;
+  const [selectionState, setSelectionState] = useState<{
+    key: string;
+    ids: string[];
+  }>({ key: "", ids: [] });
+  const selectionFromUrl =
+    view === "finalists"
+      ? [...new Set(params.getAll("applicationId"))].slice(
+          0,
+          MAX_COMPARISON_SIZE,
+        )
+      : [];
+  const selected =
+    selectionState.key === selectionKey
+      ? selectionState.ids
+      : selectionFromUrl;
   // The comparison page is its own route, so the finalists chosen elsewhere
   // arrive in its URL (at most four, matching the comparison layout).
-  const compared =
-    view === "comparison" ? params.getAll("applicationId").slice(0, 4) : [];
-  const compareQuery = new URLSearchParams(
-    selected.slice(0, 4).map((value) => ["applicationId", value]),
-  ).toString();
-  const [dialog, setDialog] = useState<string | null>(null);
+  const compared = view === "comparison" ? params.getAll("applicationId") : [];
+  const validComparison =
+    compared.length >= 2 &&
+    compared.length <= MAX_COMPARISON_SIZE &&
+    new Set(compared).size === compared.length;
+  const comparisonRouteQuery = new URLSearchParams();
+  selected.slice(0, MAX_COMPARISON_SIZE).forEach((applicationId) =>
+    comparisonRouteQuery.append("applicationId", applicationId),
+  );
+  const shortlistRouteQuery = new URLSearchParams();
+  compared.forEach((applicationId) =>
+    shortlistRouteQuery.append("applicationId", applicationId),
+  );
+  const comparisonApiQuery = new URLSearchParams({
+    applicationIds: compared.join(","),
+  }).toString();
   const [offset, setOffset] = useState(0);
   const pipeline = useApiResource<PipelineDraft>(
-    view === "comparison" ? `/v1/jobs/${resourceId(id)}/pipeline` : null,
+    view === "comparison" && validComparison
+      ? `/v1/jobs/${resourceId(id)}/pipeline`
+      : null,
   );
   const list = useApiResource<ManagedApplicationPage>(
     view === "applications"
@@ -63,8 +99,8 @@ export function HiringApplications({
       : null,
   );
   const comparisons = useApiResource<ApplicationScorecard[]>(
-    view === "comparison" && pipeline.data
-      ? `/v1/pipelines/${resourceId(pipeline.data.id)}/comparison${compared.length ? "?" + compared.map((value) => `applicationIds=${resourceId(value)}`).join("&") : ""}`
+    view === "comparison" && validComparison && pipeline.data
+      ? `/v1/pipelines/${resourceId(pipeline.data.id)}/comparison?${comparisonApiQuery}`
       : null,
   );
   const dashboard = useApiResource<RuntimePipelineDashboard>(
@@ -102,6 +138,19 @@ export function HiringApplications({
   const error = resources.find((r) => r.error)?.error;
   const loading = resources.some((r) => r.loading);
   const page = list.data?.pagination || finalists.data?.pagination;
+  function toggleFinalist(applicationId: string, checked: boolean) {
+    const next = checked
+      ? selected.length < MAX_COMPARISON_SIZE &&
+        !selected.includes(applicationId)
+        ? [...selected, applicationId]
+        : selected
+      : selected.filter((candidateId) => candidateId !== applicationId);
+    setSelectionState({ key: selectionKey, ids: next });
+  }
+  function changePage(nextOffset: number) {
+    setSelectionState({ key: selectionKey, ids: [] });
+    setOffset(nextOffset);
+  }
   const stageNames = [
     ...new Set(
       cards?.flatMap((row) => row.stages.map((stage) => stage.stageName)) || [],
@@ -128,19 +177,26 @@ export function HiringApplications({
             : undefined
         }
       />
-      <UnavailableNotice>
-        {view === "dashboard"
-          ? "Offer counts are not available yet. Select a stage to review its candidates."
-          : "This hiring view is not available yet. Recorded data can’t be changed. Identity stays hidden until the server authorizes its release."}
-      </UnavailableNotice>
+      {view === "dashboard" && (
+        <UnavailableNotice>
+          Offer counts are not available yet. Pipeline stage activity is shown
+          below.
+        </UnavailableNotice>
+      )}
+      {view !== "dashboard" && error?.status === 404 && (
+        <UnavailableNotice>
+          This hiring view isn’t available yet. Candidate identity stays hidden
+          until the server authorizes its release.
+        </UnavailableNotice>
+      )}
       <PlannedRead
         loading={loading}
         error={error}
         retry={() => resources.forEach((r) => r.reload())}
       />
-      <div className={e.tableWrap}>
-        {view === "applications" && (
-          <table className={e.table}>
+      <div className={`${e.tableWrap} ${s.tableWrap}`}>
+        {view === "applications" && list.data?.data.length ? (
+          <table className={`${e.table} ${s.mobileCards}`}>
             <thead>
               <tr>
                 <th scope="col">Application</th>
@@ -151,7 +207,7 @@ export function HiringApplications({
             <tbody>
               {list.data?.data.map((row) => (
                 <tr key={row.application.id}>
-                  <td>
+                  <td data-label="Applicant">
                     <Link
                       href={`/employer/applications/${resourceId(row.application.id)}/scorecard`}
                     >
@@ -159,8 +215,10 @@ export function HiringApplications({
                         `Candidate ${row.anonymousIdentifier || row.application.referenceNumber}`}
                     </Link>
                   </td>
-                  <td>{row.screeningSummary || row.application.status}</td>
-                  <td>
+                  <td data-label="Screening">
+                    {row.screeningSummary || stageStatus(row.application.status)}
+                  </td>
+                  <td data-label="Pipeline">
                     <Link
                       href={`/employer/applications/${resourceId(row.application.id)}/scorecard`}
                     >
@@ -171,9 +229,9 @@ export function HiringApplications({
               ))}
             </tbody>
           </table>
-        )}
-        {view === "finalists" && (
-          <table className={e.table}>
+        ) : null}
+        {view === "finalists" && cards?.length ? (
+          <table className={`${e.table} ${s.mobileCards}`}>
             <thead>
               <tr>
                 {ranking && <th scope="col">Display order</th>}
@@ -186,31 +244,33 @@ export function HiringApplications({
             <tbody>
               {cards?.map((row, index) => (
                 <tr key={row.applicationId}>
-                  {ranking && <td>{offset + index + 1}</td>}
-                  <td>{identity(row)}</td>
-                  <td>
+                  {ranking && (
+                    <td data-label="Display order">{offset + index + 1}</td>
+                  )}
+                  <td data-label="Finalist">{identity(row)}</td>
+                  <td data-label="Mean score">
                     {row.meanScore === null || row.meanScore === undefined
                       ? "Pending"
                       : `${row.meanScore} / 100`}
                   </td>
-                  <td>
+                  <td data-label="Selection">
                     <label className={e.check}>
                       <input
                         type="checkbox"
                         aria-label={`Select ${identity(row)}`}
                         checked={selected.includes(row.applicationId)}
+                        disabled={
+                          !selected.includes(row.applicationId) &&
+                          selected.length >= MAX_COMPARISON_SIZE
+                        }
                         onChange={(event) =>
-                          setSelected((ids) =>
-                            event.target.checked
-                              ? [...ids, row.applicationId]
-                              : ids.filter((x) => x !== row.applicationId),
-                          )
+                          toggleFinalist(row.applicationId, event.target.checked)
                         }
                       />
                       Select
                     </label>
                   </td>
-                  <td>
+                  <td data-label="Offer">
                     <Link
                       href={`/employer/offers/new?application=${resourceId(row.applicationId)}`}
                     >
@@ -221,42 +281,50 @@ export function HiringApplications({
               ))}
             </tbody>
           </table>
-        )}
-        {view === "comparison" && (
-          <table className={e.table}>
-            <thead>
-              <tr>
-                <th scope="col">Stage / measure</th>
-                {cards?.slice(0, 4).map((row) => (
-                  <th scope="col" key={row.applicationId}>
-                    {identity(row)}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {stageNames.map((name) => (
-                <tr key={name}>
-                  <th scope="row">{name}</th>
-                  {cards?.slice(0, 4).map((row) => {
-                    const stage = row.stages.find(
-                      (stage) => stage.stageName === name,
-                    );
-                    return (
-                      <td key={row.applicationId}>
-                        {stage?.score === null || stage?.score === undefined
-                          ? stage?.status || "Not available"
-                          : `${stage.score} / 100`}
-                      </td>
-                    );
-                  })}
+        ) : null}
+        {view === "comparison" && validComparison && comparisons.data?.length ? (
+          <>
+            <p className={s.comparisonHint}>
+              On smaller screens, scroll sideways to view every selected
+              candidate.
+            </p>
+            <table className={`${e.table} ${s.comparisonTable}`}>
+              <thead>
+                <tr>
+                  <th scope="col">Stage / measure</th>
+                  {cards?.map((row) => (
+                    <th scope="col" key={row.applicationId}>
+                      {identity(row)}
+                    </th>
+                  ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-        {view === "scorecard" && (
-          <table className={e.table}>
+              </thead>
+              <tbody>
+                {stageNames.map((name) => (
+                  <tr key={name}>
+                    <th scope="row">{name}</th>
+                    {cards?.map((row) => {
+                      const stage = row.stages.find(
+                        (item) => item.stageName === name,
+                      );
+                      return (
+                        <td key={row.applicationId}>
+                          {stage?.score === null || stage?.score === undefined
+                            ? stage?.status
+                              ? stageStatus(stage.status)
+                              : "Not available"
+                            : `${stage.score} / 100`}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
+        ) : null}
+        {view === "scorecard" && scorecard.data?.stages.length ? (
+          <table className={`${e.table} ${s.mobileCards}`}>
             <thead>
               <tr>
                 <th scope="col">Stage</th>
@@ -267,16 +335,16 @@ export function HiringApplications({
             <tbody>
               {scorecard.data?.stages.map((stage) => (
                 <tr key={stage.stageId}>
-                  <td>{stage.stageName}</td>
-                  <td>{stage.status.replaceAll("_", " ")}</td>
-                  <td>{stage.score ?? "—"}</td>
+                  <td data-label="Stage">{stage.stageName}</td>
+                  <td data-label="Outcome">{stageStatus(stage.status)}</td>
+                  <td data-label="Score">{stage.score ?? "—"}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-        )}
-        {view === "dashboard" && (
-          <table className={e.table}>
+        ) : null}
+        {view === "dashboard" && dashboard.data?.stages.length ? (
+          <table className={`${e.table} ${s.mobileCards}`}>
             <thead>
               <tr>
                 <th scope="col">Stage</th>
@@ -288,55 +356,128 @@ export function HiringApplications({
             <tbody>
               {dashboard.data?.stages.map((stage) => (
                 <tr key={stage.id}>
-                  <td>
+                  <td data-label="Stage">
                     <Link
                       href={`/employer/pipelines/${resourceId(id)}/candidates?stage=${resourceId(stage.id)}`}
                     >
                       {stage.name}
                     </Link>
                   </td>
-                  <td>{stage.active}</td>
-                  <td>{stage.passed}</td>
-                  <td>{stage.rejected}</td>
+                  <td data-label="Active">{stage.active}</td>
+                  <td data-label="Passed">{stage.passed}</td>
+                  <td data-label="Rejected">{stage.rejected}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-        )}
+        ) : null}
       </div>
-      {!loading &&
+      {view === "applications" &&
+        !loading &&
         !error &&
-        !list.data?.data.length &&
-        !cards?.length &&
-        !scorecard.data &&
-        !dashboard.data && (
+        list.data &&
+        !list.data.data.length && (
           <EmptyState
-            title="No records available"
-            description="This view will display authorized records when the service becomes available."
+            title="No applications yet"
+            description="Applications for this posting will appear here when candidates apply."
           />
         )}
-      {view === "scorecard" && (
+      {view === "finalists" &&
+        !loading &&
+        !error &&
+        finalists.data &&
+        !finalists.data.data.length && (
+          <EmptyState
+            title="No finalists yet"
+            description="Candidates appear here after passing every path in the hiring pipeline."
+          />
+        )}
+      {view === "comparison" && !validComparison && (
+        <EmptyState
+          title="Choose finalists to compare"
+          description="Select between two and four finalists to compare their completed stage results."
+        >
+          <Link href={`/employer/jobs/${resourceId(id)}/finalists`}>
+            Open finalist shortlist
+          </Link>
+        </EmptyState>
+      )}
+      {view === "comparison" &&
+        validComparison &&
+        !loading &&
+        !error &&
+        comparisons.data &&
+        !comparisons.data.length && (
+          <EmptyState
+            title="No comparison data available"
+            description="These finalists do not have completed stage results to compare yet."
+          />
+        )}
+      {view === "comparison" &&
+        validComparison &&
+        !loading &&
+        !error &&
+        comparisons.data?.length &&
+        !stageNames.length && (
+          <EmptyState
+            title="No stage results yet"
+            description="Completed stage results will appear here as candidates move through the pipeline."
+          />
+        )}
+      {view === "scorecard" &&
+        !loading &&
+        !error &&
+        scorecard.data &&
+        !scorecard.data.stages.length && (
+          <EmptyState
+            title="No stage results yet"
+            description="This application has no completed pipeline stages to review."
+          />
+        )}
+      {view === "dashboard" &&
+        !loading &&
+        !error &&
+        dashboard.data &&
+        !dashboard.data.stages.length && (
+          <EmptyState
+            title="No pipeline stages yet"
+            description="Publish a pipeline to review candidate progress by stage."
+          />
+        )}
+      {view === "scorecard" && scorecard.data && (
         <section className={e.section}>
           <h2>Application record</h2>
-          <p>Identity is hidden until the configured reveal point.</p>
+          <p>
+            {scorecard.data.identity?.name
+              ? "Candidate identity is available to this hiring team."
+              : "Candidate identity stays hidden until the configured reveal point."}
+          </p>
           {scorecard.data?.insightsAreSystemGenerated && (
             <p>These insights are system generated and support human review.</p>
           )}
-          <h3>Strengths</h3>
-          <ul>
-            {scorecard.data?.strengths?.map((text) => (
-              <li key={text}>{text}</li>
-            ))}
-          </ul>
-          <h3>Areas for development</h3>
-          <ul>
-            {scorecard.data?.areasForDevelopment?.map((text) => (
-              <li key={text}>{text}</li>
-            ))}
-          </ul>
+          {scorecard.data.strengths?.length ? (
+            <>
+              <h3>Strengths</h3>
+              <ul>
+                {scorecard.data.strengths.map((text) => (
+                  <li key={text}>{text}</li>
+                ))}
+              </ul>
+            </>
+          ) : null}
+          {scorecard.data.areasForDevelopment?.length ? (
+            <>
+              <h3>Areas for development</h3>
+              <ul>
+                {scorecard.data.areasForDevelopment.map((text) => (
+                  <li key={text}>{text}</li>
+                ))}
+              </ul>
+            </>
+          ) : null}
         </section>
       )}
-      {view === "dashboard" && (
+      {view === "dashboard" && dashboard.data && (
         <>
           <h2>Offers</h2>
           <Stats
@@ -357,69 +498,96 @@ export function HiringApplications({
           />
         </>
       )}
-      {page && (
-        <div className={e.actions}>
+      {page && page.total > page.limit && (
+        <nav className={`${e.actions} ${s.pagination}`} aria-label="Result pages">
+          <span>
+            Page {Math.floor(page.offset / page.limit) + 1} of{" "}
+            {Math.ceil(page.total / page.limit)}
+          </span>
           <button
-            disabled={!offset}
-            onClick={() => setOffset((n) => Math.max(0, n - 20))}
+            disabled={page.offset === 0}
+            onClick={() => changePage(Math.max(0, offset - page.limit))}
           >
             Previous page
           </button>
           <button
-            disabled={offset + 20 >= page.total}
-            onClick={() => setOffset((n) => n + 20)}
+            disabled={offset + page.limit >= page.total}
+            onClick={() => changePage(offset + page.limit)}
           >
             Next page
           </button>
-        </div>
+        </nav>
+      )}
+      {view === "finalists" && finalists.data?.data.length ? (
+        <>
+          <p className={s.selectionStatus} role="status">
+            {selected.length === 0
+              ? "Select 2–4 finalists to compare."
+              : selected.length === 1
+                ? "1 finalist selected. Select one more to compare."
+                : selected.length === MAX_COMPARISON_SIZE
+                  ? `${MAX_COMPARISON_SIZE} finalists selected. Remove one to select another.`
+                  : `${selected.length} finalists selected. You can select up to ${MAX_COMPARISON_SIZE}.`}
+          </p>
+          {selected.length > 0 && (
+            <p className={s.actionNote} role="note">
+              Finalist rejection is not available yet. Selections are used to
+              compare candidates.
+            </p>
+          )}
+        </>
+      ) : null}
+      {view === "finalists" && ranking && (
+        <p className={s.actionNote} role="note">
+          This list follows the current score order. Saving a manual ranking is
+          not available yet.
+        </p>
       )}
       <div className={e.actions}>
         <Link href="/employer/jobs">Back to postings</Link>
-        {view !== "scorecard" && (
+        {view === "applications" && (
+          <Link href={`/employer/jobs/${resourceId(id)}/finalists`}>
+            View finalists
+          </Link>
+        )}
+        {view === "finalists" && (
           <>
             <Link href={`/employer/jobs/${resourceId(id)}/applications`}>
               View applications
             </Link>
             <Link
-              href={`/employer/jobs/${resourceId(id)}/comparison${compareQuery ? "?" + compareQuery : ""}`}
+              href={`/employer/jobs/${resourceId(id)}/finalists${ranking ? "" : "?state=ranking"}`}
             >
-              {selected.length
-                ? `Compare ${Math.min(selected.length, 4)} selected`
-                : "Compare applications"}
+              {ranking ? "Back to shortlist" : "View score ranking"}
             </Link>
-            <Link
-              href={`/employer/jobs/${resourceId(id)}/finalists?state=ranking`}
-            >
-              Rank finalists
+            {selected.length >= 2 && (
+              <Link
+                href={`/employer/jobs/${resourceId(id)}/comparison?${comparisonRouteQuery}`}
+              >
+                Compare {selected.length} finalists
+              </Link>
+            )}
+          </>
+        )}
+        {view === "comparison" && validComparison && (
+          <Link
+            href={`/employer/jobs/${resourceId(id)}/finalists?${shortlistRouteQuery}`}
+          >
+            Back to finalist shortlist
+          </Link>
+        )}
+        {view === "dashboard" && (
+          <>
+            <Link href={`/employer/jobs/${resourceId(id)}/applications`}>
+              View applications
+            </Link>
+            <Link href={`/employer/jobs/${resourceId(id)}/finalists`}>
+              View finalists
             </Link>
           </>
         )}
-        {view === "finalists" && (
-          <button
-            disabled={!selected.length}
-            onClick={() => setDialog("reject")}
-          >
-            Review rejection
-          </button>
-        )}
-        {ranking && <button disabled>Save ranking</button>}
       </div>
       <WorkspaceFooter />
-      {dialog && (
-        <ConfirmDialog
-          title={
-            dialog === "bulk-reject"
-              ? "Reject selected finalists?"
-              : "Reject this finalist?"
-          }
-          description="Rejection closes the selected applications. Review each scorecard before recording a hiring decision."
-          confirmLabel="Reject finalist"
-          intent="danger"
-          reason
-          unavailable="Finalist rejection is not available yet."
-          onClose={() => setDialog(null)}
-        />
-      )}
     </>
   );
 }
