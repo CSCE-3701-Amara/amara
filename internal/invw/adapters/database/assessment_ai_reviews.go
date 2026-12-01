@@ -95,8 +95,14 @@ func (r *AssessmentRepository) QueueAssessmentAIReview(ctx context.Context, atte
 		JOIN job_postings j ON j.id=app.posting_id
 		CROSS JOIN LATERAL (`+snapshotQuestions+`) q
 		WHERE a.id=$1::uuid AND q.id=$2::uuid AND j.company_id=$3::uuid
-			AND ($4='' OR EXISTS(SELECT 1 FROM assessment_review_assignments ra
-				WHERE ra.attempt_id=a.id AND ra.company_id=j.company_id AND ra.interviewer_id::text=$4))
+			AND ($4='' OR (EXISTS(SELECT 1 FROM interviewers reviewer
+                WHERE reviewer.id::text=$4 AND reviewer.company_id=j.company_id
+                    AND reviewer.account_status='active' AND reviewer.deleted_at IS NULL AND reviewer.deactivated_at IS NULL)
+                AND coalesce((SELECT CASE WHEN qra.attempt_id IS NOT NULL THEN qra.interviewer_id::text=$4
+                    ELSE ra.interviewer_id::text=$4 END
+                    FROM (SELECT 1) singleton
+                    LEFT JOIN assessment_question_review_assignments qra ON qra.attempt_id=a.id AND qra.question_id=q.id AND qra.company_id=j.company_id
+                    LEFT JOIN assessment_review_assignments ra ON ra.attempt_id=a.id AND ra.company_id=j.company_id),false)))
 		FOR UPDATE OF a`, attempt, question, company, reviewer).Scan(&consent, &eligible)
 	if err != nil {
 		return AssessmentAIReviewJob{}, err
@@ -152,8 +158,14 @@ func (r *AssessmentRepository) AssessmentAIReviewsForAttempt(ctx context.Context
 		JOIN applications app ON app.id=pe.application_id
 		JOIN job_postings posting ON posting.id=app.posting_id
 		WHERE j.attempt_id=$1::uuid AND j.company_id=$2::uuid AND posting.company_id=$2::uuid
-			AND ($3='' OR EXISTS(SELECT 1 FROM assessment_review_assignments ra
-				WHERE ra.attempt_id=a.id AND ra.company_id=posting.company_id AND ra.interviewer_id::text=$3))
+			AND ($3='' OR (EXISTS(SELECT 1 FROM interviewers reviewer
+                WHERE reviewer.id::text=$3 AND reviewer.company_id=posting.company_id
+                    AND reviewer.account_status='active' AND reviewer.deleted_at IS NULL AND reviewer.deactivated_at IS NULL)
+                AND coalesce((SELECT CASE WHEN qra.attempt_id IS NOT NULL THEN qra.interviewer_id::text=$3
+                    ELSE ra.interviewer_id::text=$3 END
+                    FROM (SELECT 1) singleton
+                    LEFT JOIN assessment_question_review_assignments qra ON qra.attempt_id=a.id AND qra.question_id=j.question_id AND qra.company_id=posting.company_id
+                    LEFT JOIN assessment_review_assignments ra ON ra.attempt_id=a.id AND ra.company_id=posting.company_id),false)))
 		ORDER BY j.created_at,j.question_id`, attempt, company, reviewer)
 	if err != nil {
 		return nil, err
@@ -183,8 +195,16 @@ func (r *AssessmentRepository) SaveAssessmentAIFeedbackDraft(ctx context.Context
 			AND EXISTS(SELECT 1 FROM assessment_ai_review_jobs job WHERE job.attempt_id=a.id AND job.status='completed')
 			AND NOT EXISTS(SELECT 1 FROM assessment_results result JOIN assessment_instances i ON i.id=result.instance_id
 				WHERE i.id=a.instance_id AND result.is_disclosed IS TRUE)
-			AND ($3='' OR EXISTS(SELECT 1 FROM assessment_review_assignments ra
-				WHERE ra.attempt_id=a.id AND ra.company_id=posting.company_id AND ra.interviewer_id::text=$3))`,
+			AND ($3='' OR (EXISTS(SELECT 1 FROM interviewers reviewer
+                WHERE reviewer.id::text=$3 AND reviewer.company_id=posting.company_id
+                    AND reviewer.account_status='active' AND reviewer.deleted_at IS NULL AND reviewer.deactivated_at IS NULL)
+                AND cardinality(d.source_job_ids)>0
+                AND NOT EXISTS(SELECT 1 FROM assessment_ai_review_jobs job
+                    LEFT JOIN assessment_question_review_assignments qra ON qra.attempt_id=a.id AND qra.question_id=job.question_id AND qra.company_id=posting.company_id
+                    LEFT JOIN assessment_review_assignments ra ON ra.attempt_id=a.id AND ra.company_id=posting.company_id
+                    WHERE job.id=ANY(d.source_job_ids)
+                        AND NOT coalesce(CASE WHEN qra.attempt_id IS NOT NULL THEN qra.interviewer_id::text=$3
+                            ELSE ra.interviewer_id::text=$3 END,false))))`,
 		attempt, company, reviewer, draft)
 	if err != nil {
 		return err
@@ -206,8 +226,16 @@ func (r *AssessmentRepository) AssessmentAIFeedbackDraft(ctx context.Context, at
 		JOIN applications app ON app.id=pe.application_id
 		JOIN job_postings posting ON posting.id=app.posting_id
 		WHERE d.attempt_id=$1::uuid AND d.company_id=$2::uuid AND posting.company_id=$2::uuid
-			AND ($3='' OR EXISTS(SELECT 1 FROM assessment_review_assignments ra
-				WHERE ra.attempt_id=a.id AND ra.company_id=posting.company_id AND ra.interviewer_id::text=$3))`,
+			AND ($3='' OR (EXISTS(SELECT 1 FROM interviewers reviewer
+                WHERE reviewer.id::text=$3 AND reviewer.company_id=posting.company_id
+                    AND reviewer.account_status='active' AND reviewer.deleted_at IS NULL AND reviewer.deactivated_at IS NULL)
+                AND cardinality(d.source_job_ids)>0
+                AND NOT EXISTS(SELECT 1 FROM assessment_ai_review_jobs job
+                    LEFT JOIN assessment_question_review_assignments qra ON qra.attempt_id=a.id AND qra.question_id=job.question_id AND qra.company_id=posting.company_id
+                    LEFT JOIN assessment_review_assignments ra ON ra.attempt_id=a.id AND ra.company_id=posting.company_id
+                    WHERE job.id=ANY(d.source_job_ids)
+                        AND NOT coalesce(CASE WHEN qra.attempt_id IS NOT NULL THEN qra.interviewer_id::text=$3
+                            ELSE ra.interviewer_id::text=$3 END,false))))`,
 		attempt, company, reviewer).Scan(&draft.AttemptID, &draft.AnonymousIdentifier, &draft.Draft, &draft.UpdatedAt)
 	if err != nil {
 		return AssessmentAIFeedbackDraft{}, err

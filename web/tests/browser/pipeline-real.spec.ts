@@ -48,12 +48,14 @@ test("a published graph admits a candidate who saves and submits an assessment",
   await page.getByLabel("Opens at").fill(localDateTime(-60 * 60_000));
   await page.getByLabel("Deadline").fill(localDateTime(24 * 60 * 60_000));
   await page.getByLabel("Browser assessment · Behavioral").check();
+  await page.getByLabel("Browser grader", { exact: true }).check();
   for (const name of ["Second assessment", "Third assessment"]) {
     await page.getByRole("button", { name: "Add stage", exact: true }).click();
     await page.getByLabel("Name", { exact: true }).fill(name);
     await page.getByLabel("Opens at").fill(localDateTime(-60 * 60_000));
     await page.getByLabel("Deadline").fill(localDateTime(24 * 60 * 60_000));
     await page.getByLabel("Browser assessment · Behavioral").check();
+    await page.getByLabel("Browser grader", { exact: true }).check();
   }
   await page.getByRole("button", { name: /^First assessment,/ }).click();
   for (const name of ["Second assessment", "Third assessment"]) {
