@@ -862,7 +862,7 @@ function AuthScreen({
                 Back to sign-in
               </button>
             </form>
-          ) : state === "reset-password" ? (
+          ) : state === "reset-requested" || state === "reset-password" ? (
             <form onSubmit={submitPasswordReset} noValidate aria-busy={busy}>
               <FormField
                 id="resetCode"
@@ -1001,11 +1001,7 @@ function AuthScreen({
             <button
               className={styles.stateAction}
               onClick={() => {
-                if (
-                  registration ||
-                  state === "reset-requested" ||
-                  state === "reset-complete"
-                )
+                if (registration || state === "reset-complete")
                   router.push(loginHref);
                 else backToForm();
               }}

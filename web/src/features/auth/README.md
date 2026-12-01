@@ -37,7 +37,9 @@ The rate-limit state respects the server's `Retry-After` header.
 The login screen links to a self-serve password reset request. It returns the
 same confirmation for every email; eligible active accounts receive a
 single-use code valid for 30 minutes, with at most one code request per account
-per minute. `/reset-password` redeems the code and replaces the password for
+per minute. The confirmation screen shows fields for the emailed code and new
+password, so the reset can be completed without leaving the flow. The same form
+is available directly at `/reset-password` and replaces the password for
 candidate, interviewer, company, or system administrator accounts. A successful
 reset revokes existing sessions and preserves MFA and account state.
 
