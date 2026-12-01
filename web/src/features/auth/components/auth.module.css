@@ -36,14 +36,6 @@
   padding-block: 40px;
 }
 
-.eyebrow {
-  margin: 0 0 20px;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: .06em;
-  text-transform: uppercase;
-}
-
 .pitch h2 {
   font-family: var(--font-funnel-display), sans-serif;
   font-size: clamp(44px, 4.5vw, 72px);
@@ -565,10 +557,6 @@
   }
   .pitch h2 br {
     display: none;
-  }
-  .eyebrow {
-    font-size: 11px;
-    margin-bottom: 12px;
   }
   .description {
     font-size: 15px;
