@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	anadatabase "github.com/CSCE-3701-Amara/amara/internal/ana/adapters/database"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -177,14 +178,19 @@ func (r *AssessmentRepository) SaveAnswer(ctx context.Context, candidate, attemp
 // Evaluator integrations call FinalizeEvidence directly. Human callers are scoped
 // to their posting and can only provide evidence for human-evaluated questions.
 type QuestionEvidence struct {
-	QuestionID  string `json:"questionId"`
-	PassedCases *int   `json:"passedCases,omitempty"`
-	TotalCases  *int   `json:"totalCases,omitempty"`
-	Score       *int   `json:"score,omitempty"`
-	Notes       string `json:"notes,omitempty"`
+	QuestionID         string   `json:"questionId"`
+	PassedCases        *int     `json:"passedCases,omitempty"`
+	TotalCases         *int     `json:"totalCases,omitempty"`
+	TestCaseRuntimesMs []*int64 `json:"testCaseRuntimesMs,omitempty"`
+	Score              *int     `json:"score,omitempty"`
+	Notes              string   `json:"notes,omitempty"`
 }
 
 func (r *AssessmentRepository) FinalizeEvidence(ctx context.Context, attemptID, company string, evidence []QuestionEvidence) error {
+	return r.finalizeEvidence(ctx, attemptID, company, evidence, nil)
+}
+
+func (r *AssessmentRepository) finalizeEvidence(ctx context.Context, attemptID, company string, evidence []QuestionEvidence, analytics *submittedCodeAnalytics) error {
 	if len(evidence) == 0 {
 		return ErrAssessmentConflict
 	}
@@ -216,9 +222,13 @@ func (r *AssessmentRepository) FinalizeEvidence(ctx context.Context, attemptID, 
 		return err
 	}
 	var lockedID string
-	if err := tx.QueryRow(ctx, `SELECT id::text FROM assessment_attempts WHERE id = $1::uuid FOR UPDATE`,
-		attemptID).Scan(&lockedID); err != nil {
+	var currentLease *time.Time
+	if err := tx.QueryRow(ctx, `SELECT id::text, code_grading_retry_at FROM assessment_attempts WHERE id = $1::uuid FOR UPDATE`,
+		attemptID).Scan(&lockedID, &currentLease); err != nil {
 		return err
+	}
+	if analytics != nil && (currentLease == nil || !currentLease.Equal(analytics.Lease)) {
+		return ErrAssessmentConflict
 	}
 	var finalized bool
 	err = tx.QueryRow(ctx, `
@@ -255,7 +265,7 @@ func (r *AssessmentRepository) FinalizeEvidence(ctx context.Context, attemptID, 
 							OR (e.item->>'totalCases')::int IS DISTINCT FROM jsonb_array_length(q.question->'test_cases')
 							OR NOT coalesce((e.item->>'passedCases')::int BETWEEN 0 AND (e.item->>'totalCases')::int, false)
 						ELSE
-							e.item ? 'passedCases' OR e.item ? 'totalCases'
+							e.item ? 'passedCases' OR e.item ? 'totalCases' OR e.item ? 'testCaseRuntimesMs'
 							OR ((`+behavioralQuestion+`) = (e.item ? 'score'))
 						END
 				)
@@ -282,6 +292,14 @@ func (r *AssessmentRepository) FinalizeEvidence(ctx context.Context, attemptID, 
 	}
 	if err := persistAssessmentResult(ctx, tx, attemptID); err != nil {
 		return fmt.Errorf("persist finalized assessment result: %w", err)
+	}
+	if analytics != nil {
+		if err := anadatabase.SaveTechnicalScorecard(ctx, tx, attemptID, analytics.Scorecard); err != nil {
+			return fmt.Errorf("persist technical scorecard: %w", err)
+		}
+		if err := anadatabase.SaveExecutionMetrics(ctx, tx, attemptID, analytics.Execution); err != nil {
+			return fmt.Errorf("persist execution metrics: %w", err)
+		}
 	}
 	return tx.Commit(ctx)
 }

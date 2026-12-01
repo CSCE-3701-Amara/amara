@@ -112,6 +112,18 @@ Use your actual project ID, environment slug, and folder. Set `APP_ENV=productio
 in the production environment. No project ID or credentials are preconfigured.
 Restart the API after changing injected values so it reads the new configuration.
 
+## Candidate evaluation PDF
+
+Hiring managers can download an evaluation PDF from the application scorecard
+after submitted coding attempts have been scored. If an attempt exceeds the
+integrity threshold, the review must be marked complete before export. The PDF
+uses the anonymous candidate reference until the pipeline's identity reveal.
+Behavioral scoring appears as unavailable until its separate data source ships.
+
+The report routes require the analytics scorecard, execution, integrity, and
+report notification migrations. If rendering fails, Amara retries up to three
+times and posts an error on the application scorecard.
+
 ## Configuration
 
 [.env.example](.env.example) lists non-secret settings and development values.
@@ -146,6 +158,19 @@ It sends candidate source and test inputs to Judge0 and compares stdout with
 expected outputs in Amara. Comparison normalizes CRLF and ignores trailing
 newlines. Blank answers earn zero passed cases. Provider errors leave the
 attempt pending for retry, which reruns the attempt's cases.
+
+The worker writes an ANA technical scorecard when it finalizes code grading.
+The scorecard uses the unweighted percentage of passed test cases across the
+attempt, rounded to the nearest whole percent. A sandbox runtime crash sets
+that analytical score to 0% and records the question, test-case position, and
+sandbox status for review. The scorecard adds no advancement or rejection rule.
+Attempts graded before this migration receive a scorecard if later regraded.
+The worker also stores the slowest measured case runtime, peak measured memory,
+the static complexity estimate for each answer, and timeout or runtime status by
+case. It preserves measurements from failed executions and represents missing
+measurements as unknown. Source, inputs, and sandbox output are excluded from
+analytics records.
+
 For mixed attempts that require human scores, the company submits evidence for
 all non-code questions to the assessment evaluation endpoint. The worker then
 combines that evidence with Judge0 case counts and finalizes the attempt.

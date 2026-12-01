@@ -4372,6 +4372,61 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /v1/applications/{applicationId}/evaluation-report:
+    parameters:
+      - name: applicationId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      summary: Download the candidate evaluation PDF
+      operationId: downloadCandidateEvaluationReport
+      description: Requires company ownership, completed coding metrics, and review of any flagged integrity score.
+      tags: [Assessments]
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Private evaluation report. Candidate references follow pipeline anonymity rules.
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          description: PDF rendering retries were exhausted.
+
+  /v1/applications/{applicationId}/evaluation-report/notification:
+    parameters:
+      - name: applicationId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      summary: Read the last evaluation report failure notification
+      operationId: getCandidateEvaluationReportNotification
+      tags: [Assessments]
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Timestamp of the latest unresolved failure or null.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [failedAt]
+                properties:
+                  failedAt: { type: string, format: date-time, nullable: true }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   /v1/applications/{applicationId}/scorecard:
     parameters:
       - $ref: '#/components/parameters/ApplicationId'
@@ -5188,6 +5243,8 @@ paths:
       responses:
         '200':
           description: Owning-company view of submitted responses, question identities and available evaluation evidence.
+            Graded code evidence can include testCaseRuntimesMs, an array of elapsed sandbox milliseconds in
+            test-case order. A null entry means the sandbox supplied no timing for that execution.
         '404':
           $ref: '#/components/responses/NotFound'
     post:
@@ -7336,11 +7393,26 @@ paths:
                 required:
                 - stdout
                 - succeeded
+                - runtimeMs
+                - peakMemoryBytes
+                - complexityEstimate
                 properties:
                   stdout:
                     type: string
                   succeeded:
                     type: boolean
+                  runtimeMs:
+                    type: [integer, 'null']
+                    minimum: 0
+                    description: Elapsed execution time measured by the sandbox and rounded to the nearest millisecond.
+                      Excludes queueing and polling. Null when no measurement is available.
+                  peakMemoryBytes:
+                    type: [integer, 'null']
+                    minimum: 0
+                    description: Peak memory measured by the sandbox, in bytes. Null when unavailable.
+                  complexityEstimate:
+                    type: string
+                    description: Static approximation of source complexity or Unknown when unavailable.
         '409':
           $ref: '#/components/responses/Conflict'
         '429':
