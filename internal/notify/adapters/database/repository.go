@@ -311,7 +311,7 @@ FROM notices ON CONFLICT(event_key) DO NOTHING`
 const interviewReminderSQL = `
 WITH due AS (
  SELECT i.id,i.scheduled_start_at,i.candidate_email,c.email candidate_account_email,a.cand_id,pe.application_id,
-  co.name company_name,j.title,reminder.hours
+  coalesce(nullif(co.display_name,''),co.legal_name) company_name,j.title,reminder.hours
  FROM interviews i JOIN stage_executions se ON se.id=i.stage_execution_id JOIN pipeline_executions pe ON pe.id=se.pipeline_execution_id
  JOIN applications a ON a.id=pe.application_id JOIN candidates c ON c.id=a.cand_id
  JOIN job_postings j ON j.id=a.posting_id JOIN companies co ON co.id=j.company_id
@@ -340,7 +340,7 @@ FROM recipients ON CONFLICT(event_key) DO NOTHING`
 
 const scorecardReminderSQL = `
 WITH due AS (
- SELECT i.id,i.updated_at,i.scheduled_start_at,a.application_id,j.title,j.company_id,co.email company_email,
+ SELECT i.id,i.updated_at,i.scheduled_start_at,a.id application_id,j.title,j.company_id,co.email company_email,
   CASE WHEN i.updated_at<=statement_timestamp()-interval '48 hours' THEN 48 ELSE 24 END AS reminder_hours
  FROM interviews i JOIN stage_executions se ON se.id=i.stage_execution_id JOIN pipeline_executions pe ON pe.id=se.pipeline_execution_id
  JOIN applications a ON a.id=pe.application_id JOIN job_postings j ON j.id=a.posting_id JOIN companies co ON co.id=j.company_id
