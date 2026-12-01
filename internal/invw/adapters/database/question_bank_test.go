@@ -78,3 +78,56 @@ func TestQuestionBankPinsImmutablePublishedRevisionsAndSeedsCatalog(t *testing.T
 		t.Fatalf("pinned question changed: %+v", pinned.Questions)
 	}
 }
+
+func TestQuestionBankTablesDenyDirectSupabaseAPIAccess(t *testing.T) {
+	pool := testutil.Postgres(t)
+	ctx := t.Context()
+	tables := []string{"question_bank_items", "question_bank_revisions", "assessment_review_assignments"}
+	apiRoles := []string{"anon", "authenticated"}
+	privileges := []string{"SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER"}
+
+	for _, table := range tables {
+		t.Run(table, func(t *testing.T) {
+			var rowSecurity, publicAccess bool
+			if err := pool.QueryRow(ctx, `SELECT c.relrowsecurity, EXISTS (
+				SELECT 1 FROM aclexplode(COALESCE(c.relacl, acldefault('r', c.relowner))) acl
+				WHERE acl.grantee=0 AND acl.privilege_type IN ('SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER'))
+				FROM pg_class c WHERE c.oid=to_regclass($1)`, table).Scan(&rowSecurity, &publicAccess); err != nil {
+				t.Fatal(err)
+			}
+			if !rowSecurity {
+				t.Fatal("row-level security is disabled")
+			}
+			if publicAccess {
+				t.Fatal("PUBLIC retains direct table privileges")
+			}
+
+			var policies int
+			if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_policies WHERE schemaname=current_schema() AND tablename=$1`, table).Scan(&policies); err != nil {
+				t.Fatal(err)
+			}
+			if policies != 0 {
+				t.Fatalf("expected no client-facing policies, found %d", policies)
+			}
+
+			for _, role := range apiRoles {
+				var exists bool
+				if err := pool.QueryRow(ctx, `SELECT to_regrole($1) IS NOT NULL`, role).Scan(&exists); err != nil {
+					t.Fatal(err)
+				}
+				if !exists {
+					continue
+				}
+				for _, privilege := range privileges {
+					var granted bool
+					if err := pool.QueryRow(ctx, `SELECT has_table_privilege($1::name,to_regclass($2),$3)`, role, table, privilege).Scan(&granted); err != nil {
+						t.Fatal(err)
+					}
+					if granted {
+						t.Fatalf("role %q retains %s privilege", role, privilege)
+					}
+				}
+			}
+		})
+	}
+}

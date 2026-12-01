@@ -40,6 +40,30 @@ CREATE TABLE assessment_review_assignments (
 CREATE INDEX assessment_review_assignments_interviewer_idx
     ON assessment_review_assignments(interviewer_id, attempt_id);
 
+-- Keep drafts, test cases, and reviewer assignments private from direct
+-- Supabase API roles. The backend connects through its database service role;
+-- these tables intentionally have no client-facing RLS policies.
+ALTER TABLE question_bank_items ENABLE ROW LEVEL SECURITY;
+ALTER TABLE question_bank_revisions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE assessment_review_assignments ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE
+    question_bank_items,
+    question_bank_revisions,
+    assessment_review_assignments
+FROM PUBLIC;
+
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+        EXECUTE 'REVOKE ALL PRIVILEGES ON TABLE question_bank_items, question_bank_revisions, assessment_review_assignments FROM anon';
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+        EXECUTE 'REVOKE ALL PRIVILEGES ON TABLE question_bank_items, question_bank_revisions, assessment_review_assignments FROM authenticated';
+    END IF;
+END
+$$;
+
 -- Original, reviewed behavioral starters. Platform rows are read-only in company APIs.
 WITH seed(title, prompt, competency) AS (VALUES
  ('Ownership: an unexpected setback','Tell us about a commitment that became difficult to meet. What did you do, and what was the outcome?','Ownership'),
