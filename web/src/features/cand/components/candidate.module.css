@@ -468,6 +468,17 @@
   border-radius: 10px;
 }
 
+.applicationNotice {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--workspace-border);
+}
+
+.applicationNotice p {
+  color: var(--workspace-muted);
+  font-size: 14px;
+}
+
 .statusPanel h2 {
   font-size: 22px;
 }

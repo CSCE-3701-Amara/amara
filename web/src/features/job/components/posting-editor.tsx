@@ -266,8 +266,8 @@ function PostingForm({
           placeholder={"React\nTypeScript"}
         />
         <span id={skillsHelpId} className={s.muted}>
-          Matched by skill name against each candidate’s profile when they
-          apply.
+          A skill must match by name, regardless of capitalization, to pass
+          automatic screening.
         </span>
       </label>
       <div className={e.grid}>
