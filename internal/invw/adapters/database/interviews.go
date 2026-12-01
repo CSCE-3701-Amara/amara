@@ -159,7 +159,7 @@ func (r *InterviewRepository) ConfirmWithGoogle(ctx context.Context, id, candida
 		return nil, err
 	}
 	if eventID == "" || joinURL == "" {
-		return nil, errors.New("Google did not return a meeting link")
+		return nil, errors.New("google did not return a meeting link")
 	}
 	var result json.RawMessage
 	err = tx.QueryRow(ctx, `UPDATE interviews SET scheduled_start_at=$2,scheduled_end_at=$3,status='confirmed',provider='google_calendar',google_event_id=$4,provider_meeting_id=$4,join_url=$5,candidate_email=$6,organizer_account_id=$7::uuid,organizer_account_type=$8,confirmed_at=statement_timestamp(),updated_at=statement_timestamp() WHERE id=$1::uuid RETURNING jsonb_build_object('id',id,'stageExecutionId',stage_execution_id,'scheduledStartAt',scheduled_start_at,'scheduledEndAt',scheduled_end_at,'status',status,'provider',provider,'joinUrl',join_url,'rescheduleCount',reschedule_count,'createdAt',created_at,'updatedAt',updated_at)`, id, slot.StartAt, slot.EndAt, eventID, joinURL, candidateEmail, organizer.AccountID, organizer.AccountType).Scan(&result)
@@ -389,18 +389,18 @@ func (r *InterviewRepository) ForApplication(ctx context.Context, application, c
 	return result, err
 }
 
-func (r *InterviewRepository) SaveAvailability(ctx context.Context, id, interviewer string, slots []InterviewSlot) error {
+func (r *InterviewRepository) SaveAvailability(ctx context.Context, id, interviewer string, slots []InterviewSlot) ([]InterviewSlot, error) {
 	if len(slots) > 100 {
-		return ErrInterviewAvailabilityInvalid
+		return nil, ErrInterviewAvailabilityInvalid
 	}
 	slots = append([]InterviewSlot(nil), slots...)
 	sort.Slice(slots, func(i, j int) bool { return slots[i].StartAt.Before(slots[j].StartAt) })
 	for i, slot := range slots {
 		if slot.StartAt.IsZero() || !slot.EndAt.After(slot.StartAt) || slot.EndAt.Sub(slot.StartAt) > 12*time.Hour {
-			return ErrInterviewAvailabilityInvalid
+			return nil, ErrInterviewAvailabilityInvalid
 		}
 		if i > 0 && slots[i-1].EndAt.After(slot.StartAt) {
-			return ErrInterviewAvailabilityInvalid
+			return nil, ErrInterviewAvailabilityInvalid
 		}
 	}
 	var stageStart, stageEnd time.Time
@@ -409,34 +409,34 @@ func (r *InterviewRepository) SaveAvailability(ctx context.Context, id, intervie
 		FROM interviews i JOIN stage_executions se ON se.id=i.stage_execution_id JOIN pipeline_stages s ON s.id=se.stage_id
 		WHERE i.id=$1::uuid AND EXISTS (SELECT 1 FROM interviewer_assignments ia WHERE ia.interview_id=i.id AND ia.interviewer_id=$2::uuid)`, id, interviewer).Scan(&status, &stageStart, &stageEnd)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrInterviewNotFound
+		return nil, ErrInterviewNotFound
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if status != "pending_confirmation" {
-		return ErrInterviewConflict
+		return nil, ErrInterviewConflict
 	}
 	for _, slot := range slots {
 		if slot.StartAt.Before(stageStart) || slot.EndAt.After(stageEnd) {
-			return ErrInterviewAvailabilityInvalid
+			return nil, ErrInterviewAvailabilityInvalid
 		}
 	}
 	body, err := json.Marshal(slots)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	tag, err := r.pool.Exec(ctx, `UPDATE interviewer_assignments ia SET available_slots=$3::jsonb
 	FROM interviews i
 	WHERE ia.interview_id=i.id AND i.id=$1::uuid AND ia.interviewer_id=$2::uuid
 	AND i.status='pending_confirmation'`, id, interviewer, body)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if tag.RowsAffected() == 0 {
-		return ErrInterviewConflict
+		return nil, ErrInterviewConflict
 	}
-	return nil
+	return slots, nil
 }
 
 func (r *InterviewRepository) Availability(ctx context.Context, id, company, interviewer, candidate string) (json.RawMessage, error) {

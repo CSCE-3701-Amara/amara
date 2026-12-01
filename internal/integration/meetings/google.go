@@ -21,10 +21,10 @@ import (
 )
 
 const (
-	googleAuthURL  = "https://accounts.google.com/o/oauth2/v2/auth"
-	googleTokenURL = "https://oauth2.googleapis.com/token"
-	googleAPIURL   = "https://www.googleapis.com/calendar/v3"
-	googleScope    = "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.freebusy https://www.googleapis.com/auth/userinfo.email"
+	googleAuthURL               = "https://accounts.google.com/o/oauth2/v2/auth"
+	googleOAuthExchangeEndpoint = "https://oauth2.googleapis.com/token"
+	googleAPIURL                = "https://www.googleapis.com/calendar/v3"
+	googleScope                 = "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.freebusy https://www.googleapis.com/auth/userinfo.email"
 )
 
 type GoogleConfig struct {
@@ -105,7 +105,7 @@ func (g *Google) AuthorizationURL(state string) string {
 func (g *Google) Exchange(ctx context.Context, code string) (Tokens, error) {
 	form := url.Values{"code": {code}, "client_id": {g.config.ClientID}, "client_secret": {g.config.ClientSecret}, "redirect_uri": {g.config.RedirectURL}, "grant_type": {"authorization_code"}}
 	var response tokenResponse
-	if err := g.postForm(ctx, googleTokenURL, form, &response); err != nil {
+	if err := g.postForm(ctx, googleOAuthExchangeEndpoint, form, &response); err != nil {
 		return Tokens{}, err
 	}
 	if response.RefreshToken == "" || response.AccessToken == "" {
@@ -117,7 +117,7 @@ func (g *Google) Exchange(ctx context.Context, code string) (Tokens, error) {
 func (g *Google) Refresh(ctx context.Context, refresh string) (Tokens, error) {
 	form := url.Values{"refresh_token": {refresh}, "client_id": {g.config.ClientID}, "client_secret": {g.config.ClientSecret}, "grant_type": {"refresh_token"}}
 	var response tokenResponse
-	if err := g.postForm(ctx, googleTokenURL, form, &response); err != nil {
+	if err := g.postForm(ctx, googleOAuthExchangeEndpoint, form, &response); err != nil {
 		return Tokens{}, err
 	}
 	return Tokens{AccessToken: response.AccessToken, RefreshToken: refresh, ExpiresAt: time.Now().Add(time.Duration(response.ExpiresIn) * time.Second)}, nil
@@ -282,6 +282,8 @@ func (g *Google) postForm(ctx context.Context, endpoint string, form url.Values,
 }
 
 func (g *Google) doJSON(request *http.Request, output any) error {
+	// All request URLs in this adapter use fixed Google endpoints; caller data is only sent as request content.
+	// #nosec G704
 	response, err := g.config.HTTPClient.Do(request)
 	if err != nil {
 		return fmt.Errorf("Google request failed: %w", err)

@@ -320,11 +320,12 @@ func (h *InterviewHandler) saveAvailability(c *gin.Context) {
 		writeError(c, 400, "invalid_availability", "Supply a list of available time slots.")
 		return
 	}
-	if err := h.repo.SaveAvailability(c.Request.Context(), id, interviewer, body.Slots); err != nil {
+	saved, err := h.repo.SaveAvailability(c.Request.Context(), id, interviewer, body.Slots)
+	if err != nil {
 		writeInterviewResult(c, nil, err)
 		return
 	}
-	c.JSON(200, body.Slots)
+	c.JSON(200, saved)
 }
 
 func (h *InterviewHandler) confirm(c *gin.Context) {

@@ -8,7 +8,7 @@ import (
 	"github.com/CSCE-3701-Amara/amara/internal/invw/domain"
 )
 
-var ErrGraphConflict = errors.New("This draft was changed elsewhere. Reload it before saving again.")
+var ErrGraphConflict = errors.New("draft changed elsewhere; reload it before saving")
 
 func (r *PipelineRepository) GraphDraft(ctx context.Context, company, version string) (json.RawMessage, error) {
 	tx, err := r.pool.Begin(ctx)

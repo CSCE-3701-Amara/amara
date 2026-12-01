@@ -79,7 +79,13 @@ func TestInterviewAvailabilityUsesOwnWindowsAndOffersConcreteCommonSlots(t *test
 		t.Fatalf("candidate should see that Google Calendar is not configured: %s", calendarStatus.Body)
 	}
 	detail := request(http.MethodGet, "/v1/interviews/00000000-0000-0000-0000-000000000010", "candidate", "", http.StatusOK)
-	if !strings.Contains(detail.Body.String(), `"calendarReady": false`) || strings.Contains(detail.Body.String(), "ada@example.test") {
+	var candidateDetail struct {
+		CalendarReady *bool `json:"calendarReady"`
+	}
+	if err := json.Unmarshal(detail.Body.Bytes(), &candidateDetail); err != nil {
+		t.Fatalf("candidate interview projection should be valid JSON: %v", err)
+	}
+	if candidateDetail.CalendarReady == nil || *candidateDetail.CalendarReady || strings.Contains(detail.Body.String(), "ada@example.test") {
 		t.Fatalf("candidate interview projection should report readiness without exposing contact details: %s", detail.Body)
 	}
 	interviewer := request(http.MethodGet, "/v1/interviews/00000000-0000-0000-0000-000000000010/availability", "interviewer", "", http.StatusOK)
