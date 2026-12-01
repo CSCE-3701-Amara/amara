@@ -54,7 +54,6 @@
 .stage[data-state="active"] {
   border-color: #3c8657;
   border-left-width: 5px;
-  box-shadow: 0 0 0 2px #e3f2d8;
 }
 
 .stage[data-state="completed"] {
