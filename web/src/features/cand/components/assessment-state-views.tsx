@@ -1,4 +1,7 @@
+"use client";
+import { useState } from "react";
 import { workspaceStyles as s } from "@/shared/ui/workspace";
+import { useApiResource } from "@/shared/lib/use-api-resource";
 import Link from "next/link";
 import { StatusBadge } from "@/shared/ui/product-ui";
 import type {
@@ -143,8 +146,12 @@ export function AssessmentAvailabilityView({
   instance?: AssessmentInstance;
   needsApplication?: boolean;
   busy: boolean;
-  onOpen: () => Promise<void>;
+  onOpen: (aiReviewConsent: boolean) => Promise<void>;
 }) {
+  const [aiReviewConsent, setAIReviewConsent] = useState(false);
+  const assistance = useApiResource<{ responseReview: boolean }>(
+    "/v1/assessment-assistance-capabilities",
+  );
   const canResume = instance?.status === "in_progress";
   const canStart = instance?.status === "available";
   if (needsApplication)
@@ -178,6 +185,7 @@ export function AssessmentAvailabilityView({
               ? "No completion deadline is set."
               : "This assessment hasn’t been released for this application."}
         </p>
+        {assistance.loading && <p role="status">Checking optional review settings…</p>}
       </section>
       <div className={styles.detailGrid}>
         <section className={styles.panel}>
@@ -189,8 +197,8 @@ export function AssessmentAvailabilityView({
           </p>
           <button
             type="button"
-            disabled={busy || !canResume}
-            onClick={() => void onOpen()}
+            disabled={busy || !canResume || assistance.loading}
+            onClick={() => void onOpen(false)}
           >
             {busy ? "Opening…" : "Resume assessment"}
           </button>
@@ -204,11 +212,26 @@ export function AssessmentAvailabilityView({
               ? "Check your available time before starting. The server enforces the completion deadline."
               : "A new attempt can start only while this assessment is available."}
           </p>
+          {canStart && assistance.data?.responseReview && (
+            <div className={styles.consentNotice}>
+              <label className={styles.consentOption}>
+                <input
+                  type="checkbox"
+                  checked={aiReviewConsent}
+                  onChange={(event) => setAIReviewConsent(event.target.checked)}
+                />
+                <span>Opt in to AI assisted response review</span>
+              </label>
+              <p>
+                If selected, your written or code answers, related question context, review criteria, and aggregate code test results may be sent to Google AI Studio (Gemini) for review under the configured billing-enabled data-processing terms. Private coding tests and expected outputs are excluded. The hiring team sees the resulting observations and feedback draft. AI does not score this assessment or make a hiring decision. This is optional.
+              </p>
+            </div>
+          )}
           <button
             type="button"
             className={s.primary}
-            disabled={busy || !canStart}
-            onClick={() => void onOpen()}
+            disabled={busy || !canStart || assistance.loading}
+            onClick={() => void onOpen(aiReviewConsent)}
           >
             {busy ? "Opening…" : "Start assessment"}
           </button>

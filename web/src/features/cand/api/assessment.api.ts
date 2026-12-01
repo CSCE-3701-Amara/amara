@@ -5,10 +5,10 @@ import type {
 } from "../types/product.types";
 
 /** Registered assessment handlers return the attempt directly, without an envelope. */
-export const startAssessment = (instanceId: string) =>
+export const startAssessment = (instanceId: string, aiReviewConsent = false) =>
   apiRequest<AssessmentAttempt>(
     `/v1/assessment-instances/${resourceId(instanceId)}/start`,
-    { method: "POST" },
+	{ method: "POST", body: { aiReviewConsent } },
   );
 export const saveAssessmentAnswer = (
   attemptId: string,

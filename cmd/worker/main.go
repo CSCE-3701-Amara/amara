@@ -16,6 +16,7 @@ import (
 
 	authdatabase "github.com/CSCE-3701-Amara/amara/internal/auth/adapters/database"
 	authemail "github.com/CSCE-3701-Amara/amara/internal/integration/email"
+	llmadapter "github.com/CSCE-3701-Amara/amara/internal/integration/llm"
 	"github.com/CSCE-3701-Amara/amara/internal/integration/meetings"
 	invwdatabase "github.com/CSCE-3701-Amara/amara/internal/invw/adapters/database"
 	"github.com/CSCE-3701-Amara/amara/internal/invw/adapters/judge0"
@@ -98,6 +99,16 @@ func run() error {
 	}()
 	repo := invwdatabase.NewAssessmentRepository(dbSvc.Pool())
 	workers.Go(func() { gradeObjective(ctx, logger, repo) })
+	if cfg.AIAssistance.Enabled {
+		provider, err := llmadapter.NewGemini(llmadapter.GeminiConfig{
+			APIKey: cfg.AIAssistance.APIKey, Model: cfg.AIAssistance.Model,
+			ModelsEndpoint: cfg.AIAssistance.ModelsEndpoint, Timeout: cfg.AIAssistance.Timeout,
+		})
+		if err != nil {
+			return fmt.Errorf("configure assessment AI assistance: %w", err)
+		}
+		workers.Go(func() { reviewAssessmentResponses(ctx, logger, repo, provider) })
+	}
 	if baseURL := strings.TrimSpace(os.Getenv("JUDGE0_URL")); baseURL != "" {
 		var languages map[string]int
 		if raw := os.Getenv("JUDGE0_LANGUAGE_IDS"); raw != "" {

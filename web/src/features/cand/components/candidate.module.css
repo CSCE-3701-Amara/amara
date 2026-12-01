@@ -317,6 +317,32 @@
   overflow-wrap: anywhere;
 }
 
+.consentNotice {
+  margin: 1rem 0;
+  padding: 1rem;
+  border: 1px solid var(--border, #dfd7cf);
+  border-radius: 12px;
+  background: var(--surface-muted, #faf7f3);
+}
+
+.consentOption {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  font-weight: 600;
+}
+
+.consentOption input {
+  margin-top: 0.25rem;
+}
+
+.consentNotice p {
+  margin: 0.5rem 0 0 1.5rem;
+  color: var(--text-muted, #655e58);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
 .panel h2 {
   font-size: 22px;
   margin: 0 0 16px;

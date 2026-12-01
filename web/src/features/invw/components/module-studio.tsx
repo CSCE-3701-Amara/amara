@@ -3,7 +3,7 @@ import { toError } from "@/shared/lib/errors";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useId, useRef, useState, type FormEvent } from "react";
-import { resourceId } from "@/shared/lib/api-client";
+import { apiRequest, resourceId } from "@/shared/lib/api-client";
 import { useApiResource } from "@/shared/lib/use-api-resource";
 import { ApiFeedback, BusyState } from "@/shared/ui/workspace";
 import {
@@ -368,6 +368,14 @@ function DefinitionEditor({
   const [questionVersions, setQuestionVersions] = useState(
     module?.question_versions ?? [],
   );
+  const [recommendationSkills, setRecommendationSkills] = useState("");
+  const [recommendationDifficulty, setRecommendationDifficulty] = useState("medium");
+  const [recommendationCount, setRecommendationCount] = useState(2);
+  const [recommendationConsent, setRecommendationConsent] = useState(false);
+  const [recommendations, setRecommendations] = useState<{
+    questionVersionId: string; id: string; revision: number; title: string; reason: string;
+  }[]>([]);
+  const [recommendationBusy, setRecommendationBusy] = useState(false);
   const [selected, setSelected] = useState(0);
   const [view, setView] = useState<"questions" | "settings" | "preview">(
     "questions",
@@ -388,6 +396,9 @@ function DefinitionEditor({
   const reusableQuestions = useApiResource<
     import("../types/invw.types").BankQuestion[]
   >("/v1/modules/bank/questions");
+  const assistanceCapabilities = useApiResource<{ codingRecommendations: boolean }>(
+    codeModule ? "/v1/modules/bank/assistance-capabilities" : null,
+  );
   const defaultAmara =
     codeModule && amarat.length === 1 ? amarat[0].name.trim() : "";
   function update(patch: Partial<Question>) {
@@ -397,6 +408,47 @@ function DefinitionEditor({
         index === selected ? { ...item, ...patch } : item,
       ),
     );
+  }
+  function toggleBankQuestion(item: import("../types/invw.types").BankQuestion, checked: boolean) {
+    const nextVersions = checked
+      ? [...questionVersions.filter((ref) => ref.id !== item.id), { id: item.id, revision: item.revision }]
+      : questionVersions.filter((ref) => ref.id !== item.id);
+    setQuestionVersions(nextVersions);
+    setQuestions((current) => {
+      if (checked && current.length === 1 && isBlankQuestion(current[0])) return [];
+      if (!checked && current.length === 0 && nextVersions.length === 0)
+        return [{ prompt: "", format: defaultFormat(type) }];
+      return current;
+    });
+    setSelected(0);
+    const skill = item.question.amara?.trim();
+    if (checked && skill && !amarat.some((a) => a.name.trim().toLowerCase() === skill.toLowerCase())) {
+      setAmarat((current) => [...current, { name: skill, crest: "", domain: "", description: "" }]);
+    }
+  }
+  async function getCodingRecommendations() {
+    if (recommendationBusy || !recommendationConsent) return;
+    setRecommendationBusy(true);
+    setError(undefined);
+    try {
+      const result = await apiRequest<{ recommendations: typeof recommendations }>(
+        "/v1/modules/bank/assistance/coding-recommendations",
+        {
+          method: "POST",
+          body: {
+            skills: recommendationSkills.split(",").map((value) => value.trim()).filter(Boolean),
+            difficulty_mix: { [recommendationDifficulty]: recommendationCount },
+            confirmThirdPartyUse: true,
+          },
+        },
+      );
+      setRecommendations(result.recommendations);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause : new Error("Coding questions could not be recommended."));
+    } finally {
+      setRecommendationBusy(false);
+      setRecommendationConsent(false);
+    }
   }
   function addQuestionAmara(awards: Amara[], value: string) {
     const name = value.trim();
@@ -1255,6 +1307,51 @@ function DefinitionEditor({
           </section>
         )}
         <section className={e.panel}>
+          {codeModule && assistanceCapabilities.data?.codingRecommendations && (
+            <div className={e.panel} aria-labelledby="coding-ai-recommend-title">
+              <h3 id="coding-ai-recommend-title">Find coding questions with AI</h3>
+              <p>Gemini ranks published questions from your company bank. It receives only question titles, prompts, skills, and difficulty; private test cases stay in your workspace.</p>
+              <div className={e.grid}>
+                <label className={e.field}>
+                  Skills
+                  <input value={recommendationSkills} onChange={(event) => setRecommendationSkills(event.target.value)} placeholder="Arrays, SQL, problem solving" disabled={locked || recommendationBusy} />
+                </label>
+                <label className={e.field}>
+                  Difficulty
+                  <select value={recommendationDifficulty} onChange={(event) => setRecommendationDifficulty(event.target.value)} disabled={locked || recommendationBusy}>
+                    <option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option>
+                  </select>
+                </label>
+                <label className={e.field}>
+                  Number to recommend
+                  <input type="number" min={1} max={5} value={recommendationCount} onChange={(event) => { const value = Number(event.target.value); setRecommendationCount(Number.isFinite(value) ? Math.max(1, Math.min(5, value)) : 1); }} disabled={locked || recommendationBusy} />
+                </label>
+              </div>
+              <label className={e.check}>
+                <input type="checkbox" checked={recommendationConsent} onChange={(event) => setRecommendationConsent(event.target.checked)} disabled={locked || recommendationBusy} />
+                Send these criteria and published question text to Google Gemini under the configured billing-enabled data-processing terms.
+              </label>
+              <div className={e.actions}>
+                <button type="button" disabled={locked || recommendationBusy || !recommendationConsent} onClick={() => void getCodingRecommendations()}>
+                  {recommendationBusy ? "Finding questions…" : "Recommend questions"}
+                </button>
+              </div>
+              {recommendations.map((item) => {
+                const bankItem = reusableQuestions.data?.find((question) => question.id === item.id && question.revision === item.revision);
+                const selectedVersion = questionVersions.some((ref) => ref.id === item.id && ref.revision === item.revision);
+                return (
+                  <article className={e.panel} key={item.questionVersionId}>
+                    <h4>{item.title}</h4>
+                    <p>{item.reason}</p>
+                    {bankItem && <p>{bankItem.question.prompt}</p>}
+                    <button type="button" disabled={locked || !bankItem?.published} aria-pressed={selectedVersion} onClick={() => bankItem && toggleBankQuestion(bankItem, !selectedVersion)}>
+                      {selectedVersion ? "Remove from module" : "Add to module draft"}
+                    </button>
+                  </article>
+                );
+              })}
+            </div>
+          )}
           <h2>Reuse questions from your bank</h2>
           <BusyState loading={reusableQuestions.loading} />
           <ApiFeedback
@@ -1274,31 +1371,7 @@ function DefinitionEditor({
                   disabled={locked || !item.published}
                   checked={selectedVersion}
                   onChange={(event) => {
-                    const checked = event.target.checked;
-                    const nextVersions = checked
-                      ? [...questionVersions.filter((ref) => ref.id !== item.id), { id: item.id, revision: item.revision }]
-                      : questionVersions.filter((ref) => ref.id !== item.id);
-                    setQuestionVersions(nextVersions);
-                    setQuestions((current) => {
-                      if (checked && current.length === 1 && isBlankQuestion(current[0])) return [];
-                      if (!checked && current.length === 0 && nextVersions.length === 0)
-                        return [{ prompt: "", format: defaultFormat(type) }];
-                      return current;
-                    });
-                    setSelected(0);
-                    const skill = item.question.amara?.trim();
-                    if (
-                      checked &&
-                      skill &&
-                      !amarat.some(
-                        (a) =>
-                          a.name.trim().toLowerCase() === skill.toLowerCase(),
-                      )
-                    )
-                      setAmarat((current) => [
-                        ...current,
-                        { name: skill, crest: "", domain: "", description: "" },
-                      ]);
+                    toggleBankQuestion(item, event.target.checked);
                   }}
                 />
                 <span>

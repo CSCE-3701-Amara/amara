@@ -13,20 +13,28 @@ import (
 	authports "github.com/CSCE-3701-Amara/amara/internal/auth/ports"
 	"github.com/CSCE-3701-Amara/amara/internal/invw/adapters/database"
 	"github.com/CSCE-3701-Amara/amara/internal/invw/domain"
+	"github.com/CSCE-3701-Amara/amara/internal/invw/ports"
 )
 
 type PipelineHandler struct {
-	repo     *database.PipelineRepository
-	sessions authports.SessionValidator
+	repo       *database.PipelineRepository
+	sessions   authports.SessionValidator
+	modules    *database.ModuleRepository
+	assistance ports.AssistanceProvider
 }
 
 func NewPipelineHandler(repo *database.PipelineRepository, sessions authports.SessionValidator) *PipelineHandler {
 	return &PipelineHandler{repo: repo, sessions: sessions}
 }
 
+func NewPipelineHandlerWithAssistance(repo *database.PipelineRepository, modules *database.ModuleRepository, sessions authports.SessionValidator, assistance ports.AssistanceProvider) *PipelineHandler {
+	return &PipelineHandler{repo: repo, modules: modules, sessions: sessions, assistance: assistance}
+}
+
 func (h *PipelineHandler) RegisterRoutes(v1 *gin.RouterGroup) {
 	company := authhttp.CompanyAuth(h.sessions, writeError)
 	v1.POST("/pipeline-versions/:versionId/graph/validate", company, h.validateGraph)
+	v1.POST("/jobs/:id/pipeline/ai-draft", company, h.draftGraphWithAI)
 	v1.GET("/pipeline-versions/:versionId/graph", company, h.graph(false))
 	v1.PUT("/pipeline-versions/:versionId/graph", company, h.graph(true))
 	v1.GET("/jobs/:id/pipeline", company, h.get)

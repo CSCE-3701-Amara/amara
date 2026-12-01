@@ -185,12 +185,14 @@ func (r *Repository) DeliverNext(ctx context.Context, sender NotificationMailer,
 		FactLabel   string `json:"factLabel"`
 		FactValue   string `json:"factValue"`
 		Detail      string `json:"detail"`
+		Quote       string `json:"quote"`
 		ActionLabel string `json:"actionLabel"`
 	}
 	if json.Unmarshal(item.Metadata, &metadata) == nil {
 		content.FactLabel = metadata.FactLabel
 		content.FactValue = metadata.FactValue
 		content.Detail = metadata.Detail
+		content.Quote = metadata.Quote
 		if metadata.ActionLabel != "" {
 			content.ActionLabel = metadata.ActionLabel
 		}
