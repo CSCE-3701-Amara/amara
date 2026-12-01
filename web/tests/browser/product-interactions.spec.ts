@@ -15,12 +15,18 @@ for (const width of [1728, 1024, 375])
       name: /^English check, 0 incoming/,
     });
     await expect(node).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Save graph draft" }),
+    ).toBeDisabled();
     const before = await node.boundingBox();
     await node.focus();
     await page.keyboard.press("Alt+ArrowRight");
     await expect
       .poll(async () => Math.round((await node.boundingBox())!.x))
       .toBe(Math.round(before!.x + 20));
+    await expect(
+      page.getByRole("button", { name: "Save graph draft" }),
+    ).toBeEnabled();
     await page
       .getByRole("button", { name: /^Live interview, 3 incoming/ })
       .click();
@@ -35,7 +41,7 @@ for (const width of [1728, 1024, 375])
     await expect(page.locator("output")).toHaveText("90%");
     await expect(
       page.getByRole("button", { name: "Save graph draft" }),
-    ).toBeDisabled();
+    ).toBeEnabled();
   });
 test("failed lifecycle confirmation stays open and returns focus on cancellation", async ({
   page,
@@ -92,6 +98,7 @@ test("editing a module sends only definition fields and preserves all questions"
     return route.fulfill({ json: moduleDefinition });
   });
   await page.goto(`/employer/modules/${ids.module}/questions`);
+  await page.getByRole("button", { name: "Assessment settings" }).click();
   await page.getByLabel("Module name (required)").fill("Updated module");
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
   await expect.poll(() => saved?.name).toBe("Updated module");

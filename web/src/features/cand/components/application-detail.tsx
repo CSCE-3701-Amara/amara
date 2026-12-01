@@ -22,6 +22,8 @@ import {
   UnavailableNotice,
 } from "@/shared/ui/product-ui";
 import type { ApplicationDetail as ApplicationDetailData } from "../types/cand.types";
+import type { Interview } from "@/shared/lib/contract.types";
+import { assessmentNavigation } from "../lib/assessment-navigation";
 import styles from "./candidate.module.css";
 
 function assessmentSummary(instance: AssessmentInstance, results?: AssessmentResult[]) {
@@ -54,6 +56,9 @@ export function ApplicationDetail({
   const assessments = useApiResource<AssessmentInstance[]>(
     `/v1/applications/${resourceId(id)}/assessment-instances`,
   );
+  const interviews = useApiResource<Interview[]>(
+    `/v1/applications/${resourceId(id)}/interviews`,
+  );
   const results = useApiResource<{ items: AssessmentResult[] }>(
     `/v1/applications/${resourceId(id)}/assessments/results`,
   );
@@ -68,15 +73,12 @@ export function ApplicationDetail({
         </Link>
       );
     }
+    const navigation = assessmentNavigation(instance.status);
     return (
       <Link
-        href={`/candidate/assessments/${resourceId(instance.id)}?state=availability&application=${resourceId(id)}`}
+        href={`/candidate/assessments/${resourceId(instance.id)}?state=${navigation.state}&application=${resourceId(id)}`}
       >
-        {instance.status === "in_progress"
-          ? "Continue assessment"
-          : instance.status === "available"
-            ? "Open assessment"
-            : "Review assessment"}
+        {navigation.label}
       </Link>
     );
   }
@@ -277,6 +279,19 @@ export function ApplicationDetail({
                 !assessments.loading &&
                 !results.loading && (
                 <p>No assessments assigned.</p>
+              )}
+              <h3>Interviews</h3>
+              <BusyState loading={interviews.loading} />
+              <ApiFeedback error={interviews.error} retry={interviews.reload} />
+              {interviews.data?.map((interview) => (
+                <p key={interview.id}>
+                  <Link href={`/candidate/interviews/${resourceId(interview.id)}`}>
+                    {interview.status === "confirmed" ? "View interview details" : "Schedule interview"}
+                  </Link> · {interview.status.replaceAll("_", " ")}
+                </p>
+              ))}
+              {interviews.data && interviews.data.length === 0 && (
+                <p>No interviews are scheduled yet.</p>
               )}
               {releasedFeedback && (
                 <>

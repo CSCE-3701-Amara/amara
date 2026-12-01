@@ -63,15 +63,14 @@ export function OffersOverview() {
         ))}
       </nav>
       <BusyState loading={resource.loading} />
-      {resource.error?.status !== 404 && (
-        <ApiFeedback error={resource.error} retry={resource.reload} />
-      )}
+      <ApiFeedback error={resource.error} retry={resource.reload} />
       <div className={s.list}>
         {rows?.map((offer) => (
           <article className={s.card} key={offer.id}>
             <div>
-              <h2>{offer.jobTitle}</h2>
+              <h2>{offer.candidateLabel || offer.jobTitle}</h2>
               <p>
+                {offer.candidateLabel ? `${offer.jobTitle} · ` : ""}
                 {offer.compensationSummary} · Proposed start{" "}
                 {new Date(
                   `${offer.proposedStartDate}T00:00:00Z`,
@@ -132,8 +131,8 @@ export function OffersOverview() {
       )}
       <div className={e.actions}>
         <Link href="/employer/jobs">Back to postings</Link>
-        <Link className={e.primary} href="/employer/offers/new">
-          Create finalist offer
+        <Link className={e.primary} href="/employer/jobs">
+          Choose a finalist
         </Link>
       </div>
     </>

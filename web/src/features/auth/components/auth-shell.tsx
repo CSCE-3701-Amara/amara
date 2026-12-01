@@ -27,9 +27,6 @@ export function AuthShell({
         <div className={styles.gradient} aria-hidden="true" />
         <Brand />
         <div className={styles.pitch} key={company ? "company" : "candidate"}>
-          <p className={styles.eyebrow}>
-            {company ? "For hiring teams" : "For candidates"}
-          </p>
           <h2>
             {company ? (
               <>

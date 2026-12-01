@@ -1,15 +1,33 @@
 "use client";
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { Suspense, useId, useRef, useState, type ReactNode } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import {
+  Suspense,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 import { deleteCurrentSession } from "@/features/auth/api/auth.api";
+import { NOTIFICATIONS_CHANGED_EVENT } from "@/shared/lib/notification-events";
 import { ApiError } from "@/shared/lib/api-client";
 import { toError } from "@/shared/lib/errors";
+import {
+  getUnsavedChangesServerSnapshot,
+  getUnsavedChangesSnapshot,
+  releaseUnsavedChanges,
+  subscribeToUnsavedChanges,
+} from "@/shared/lib/use-unsaved-changes";
 import { sessionHome } from "@/features/auth/lib/session-home";
 import { Brand } from "./brand";
+import { ConfirmDialog } from "./product-ui";
 import { RouteDialog } from "./route-dialog";
 import { WorkspaceBack } from "./workspace-back";
+import { useApiResource } from "@/shared/lib/use-api-resource";
 import styles from "./workspace.module.css";
 export { styles as workspaceStyles };
 export type WorkspaceRole = "candidate" | "company" | "interviewer" | "admin";
@@ -20,6 +38,7 @@ const destinations: Record<
   candidate: [
     ["/candidate/applications", "Applications"],
     ["/candidate/offers", "Offers"],
+    ["/candidate/notifications", "Notifications"],
     ["/candidate/profile", "Profile"],
     ["/candidate/dashboard", "Feed"],
     ["/candidate/jobs/saved", "Saved jobs"],
@@ -29,14 +48,17 @@ const destinations: Record<
     ["/employer/jobs", "Job postings"],
     ["/employer/pipelines", "Pipeline studio"],
     ["/employer/modules", "Assessment library"],
+    ["/employer/assessments", "Assessment deadlines"],
     ["/employer/interviewers", "Interview team"],
     ["/employer/interviews", "Interviews"],
     ["/employer/grading", "Grading"],
     ["/employer/offers", "Offers"],
+    ["/employer/notifications", "Notifications"],
     ["/employer/profile", "Company profile"],
   ],
   interviewer: [
     ["/interviewer/interviews", "Interviews"],
+    ["/interviewer/notifications", "Notifications"],
     ["/interviewer/grading", "Assigned grading"],
     ["/interviewer/availability", "Availability"],
     ["/interviewer/profile", "Profile"],
@@ -83,6 +105,23 @@ function WorkspaceNavigation({
   onNavigate: () => void;
 }) {
   const path = usePathname();
+  const [notificationRevision, setNotificationRevision] = useState(0);
+  const notificationPath = role === "candidate"
+    ? "/candidate/notifications"
+    : role === "company"
+      ? "/employer/notifications"
+      : role === "interviewer"
+        ? "/interviewer/notifications"
+        : null;
+  const notifications = useApiResource<{ unreadCount: number }>(
+    notificationPath ? "/v1/notifications?limit=1&offset=0" : null,
+    String(notificationRevision),
+  );
+  useEffect(() => {
+    const refreshCount = () => setNotificationRevision((revision) => revision + 1);
+    window.addEventListener(NOTIFICATIONS_CHANGED_EVENT, refreshCount);
+    return () => window.removeEventListener(NOTIFICATIONS_CHANGED_EVENT, refreshCount);
+  }, []);
   return (
     <nav aria-label="Workspace navigation" className={styles.navigation}>
       {destinations[role].map(([href, label]) => (
@@ -97,7 +136,12 @@ function WorkspaceNavigation({
               : undefined
           }
         >
-          {label}
+          <span>{label}</span>
+          {href === notificationPath && Boolean(notifications.data?.unreadCount) && (
+            <span className={styles.notificationCount} aria-label={`${notifications.data?.unreadCount} unread`}>
+              {notifications.data!.unreadCount > 99 ? "99+" : notifications.data!.unreadCount}
+            </span>
+          )}
         </Link>
       ))}
     </nav>
@@ -115,6 +159,12 @@ export function Workspace({
   children: ReactNode;
 }) {
   const role = suppliedRole || (company ? "company" : "candidate");
+  const router = useRouter();
+  const hasUnsavedChanges = useSyncExternalStore(
+    subscribeToUnsavedChanges,
+    getUnsavedChangesSnapshot,
+    getUnsavedChangesServerSnapshot,
+  );
   const home = sessionHome(
     role === "admin" ? "system_admin" : role === "company" ? "company_representative" : role,
   )!;
@@ -127,7 +177,46 @@ export function Workspace({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error>();
+  const [pendingExit, setPendingExit] = useState<
+    { kind: "navigate"; href: string } | { kind: "logout" } | null
+  >(null);
   const pending = useRef(false);
+
+  function guardNavigation(event: MouseEvent<HTMLDivElement>) {
+    if (
+      !hasUnsavedChanges ||
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    )
+      return;
+
+    const target = event.target;
+    const link =
+      target instanceof Element
+        ? target.closest<HTMLAnchorElement>("a[href]")
+        : null;
+    if (!link || link.hasAttribute("download") || (link.target && link.target !== "_self"))
+      return;
+
+    const destination = new URL(link.href, window.location.href);
+    if (destination.origin !== window.location.origin) return;
+    if (
+      destination.pathname === window.location.pathname &&
+      destination.search === window.location.search
+    )
+      return;
+
+    event.preventDefault();
+    setPendingExit({
+      kind: "navigate",
+      href: `${destination.pathname}${destination.search}${destination.hash}`,
+    });
+  }
+
   async function logout() {
     if (pending.current) return;
     pending.current = true;
@@ -149,12 +238,22 @@ export function Workspace({
       setBusy(false);
     }
   }
+
+  function requestLogout() {
+    if (hasUnsavedChanges) {
+      setPendingExit({ kind: "logout" });
+      return;
+    }
+    void logout();
+  }
+
   return (
     <div
       className={styles.shell}
       data-role={role}
       data-collapsed={collapsed}
       data-mobile-open={mobileOpen}
+      onClickCapture={guardNavigation}
     >
       <a className={styles.skipLink} href="#workspace-content">
         Skip to content
@@ -210,7 +309,7 @@ export function Workspace({
               type="button"
               className={styles.logout}
               disabled={busy}
-              onClick={logout}
+              onClick={requestLogout}
               // Only the icon-only collapsed state needs a label; otherwise the
               // visible text is the name, so voice control can say "Log out".
               aria-label={
@@ -244,14 +343,43 @@ export function Workspace({
       <Suspense fallback={null}>
         <RouteDialog />
       </Suspense>
+      {pendingExit && (
+        <ConfirmDialog
+          title={
+            pendingExit.kind === "logout"
+              ? "Log out without saving?"
+              : "Leave without saving?"
+          }
+          description="Your latest edits haven’t been saved to the server. If you leave, they may be lost."
+          confirmLabel={
+            pendingExit.kind === "logout"
+              ? "Log out without saving"
+              : "Leave without saving"
+          }
+          onClose={() => setPendingExit(null)}
+          onConfirm={async () => {
+            const exit = pendingExit;
+            setPendingExit(null);
+            releaseUnsavedChanges();
+            if (exit.kind === "logout") await logout();
+            else router.push(exit.href);
+          }}
+        />
+      )}
     </div>
   );
 }
 /** A polite loading announcement shared by resource-backed screens. */
-export function BusyState({ loading }: { loading: boolean }) {
+export function BusyState({
+  loading,
+  message = "Loading your workspace…",
+}: {
+  loading: boolean;
+  message?: string;
+}) {
   return loading ? (
     <p role="status" className={styles.loading}>
-      Loading your workspace…
+      {message}
     </p>
   ) : null;
 }

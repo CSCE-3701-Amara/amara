@@ -220,12 +220,28 @@ test("assessment start follows the returned attempt identity", async ({
   page,
 }) => {
   await productFixtures(page);
+  await page.route(
+    `**/v1/applications/${ids.application}/assessment-instances`,
+    (route) =>
+      route.fulfill({
+        json: [
+          {
+            id: ids.job,
+            applicationId: ids.application,
+            stageId: "stage-1",
+            status: "available",
+          },
+        ],
+      }),
+  );
   await page.route(`**/v1/assessment-instances/${ids.job}/start`, (route) =>
     route.fulfill({
       json: { id: ids.application, instanceId: ids.job, status: "in_progress" },
     }),
   );
-  await page.goto(`/candidate/assessments/${ids.job}?state=availability`);
+  await page.goto(
+    `/candidate/assessments/${ids.job}?state=availability&application=${ids.application}`,
+  );
   await page
     .getByRole("button", { name: "Start assessment", exact: true })
     .click();

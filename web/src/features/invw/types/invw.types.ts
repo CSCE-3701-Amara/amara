@@ -13,8 +13,14 @@ export interface Question {
   format: "code" | "multiple_choice" | "short_text" | "long_text" | "video";
   options?: string[];
   amara?: string;
+  competency?: string;
+  reviewer_guidance?: string;
+  evaluation_criteria?: string[];
   difficulty?: string;
   minimum_cases_passed?: number;
+  correct_options?: number[];
+  points?: number;
+  max_response_length?: number;
   test_cases?: { input: string; expected_output: string; weight: number }[];
 }
 export interface ProblemReference {
@@ -24,7 +30,13 @@ export interface ProblemReference {
 export interface ModuleDefinition {
   name: string;
   description?: string;
-  type: "coding" | "programming_language" | "behavioral" | "recorded_video";
+  type:
+    | "coding"
+    | "programming_language"
+    | "behavioral"
+    | "recorded_video"
+    | "english"
+    | "aptitude";
   behavioral?: boolean;
   minimum_tests_passed?: number;
   active_minutes?: number;
@@ -37,6 +49,7 @@ export interface ModuleDefinition {
     difficulty_mix?: Record<string, number>;
     amara: string;
   };
+  question_versions?: { id: string; revision: number }[];
 }
 export interface AssessmentModule extends ModuleDefinition {
   id: string;
@@ -47,6 +60,18 @@ export interface AssessmentModule extends ModuleDefinition {
 export interface LibraryProblem extends ProblemReference {
   difficulty: string;
   prompt: string;
+}
+export interface BankQuestion {
+  id: string;
+  company_id: string;
+  title: string;
+  type: ModuleDefinition["type"];
+  tags: string[];
+  revision: number;
+  published: boolean;
+  current: boolean;
+  question: Question;
+  shared?: boolean;
 }
 export interface PipelineDraft {
   id: string;

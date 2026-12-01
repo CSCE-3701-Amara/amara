@@ -5,7 +5,7 @@ import { AttemptClock } from "./attempt-clock";
 import { QuestionInput } from "./assessment-input";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { toError } from "@/shared/lib/errors";
 import { useUnsavedChanges } from "@/shared/lib/use-unsaved-changes";
 import { resourceId } from "@/shared/lib/api-client";
@@ -24,7 +24,7 @@ import {
 import type {
   AssessmentAttempt,
   AssessmentInstance,
-  AssessmentResult,
+  AssessmentResultPage,
   CandidateQuestion,
   CandidateSubmission,
 } from "../types/product.types";
@@ -46,7 +46,7 @@ import {
   AssessmentResultView,
 } from "./assessment-state-views";
 
-function AdvancedAssessment({
+export function AdvancedAssessment({
   questions,
   attempt,
   variant,
@@ -287,8 +287,11 @@ export function CandidateAssessment({
   const defaultLanguage = availableLanguages.data?.[0] || "typescript";
   const dirtyQuestions = useRef(new Set<string>());
   const [dirty, setDirty] = useState(false);
-  useUnsavedChanges(dirty);
+  const [unsavedVideos, setUnsavedVideos] = useState<string[]>([]);
+  useUnsavedChanges(dirty || unsavedVideos.length > 0);
   const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const answerVersions = useRef<Record<string, number>>({});
   const [actionError, setActionError] = useState<Error>();
   const [message, setMessage] = useState("");
   const [savedAnswers, setSavedAnswers] = useState<CandidateSubmission[]>([]);
@@ -308,25 +311,25 @@ export function CandidateAssessment({
   );
   const attemptData = submission?.id === attemptId ? submission : attempt.data;
   const instanceData = instances.data?.find((item) => item.id === id);
-  const result = useApiResource<{ items: AssessmentResult[] }>(
+  const result = useApiResource<AssessmentResultPage>(
     state === "result" && applicationId
       ? `/v1/applications/${resourceId(applicationId)}/assessments/results`
       : null,
   );
   const error = attempt.error || instances.error || result.error;
   const loading = attempt.loading || instances.loading || result.loading;
+  const feedbackError = error;
+  const attemptReady = Boolean(attemptData) && !attempt.loading && !attempt.error;
+  const availabilityReady = !instances.loading && !instances.error;
+  const resultReady = !result.loading && !result.error;
+  const resultItem = result.data?.items.find((item) => item.assessment_id === id);
   const locked =
     !!attemptData &&
     ["submitted", "pending_grading", "scored", "missed"].includes(
       attemptData.status,
     );
-  const questions = (attemptData?.questions || []).filter((question) =>
-    variant === "coding"
-      ? question.responseFormat === "code"
-      : variant === "video"
-        ? question.responseFormat === "video"
-        : true,
-  );
+  const questions = attemptData?.questions || [];
+  const [questionIndex, setQuestionIndex] = useState(0);
   function answer(question: CandidateQuestion): string | number[] {
     if (Object.hasOwn(answers, question.id)) return answers[question.id];
     return responseValue(
@@ -343,6 +346,12 @@ export function CandidateAssessment({
     const targets = only
       ? [only]
       : questions.filter((question) => dirtyQuestions.current.has(question.id));
+    const versions = Object.fromEntries(
+      targets.map((question) => [
+        question.id,
+        answerVersions.current[question.id] ?? 0,
+      ]),
+    );
     const results = await Promise.allSettled(
       targets
         .filter((question) => question.responseFormat !== "video")
@@ -367,9 +376,13 @@ export function CandidateAssessment({
     const responses = results.flatMap((result) =>
       result.status === "fulfilled" ? [result.value] : [],
     );
-    responses.forEach((response) =>
-      dirtyQuestions.current.delete(response.questionId),
-    );
+    responses.forEach((response) => {
+      if (
+        (answerVersions.current[response.questionId] ?? 0) ===
+        versions[response.questionId]
+      )
+        dirtyQuestions.current.delete(response.questionId);
+    });
     setDirty(dirtyQuestions.current.size > 0);
     setSavedAnswers((previous) => [
       ...previous.filter(
@@ -388,7 +401,7 @@ export function CandidateAssessment({
       return;
     }
     pending.current = true;
-    setBusy(true);
+    setSaving(true);
     setActionError(undefined);
     setMessage("");
     try {
@@ -398,9 +411,19 @@ export function CandidateAssessment({
       setActionError(toError(cause));
     } finally {
       pending.current = false;
-      setBusy(false);
+      setSaving(false);
     }
   }
+  const autosave = useRef(saveProgress);
+  useEffect(() => {
+    autosave.current = saveProgress;
+  });
+  useEffect(() => {
+    if (!dirty || !canEdit || saving || busy || actionError) return;
+    const timer = window.setTimeout(() => void autosave.current(), 1500);
+    return () => window.clearTimeout(timer);
+  }, [answers, runLanguages, dirty, canEdit, saving, busy, actionError]);
+
   async function openAttempt() {
     if (pending.current) return;
     pending.current = true;
@@ -419,6 +442,8 @@ export function CandidateAssessment({
     }
   }
   async function confirmSubmission() {
+    if (unsavedVideos.length)
+      throw new Error("Save your recordings before submitting.");
     if (pending.current || !canEdit)
       throw new Error("This attempt is not open for submission.");
     pending.current = true;
@@ -427,7 +452,7 @@ export function CandidateAssessment({
       await writeAnswers();
       setSubmission(await submitAssessmentAttempt(attemptId));
       router.replace(
-        `/candidate/assessments/${resourceId(id)}?attempt=${resourceId(attemptId)}&state=submitted`,
+        `/candidate/assessments/${resourceId(id)}?attempt=${resourceId(attemptId)}&state=submitted${applicationId ? "&application=" + resourceId(applicationId) : ""}`,
       );
     } finally {
       pending.current = false;
@@ -475,10 +500,19 @@ export function CandidateAssessment({
       />
       <ApiFeedback error={actionError} />
       {message && <p role="status">{message}</p>}
-      <BusyState loading={loading} />
-      {(state === "result" || error?.status !== 404) && (
+      <BusyState
+        loading={loading}
+        message={
+          state === "availability"
+            ? "Checking assessment availability…"
+            : state === "result"
+              ? "Loading your result…"
+              : "Loading assessment…"
+        }
+      />
+      {feedbackError && (
         <ApiFeedback
-          error={error}
+          error={feedbackError}
           retry={() => {
             attempt.reload();
             instances.reload();
@@ -486,59 +520,67 @@ export function CandidateAssessment({
           }}
         />
       )}
-      {state === "result" ? (
-        !loading && !error && (
-          <AssessmentResultView result={result.data?.items.find((item) => item.assessment_id === id)} />
-        )
-      ) : state === "availability" ? (
+      {state === "result" && resultReady && (
+        <AssessmentResultView
+          result={resultItem}
+          needsApplication={Boolean(!applicationId)}
+          onReload={result.reload}
+        />
+      )}
+      {state === "availability" && availabilityReady && (
         <AssessmentAvailabilityView
           instance={instanceData}
+          needsApplication={Boolean(!applicationId)}
           busy={busy}
           onOpen={openAttempt}
         />
-      ) : state === "submitted" || locked ? (
-        <AssessmentLockedView
-          locked={locked}
-          attempt={attemptData}
-          questions={questions}
-        />
-      ) : variant !== "questions" ? (
-        <AdvancedAssessment
-          questions={questions}
-          attempt={attemptData}
-          variant={variant}
-          answer={answer}
-          onAnswer={(id, value) => {
-            dirtyQuestions.current.add(id);
-            setDirty(true);
-            setAnswers((previous) => ({ ...previous, [id]: value }));
-          }}
-          onSubmit={() => setDialog("submit")}
-          prefix={prefix}
-          onSave={saveProgress}
-          busy={busy}
-          canEdit={canEdit}
-          onLanguageChange={(id, language) => {
-            answerLanguages.current[id] = language;
-            dirtyQuestions.current.add(id);
-            setDirty(true);
-          }}
-          savedLanguage={savedLanguage}
-        />
-      ) : (
+      )}
+      {state !== "result" &&
+        state !== "availability" &&
+        attemptReady &&
+        (state === "submitted" || locked ? (
+          <AssessmentLockedView
+            locked={locked}
+            attempt={attemptData}
+            questions={questions}
+          />
+        ) : (
         <div className={styles.assessmentGrid}>
           <aside className={styles.panel}>
             <h2>Questions</h2>
-            <p>{questions.length} questions</p>
+            <p>
+              {questions.length} {questions.length === 1 ? "question" : "questions"}
+            </p>
             <div className={styles.problemList}>
               {questions.map((question, index) => (
-                <a
+                <button
+                  type="button"
                   key={question.id}
                   className={s.button}
-                  href={`#${prefix}-${question.id}`}
+                  aria-pressed={questionIndex === index}
+                  onClick={() => setQuestionIndex(index)}
                 >
-                  {index + 1} · {question.responseFormat.replaceAll("_", " ")}
-                </a>
+                  {index + 1} · {question.responseFormat.replaceAll("_", " ")}{" "}
+                  {Object.hasOwn(answers, question.id) &&
+                  JSON.stringify(answers[question.id]) !==
+                    JSON.stringify(
+                      responseValue(
+                        findSavedResponse(
+                          question.id,
+                          savedAnswers,
+                          attemptData?.savedResponses,
+                        ),
+                      ),
+                    )
+                    ? "· Unsaved"
+                    : findSavedResponse(
+                          question.id,
+                          savedAnswers,
+                          attemptData?.savedResponses,
+                        )
+                      ? "· Saved"
+                      : ""}
+                </button>
               ))}
             </div>
             <AttemptClock
@@ -556,15 +598,16 @@ export function CandidateAssessment({
           >
             {questions.length === 0 ? (
               <section className={styles.panel}>
-                <h2>Questions aren’t available yet</h2>
+                <h2>No questions are attached to this attempt</h2>
                 <p>
-                  Your assigned questions will appear here when the assessment
-                  service is available.
+                  Contact the hiring team so they can check the assessment
+                  assignment.
                 </p>
               </section>
             ) : (
               questions.map((question, index) => (
                 <section
+                  hidden={questionIndex !== index}
                   className={`${styles.panel} ${styles.questionPanel}`}
                   id={`${prefix}-${question.id}`}
                   key={question.id}
@@ -586,12 +629,15 @@ export function CandidateAssessment({
                             defaultLanguage
                           }
                           onChange={(e) => {
+                            setActionError(undefined);
                             answerLanguages.current[question.id] =
                               e.target.value;
                             setRunLanguages((previous) => ({
                               ...previous,
                               [question.id]: e.target.value,
                             }));
+                            answerVersions.current[question.id] =
+                              (answerVersions.current[question.id] ?? 0) + 1;
                             dirtyQuestions.current.add(question.id);
                             setDirty(true);
                           }}
@@ -625,6 +671,9 @@ export function CandidateAssessment({
                     question={question}
                     value={answer(question)}
                     onChange={(value) => {
+                      setActionError(undefined);
+                      answerVersions.current[question.id] =
+                        (answerVersions.current[question.id] ?? 0) + 1;
                       dirtyQuestions.current.add(question.id);
                       setDirty(true);
                       setAnswers((previous) => ({
@@ -632,8 +681,26 @@ export function CandidateAssessment({
                         [question.id]: value,
                       }));
                     }}
-                    disabled={locked || busy || !canEdit}
+                    disabled={
+                      locked ||
+                      busy ||
+                      !canEdit ||
+                      (saving && question.responseFormat === "video")
+                    }
                     questionId={`${prefix}-${question.id}`}
+                    attemptId={attemptId}
+                    onVideoSaved={attempt.reload}
+                    onVideoUnsavedChange={(unsaved) =>
+                      setUnsavedVideos((items) =>
+                        unsaved
+                          ? [...new Set([...items, question.id])]
+                          : items.filter((item) => item !== question.id),
+                      )
+                    }
+                    onVideoUploading={(uploading) => {
+                      pending.current = uploading;
+                      setBusy(uploading);
+                    }}
                   />
                 </section>
               ))
@@ -641,41 +708,78 @@ export function CandidateAssessment({
             <div className={s.actions}>
               <button
                 type="button"
-                disabled={busy || !canEdit}
+                disabled={busy || questionIndex === 0}
+                onClick={() => setQuestionIndex((index) => index - 1)}
+              >
+                Previous question
+              </button>
+              <span>
+                Question {questionIndex + 1} of {questions.length}
+              </span>
+              <button
+                type="button"
+                disabled={busy || questionIndex >= questions.length - 1}
+                onClick={() => setQuestionIndex((index) => index + 1)}
+              >
+                Next question
+              </button>
+            </div>
+            <p role="status">
+              {busy || saving
+                ? "Saving your responses…"
+                : dirty || unsavedVideos.length > 0
+                  ? "Changes waiting to save"
+                  : "All changes saved"}
+            </p>
+            <div className={s.actions}>
+              <button
+                type="button"
+                disabled={busy || saving || !canEdit}
                 onClick={() => void saveProgress()}
               >
-                {busy ? "Saving…" : "Save progress"}
+                {saving ? "Saving…" : "Save progress"}
               </button>
               <button
                 type="button"
                 className={s.primary}
-                disabled={busy || !canEdit}
+                disabled={busy || saving || !canEdit}
                 onClick={() => setDialog("submit")}
               >
                 Submit assessment
               </button>
             </div>
             <p className={s.muted}>
-              Save progress to store your edited answers. Submission saves
-              current edits before locking the attempt.
+              Responses save after you pause typing. You can also save progress
+              at any time. Review all questions before submitting.
             </p>
           </AssessmentTelemetry>
         </div>
-      )}
+        ))}
       <div className={s.actions}>
-        <Link href="/candidate/applications" className={s.button}>
-          Back to application
+        <Link
+          href={
+            applicationId
+              ? `/candidate/applications/${resourceId(applicationId)}`
+              : "/candidate/applications"
+          }
+          className={s.button}
+        >
+          {applicationId ? "Back to application" : "Back to applications"}
         </Link>
       </div>
       {variant !== "questions" && <WorkspaceFooter />}
       {dialog && (
         <ConfirmDialog
           title="Submit assessment?"
-          description="Submitting sends your saved responses for evaluation and locks your answers. It is separate from a stage or hiring decision."
+          description={`Review ${questions.length} questions before submitting. Pending text and code changes will be saved first. Save each recording before submitting. Submission locks your answers for evaluation.`}
           confirmLabel="Submit assessment"
           intent="warning"
           unavailable={
-            !canEdit ? "This attempt is not open for submission." : undefined
+            !canEdit
+              ? "This attempt is not open for submission."
+              : unsavedVideos.length
+                ? "Save your recordings before submitting."
+                : undefined
           }
           onConfirm={confirmSubmission}
           onClose={() => setDialog(null)}

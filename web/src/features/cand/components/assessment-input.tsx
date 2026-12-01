@@ -10,15 +10,39 @@ export function QuestionInput({
   onChange,
   disabled,
   questionId,
+  attemptId,
+  onVideoSaved,
+  onVideoUploading,
+  onVideoUnsavedChange,
 }: {
   question: CandidateQuestion;
   value: string | number[];
   onChange: (value: string | number[]) => void;
   disabled: boolean;
   questionId: string;
+  attemptId?: string;
+  onVideoSaved?: () => void;
+  onVideoUploading?: (busy: boolean) => void;
+  onVideoUnsavedChange?: (unsaved: boolean) => void;
 }) {
   if (question.responseFormat === "video")
-    return <VideoAnswer key={question.id} disabled={disabled} />;
+    return (
+      <VideoAnswer
+        key={question.id}
+        disabled={disabled}
+        attemptId={attemptId}
+        questionId={question.id}
+        savedUrl={
+          typeof value === "string" &&
+          value.startsWith("/v1/assessment-recordings/")
+            ? value
+            : undefined
+        }
+        onSaved={onVideoSaved}
+        onUploading={onVideoUploading}
+        onUnsavedChange={onVideoUnsavedChange}
+      />
+    );
   if (question.responseFormat === "multiple_choice")
     return (
       <fieldset className={styles.choiceGroup}>
@@ -53,7 +77,11 @@ export function QuestionInput({
         spellCheck={question.responseFormat !== "code"}
         value={typeof value === "string" ? value : ""}
         onChange={(event) => onChange(event.target.value)}
-        maxLength={question.responseFormat === "code" ? undefined : 2000}
+        maxLength={
+          question.responseFormat === "code"
+            ? undefined
+            : question.maxResponseLength ?? 2000
+        }
         rows={
           question.responseFormat === "short_text"
             ? 2
@@ -70,9 +98,10 @@ export function QuestionInput({
               : "Explain your approach, investigation steps and trade-offs…"
         }
       />
-      {question.responseFormat === "long_text" && (
+      {(question.responseFormat === "long_text" ||
+        question.responseFormat === "short_text") && (
         <small>
-          {typeof value === "string" ? value.length : 0} / 2,000 characters
+          {typeof value === "string" ? value.length : 0} / {question.maxResponseLength ?? 2000} characters
         </small>
       )}
     </div>

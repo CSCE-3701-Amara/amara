@@ -1,0 +1,159 @@
+.page {
+  max-width: 980px;
+  margin-inline: auto;
+}
+
+.heading {
+  margin-bottom: 24px;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 18px;
+  border: 1px solid #e7ded3;
+  border-radius: 14px;
+  background: #fbf8f3;
+}
+
+.toolbar > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.total {
+  color: #746e63;
+  font-size: 13px;
+}
+
+.list {
+  display: grid;
+  gap: 12px;
+  margin-block: 20px;
+}
+
+.card {
+  padding: 22px 24px;
+  border: 1px solid #e7ded3;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 2px 8px rgb(44 36 25 / 3%);
+}
+
+.unread {
+  border-color: #bdcfae;
+  background: linear-gradient(105deg, #f7fbf2, #fff 43%);
+  box-shadow: inset 3px 0 #3b6f2c, 0 2px 8px rgb(44 36 25 / 3%);
+}
+
+.cardTop,
+.titleGroup,
+.actions,
+.pagination {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.cardTop {
+  justify-content: space-between;
+}
+
+.titleGroup {
+  align-items: flex-start;
+}
+
+.titleGroup h2 {
+  margin: 4px 0 0;
+  font-size: 18px;
+  letter-spacing: -.015em;
+}
+
+.category {
+  color: #a6552b;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.cardTop time {
+  color: #746e63;
+  font-size: 12px;
+}
+
+.unreadDot {
+  width: 9px;
+  height: 9px;
+  margin-top: 7px;
+  border-radius: 50%;
+  background: #3b6f2c;
+  flex: none;
+}
+
+.card > p {
+  max-width: 74ch;
+  margin: 14px 0;
+  color: #5f5b52;
+  line-height: 1.65;
+}
+
+.fact {
+  display: grid;
+  gap: 4px;
+  margin: 16px 0;
+  padding: 13px 16px;
+  border: 1px solid #e8e1d6;
+  border-radius: 10px;
+  background: #f8f6f1;
+}
+
+.fact dt {
+  color: #6c695f;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.fact dd {
+  margin: 0;
+  color: #28251f;
+  font-size: 15px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.card .detail {
+  color: #746e63;
+  font-size: 13px;
+}
+
+.actions {
+  margin-top: 16px;
+}
+
+.pagination {
+  justify-content: center;
+  margin: 24px 0;
+  color: #746e63;
+  font-size: 13px;
+}
+
+@media (max-width: 600px) {
+  .toolbar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .card {
+    padding: 18px;
+  }
+
+  .cardTop {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 8px;
+  }
+}

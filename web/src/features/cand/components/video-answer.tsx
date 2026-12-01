@@ -4,7 +4,23 @@ import { useEffect, useRef, useState } from "react";
 import { workspaceStyles as s } from "@/shared/ui/workspace";
 import styles from "./candidate.module.css";
 
-export function VideoAnswer({ disabled }: { disabled: boolean }) {
+export function VideoAnswer({
+  disabled,
+  attemptId,
+  questionId,
+  savedUrl,
+  onSaved,
+  onUploading,
+  onUnsavedChange,
+}: {
+  disabled: boolean;
+  attemptId?: string;
+  questionId?: string;
+  savedUrl?: string;
+  onSaved?: () => void;
+  onUploading?: (busy: boolean) => void;
+  onUnsavedChange?: (unsaved: boolean) => void;
+}) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
@@ -14,6 +30,48 @@ export function VideoAnswer({ disabled }: { disabled: boolean }) {
   const [requesting, setRequesting] = useState(false);
   const [recording, setRecording] = useState(false);
   const [preview, setPreview] = useState("");
+  const recordingBlob = useRef<Blob | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [saved, setSaved] = useState(false);
+  async function upload() {
+    if (!recordingBlob.current || !attemptId || !questionId || uploading)
+      return;
+    setUploading(true);
+    onUploading?.(true);
+    setError("");
+    try {
+      const response = await fetch(
+        `/v1/assessment-attempts/${encodeURIComponent(attemptId)}/recordings/${encodeURIComponent(questionId)}`,
+        {
+          method: "PUT",
+          credentials: "include",
+          headers: {
+            "Content-Type": recordingBlob.current.type,
+            "X-Recording-Size": String(recordingBlob.current.size),
+          },
+          body: recordingBlob.current,
+        },
+      );
+      if (!response.ok) {
+        const problem = await response.json().catch(() => ({}));
+        throw new Error(
+          problem.detail || "Recording could not be saved. Try again.",
+        );
+      }
+      setSaved(true);
+      onUnsavedChange?.(false);
+      onSaved?.();
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "Recording could not be saved.",
+      );
+    } finally {
+      setUploading(false);
+      onUploading?.(false);
+    }
+  }
   const [error, setError] = useState("");
   useEffect(
     () => () => {
@@ -78,9 +136,11 @@ export function VideoAnswer({ disabled }: { disabled: boolean }) {
         stream.getTracks().forEach((track) => track.stop());
         if (current !== generation.current) return;
         if (recordingUrl.current) URL.revokeObjectURL(recordingUrl.current);
-        const url = URL.createObjectURL(
-          new Blob(chunks, { type: recorder.mimeType || "video/webm" }),
-        );
+        recordingBlob.current = new Blob(chunks, {
+          type: recorder.mimeType || "video/webm",
+        });
+        const url = URL.createObjectURL(recordingBlob.current);
+        setSaved(false);
         recordingUrl.current = url;
         setPreview(url);
         setRecording(false);
@@ -92,6 +152,7 @@ export function VideoAnswer({ disabled }: { disabled: boolean }) {
       recorderRef.current = recorder;
       setPreview("");
       recorder.start();
+      onUnsavedChange?.(true);
       setRecording(true);
     } catch (cause) {
       if (current !== generation.current) return;
@@ -116,10 +177,10 @@ export function VideoAnswer({ disabled }: { disabled: boolean }) {
         )}
         <video
           ref={videoRef}
-          src={preview || undefined}
-          controls={!!preview}
+          src={preview || savedUrl || undefined}
+          controls={!!preview || !!savedUrl}
           playsInline
-          hidden={!recording && !preview}
+          hidden={!recording && !preview && !savedUrl}
           aria-label="Your recorded video response"
         />
       </div>
@@ -127,7 +188,7 @@ export function VideoAnswer({ disabled }: { disabled: boolean }) {
         <button
           type="button"
           className={s.primary}
-          disabled={disabled || recording || requesting}
+          disabled={disabled || recording || requesting || uploading}
           onClick={record}
         >
           {preview ? "Retake" : "Record"}
@@ -139,8 +200,16 @@ export function VideoAnswer({ disabled }: { disabled: boolean }) {
         >
           Stop
         </button>
-        <button type="button" disabled aria-describedby="video-upload-note">
-          Save recording
+        <button
+          type="button"
+          disabled={disabled || !preview || uploading || saved || !attemptId}
+          onClick={() => void upload()}
+        >
+          {uploading
+            ? "Uploading…"
+            : saved
+              ? "Recording saved"
+              : "Save recording"}
         </button>
       </div>
       {error && (
@@ -151,9 +220,10 @@ export function VideoAnswer({ disabled }: { disabled: boolean }) {
       <p>
         Changing the prompt or leaving this screen discards unsaved recordings.
       </p>
-      <p id="video-upload-note">
-        Recording previews stay on this screen. Uploading and saving recordings
-        aren’t available yet.
+      <p role="status">
+        {saved
+          ? "Recording saved to your assessment."
+          : "Recordings up to 25 MB. Save before leaving this question."}
       </p>
     </>
   );

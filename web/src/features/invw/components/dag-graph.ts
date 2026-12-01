@@ -14,6 +14,7 @@ export type DagEdge = {
 export type PipelineGraph = {
   stages: DagNode[];
   links: DagEdge[];
+  revision?: number;
 };
 
 export function normalizeGraph(graph: PipelineGraph): PipelineGraph {
@@ -24,6 +25,7 @@ export function normalizeGraph(graph: PipelineGraph): PipelineGraph {
       y: stage.y ?? 40 + Math.floor(index / 3) * 200,
     })),
     links: graph.links ?? [],
+    revision: graph.revision ?? 0,
   };
 }
 
@@ -86,6 +88,7 @@ export function removeStage(
   stageId: string,
 ): PipelineGraph {
   return {
+    ...graph,
     stages: graph.stages.filter((stage) => stage.id !== stageId),
     links: graph.links.filter(
       (edge) => edge.fromStageId !== stageId && edge.toStageId !== stageId,

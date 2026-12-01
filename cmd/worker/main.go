@@ -6,6 +6,7 @@ import (
 	"fmt"
 	anadatabase "github.com/CSCE-3701-Amara/amara/internal/ana/adapters/database"
 	"log/slog"
+	"net/url"
 	"os"
 	"os/signal"
 	"strings"
@@ -17,6 +18,8 @@ import (
 	authemail "github.com/CSCE-3701-Amara/amara/internal/integration/email"
 	invwdatabase "github.com/CSCE-3701-Amara/amara/internal/invw/adapters/database"
 	"github.com/CSCE-3701-Amara/amara/internal/invw/adapters/judge0"
+	jobdatabase "github.com/CSCE-3701-Amara/amara/internal/job/adapters/database"
+	notifydatabase "github.com/CSCE-3701-Amara/amara/internal/notify/adapters/database"
 	"github.com/CSCE-3701-Amara/amara/internal/platform/config"
 	"github.com/CSCE-3701-Amara/amara/internal/platform/database"
 	"github.com/CSCE-3701-Amara/amara/internal/platform/logging"
@@ -49,7 +52,31 @@ func run() error {
 		return fmt.Errorf("connect database: %w", err)
 	}
 	defer dbSvc.Close()
-
+	mailer, err := authemail.NewSMTPSender(authemail.SMTPConfig{
+		Host: cfg.Email.SMTPHost, Port: cfg.Email.SMTPPort,
+		Username: cfg.Email.SMTPUsername, Password: cfg.Email.SMTPPassword, From: cfg.Email.SMTPFrom,
+	})
+	if err != nil {
+		return fmt.Errorf("create notification email sender: %w", err)
+	}
+	notifications := notifydatabase.New(dbSvc.Pool())
+	postingLifecycle := jobdatabase.NewPostingLifecycleRepository(dbSvc.Pool())
+	appURL := strings.TrimRight(strings.TrimSpace(os.Getenv("WEB_APP_URL")), "/")
+	if appURL == "" && cfg.Environment == "development" {
+		appURL = "http://localhost:3000"
+	}
+	if appURL == "" {
+		return fmt.Errorf("WEB_APP_URL is required outside development so notification emails can link to the workspace")
+	}
+	if err := authemail.ValidateNotificationAppURL(appURL); err != nil {
+		return fmt.Errorf("validate WEB_APP_URL: %w", err)
+	}
+	if cfg.Environment == "staging" || cfg.Environment == "production" {
+		parsedAppURL, err := url.Parse(appURL)
+		if err != nil || !strings.EqualFold(parsedAppURL.Scheme, "https") {
+			return fmt.Errorf("WEB_APP_URL must use HTTPS in staging and production")
+		}
+	}
 	reviewRepository, err := authdatabase.NewRegistrationRepository(dbSvc.Pool())
 	if err != nil {
 		return fmt.Errorf("create company registration review repository: %w", err)
@@ -68,6 +95,8 @@ func run() error {
 		stop()
 		workers.Wait()
 	}()
+	repo := invwdatabase.NewAssessmentRepository(dbSvc.Pool())
+	workers.Go(func() { gradeObjective(ctx, logger, repo) })
 	if baseURL := strings.TrimSpace(os.Getenv("JUDGE0_URL")); baseURL != "" {
 		var languages map[string]int
 		if raw := os.Getenv("JUDGE0_LANGUAGE_IDS"); raw != "" {
@@ -81,7 +110,7 @@ func run() error {
 			return err
 		}
 		workers.Go(func() {
-			gradeCode(ctx, logger, invwdatabase.NewAssessmentRepository(dbSvc.Pool()), runner)
+			gradeCode(ctx, logger, repo, runner)
 		})
 	}
 
@@ -111,6 +140,24 @@ func run() error {
 		if err := invwdatabase.ReconcileAdvancement(ctx, dbSvc.Pool()); err != nil && ctx.Err() == nil {
 			logger.Error("stage advancement sweep failed", "error", err)
 		}
+		if err := postingLifecycle.ArchiveExpired(ctx); err != nil && ctx.Err() == nil {
+			logger.Error("expired posting archive failed", "error", err)
+		}
+		if err := notifications.ExpireOffers(ctx); err != nil && ctx.Err() == nil {
+			logger.Error("offer expiry sweep failed", "error", err)
+		}
+		if err := notifications.Sweep(ctx); err != nil && ctx.Err() == nil {
+			logger.Error("notification scheduling sweep failed", "error", err)
+		}
+		for delivered := 0; delivered < 50 && ctx.Err() == nil; delivered++ {
+			worked, deliveryErr := notifications.DeliverNext(ctx, mailer, appURL)
+			if deliveryErr != nil {
+				logger.Error("notification email delivery failed", "error", deliveryErr)
+			}
+			if !worked {
+				break
+			}
+		}
 		if err := offers.ExpireDue(ctx); err != nil && ctx.Err() == nil {
 			logger.Error("offer expiry sweep failed", "error", err)
 		}
@@ -121,6 +168,24 @@ func run() error {
 		}
 	}
 
+}
+
+func gradeObjective(ctx context.Context, logger *slog.Logger, repo *invwdatabase.AssessmentRepository) {
+	for ctx.Err() == nil {
+		claimed, err := repo.GradeNextObjectiveAttempt(ctx)
+		if err != nil && ctx.Err() == nil {
+			logger.Error("objective assessment grading failed", "error", err)
+		}
+		if claimed {
+			continue
+		}
+		timer := time.NewTimer(5 * time.Second)
+		select {
+		case <-ctx.Done():
+		case <-timer.C:
+		}
+		timer.Stop()
+	}
 }
 
 func gradeCode(ctx context.Context, logger *slog.Logger, repo *invwdatabase.AssessmentRepository, runner invwdatabase.CodeRunner) {

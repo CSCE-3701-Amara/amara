@@ -1,0 +1,95 @@
+.capabilityNote {
+  margin: 0 0 24px;
+  padding: 14px 16px;
+  border-left: 2px solid #b97b39;
+  border-radius: 0 5px 5px 0;
+  background: #faf3e8;
+  color: #67401c;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.team {
+  margin: 28px 0;
+  border-top: 1px solid var(--workspace-border);
+}
+
+.teamHeading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px 0 12px;
+}
+
+.teamHeading h2 {
+  margin: 0;
+  font-size: 22px;
+}
+
+.teamHeading p {
+  margin: 6px 0 0;
+  color: var(--workspace-muted);
+  font-size: 14px;
+}
+
+.people {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  border-top: 1px solid var(--workspace-border);
+}
+
+.person {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--workspace-border);
+}
+
+.personIdentity {
+  min-width: 0;
+}
+
+.personIdentity h3 {
+  margin: 0 0 4px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.personIdentity a {
+  color: var(--workspace-muted);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  text-underline-offset: 3px;
+}
+
+.pagination {
+  align-items: center;
+}
+
+.pagination span {
+  color: var(--workspace-muted);
+  font-size: 14px;
+}
+
+@media (max-width: 560px) {
+  .person {
+    align-items: flex-start;
+  }
+
+  .personIdentity h3 {
+    font-size: 15px;
+  }
+
+  .personIdentity a {
+    font-size: 13px;
+  }
+
+  .person > :last-child {
+    flex: none;
+  }
+}

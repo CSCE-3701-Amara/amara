@@ -116,6 +116,17 @@ func TestBuildVerificationMessage(t *testing.T) {
 	}
 }
 
+func TestInterviewNotificationRejectsUnsafeSubjectWithoutConnecting(t *testing.T) {
+	listener := listenSMTPTestRelay(t, func(conn net.Conn) {
+		defer conn.Close()
+		t.Error("unsafe interview subject reached the SMTP relay")
+	})
+	sender := testSMTPSender(t, listener, time.Second)
+	if err := sender.SendInterviewNotification(context.Background(), "candidate@example.test", "Interview\r\nBcc: victim@example.test", "Join the meeting"); err == nil {
+		t.Fatal("SendInterviewNotification accepted a header injection subject")
+	}
+}
+
 func TestManagedCredentialMessageIncludesStyledSelectableCode(t *testing.T) {
 	code := strings.Repeat("a", 64)
 	message, err := buildManagedCredentialMessage(code, false)

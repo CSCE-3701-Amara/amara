@@ -16,6 +16,14 @@ import type { FeedJob, FeedPage } from "../types/cand.types";
 import { employmentLabel, salaryLabel } from "./job-card";
 import { JobInterestActions } from "./job-interest-actions";
 import styles from "./candidate.module.css";
+
+type ApplyDisposition = "already-applied" | "closed" | "full";
+const applyDispositionByCode: Record<string, ApplyDisposition> = {
+  duplicate_application: "already-applied",
+  posting_closed: "closed",
+  application_limit_reached: "full",
+};
+
 /** Resolve candidate details through the authenticated feed, never the company-only posting read. */
 export function PostingDetail({ id }: { id: string }) {
   const params = useSearchParams();
@@ -30,6 +38,8 @@ export function PostingDetail({ id }: { id: string }) {
   }>();
   const [application, setApplication] = useState<ApplicationSubmission>();
   const [applyError, setApplyError] = useState<Error>();
+  const [applyDisposition, setApplyDisposition] =
+    useState<ApplyDisposition>();
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   useEffect(() => {
@@ -72,9 +82,17 @@ export function PostingDetail({ id }: { id: string }) {
     pending.current = true;
     setBusy(true);
     setApplyError(undefined);
+    setApplyDisposition(undefined);
     try {
       setApplication(await applyToPosting(id));
     } catch (error) {
+      if (error instanceof ApiError) {
+        const disposition = applyDispositionByCode[error.code];
+        if (disposition) {
+          setApplyDisposition(disposition);
+          return;
+        }
+      }
       setApplyError(toError(error));
     } finally {
       pending.current = false;
@@ -114,6 +132,15 @@ export function PostingDetail({ id }: { id: string }) {
                 {job.description ||
                   "The hiring team hasn’t provided a role description."}
               </p>
+              <h2>How skills are checked</h2>
+              <p>
+                Required skill names are compared with the skill names on your
+                profile when you apply. Review your profile skills if they need
+                updating.
+              </p>
+              <Link href="/candidate/profile/edit" className={s.button}>
+                Review profile skills
+              </Link>
               {(job.minimum_years_of_experience ?? 0) > 0 && (
                 <p>Minimum years of experience: {job.minimum_years_of_experience}</p>
               )}
@@ -157,6 +184,28 @@ export function PostingDetail({ id }: { id: string }) {
                   <Link href="/candidate/applications">
                     View my applications
                   </Link>
+                </div>
+              ) : applyDisposition ? (
+                <div className={styles.applicationNotice} role="status">
+                  <StatusBadge tone="warning">
+                    {applyDisposition === "already-applied"
+                      ? "Already applied"
+                      : applyDisposition === "closed"
+                        ? "Applications closed"
+                        : "Application limit reached"}
+                  </StatusBadge>
+                  <p>
+                    {applyDisposition === "already-applied"
+                      ? "You’ve already submitted an application for this role. Follow its progress under My applications."
+                      : applyDisposition === "closed"
+                        ? "This role stopped accepting applications before your submission could be completed."
+                        : "This role has reached its application limit and is no longer accepting submissions."}
+                  </p>
+                  {applyDisposition === "already-applied" && (
+                    <Link href="/candidate/applications" className={s.button}>
+                      View my applications
+                    </Link>
+                  )}
                 </div>
               ) : job.applications_full ? (
                 <p>This posting has reached its application limit.</p>

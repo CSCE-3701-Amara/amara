@@ -4,6 +4,7 @@ import { resourceId } from "@/shared/lib/api-client";
 import { StatusBadge } from "@/shared/ui/product-ui";
 import type { AssessmentInstance } from "../types/product.types";
 import styles from "./candidate-pipeline.module.css";
+import { assessmentNavigation } from "../lib/assessment-navigation";
 
 export type CandidatePipelineData = {
   stages: {
@@ -207,25 +208,24 @@ export function CandidatePipeline({
                           ? `Opens after ${prerequisites.map((id) => names.get(id)).join(" and ")} pass.`
                           : "Entry stage · no earlier stages required."}
                       </p>
-                      {instances.map((instance) => (
-                        <div className={styles.assessment} key={instance.id}>
-                          <span>{instance.status.replaceAll("_", " ")}</span>
-                          {instance.deadline && (
-                            <p>
-                              Due {new Date(instance.deadline).toLocaleString()}
-                            </p>
-                          )}
-                          <Link
-                            href={`/candidate/assessments/${resourceId(instance.id)}?state=availability&application=${resourceId(applicationId)}`}
-                          >
-                            {instance.status === "in_progress"
-                              ? "Continue assessment"
-                              : instance.status === "available"
-                                ? "Open assessment"
-                                : "Review assessment"}
-                          </Link>
-                        </div>
-                      ))}
+                      {instances.map((instance) => {
+                        const navigation = assessmentNavigation(instance.status);
+                        return (
+                          <div className={styles.assessment} key={instance.id}>
+                            <span>{instance.status.replaceAll("_", " ")}</span>
+                            {instance.deadline && (
+                              <p>
+                                Due {new Date(instance.deadline).toLocaleString()}
+                              </p>
+                            )}
+                            <Link
+                              href={`/candidate/assessments/${resourceId(instance.id)}?state=${navigation.state}&application=${resourceId(applicationId)}`}
+                            >
+                              {navigation.label}
+                            </Link>
+                          </div>
+                        );
+                      })}
                       {!instances.length && stage.status !== "completed" && (
                         <p>
                           {stage.status === "active"

@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -38,6 +39,17 @@ type codeGradingQuestion struct {
 // Once accepted it is immutable, so a worker can safely combine it with runs
 // made outside the database transaction.
 func (r *AssessmentRepository) SaveMixedEvidence(ctx context.Context, attempt, company string, evidence []QuestionEvidence) error {
+	return r.saveMixedEvidence(ctx, attempt, company, "", evidence)
+}
+
+func (r *AssessmentRepository) SaveAssignedMixedEvidence(ctx context.Context, attempt, company, reviewer string, evidence []QuestionEvidence) error {
+	if reviewer == "" {
+		return ErrAssessmentConflict
+	}
+	return r.saveMixedEvidence(ctx, attempt, company, reviewer, evidence)
+}
+
+func (r *AssessmentRepository) saveMixedEvidence(ctx context.Context, attempt, company, reviewer string, evidence []QuestionEvidence) error {
 	if company == "" || len(evidence) == 0 {
 		return ErrAssessmentConflict
 	}
@@ -58,6 +70,7 @@ func (r *AssessmentRepository) SaveMixedEvidence(ctx context.Context, attempt, c
 		JOIN applications app ON app.id = pe.application_id
 		JOIN job_postings j ON j.id = app.posting_id
 		WHERE a.id = $1::uuid AND a.stage_execution_id = se.id AND j.company_id::text = $2
+			AND ($4 = '' OR EXISTS (SELECT 1 FROM assessment_review_assignments ra WHERE ra.attempt_id=a.id AND ra.company_id=j.company_id AND ra.interviewer_id::text=$4))
 			AND a.submitted_at IS NOT NULL
 			AND (pe.status = 'active' OR se.status IN ('passed', 'rejected'))
 			AND (
@@ -66,7 +79,7 @@ func (r *AssessmentRepository) SaveMixedEvidence(ctx context.Context, attempt, c
 			)
 			AND EXISTS (SELECT 1 FROM (`+snapshotQuestions+`) q WHERE q.question->>'format' = 'code')
 			AND EXISTS (SELECT 1 FROM (`+snapshotQuestions+`) q
-				WHERE q.question->>'format' <> 'code' AND NOT `+behavioralQuestion+`)
+				WHERE q.question->>'format' <> 'code')
 			AND NOT EXISTS (SELECT 1 FROM (`+snapshotQuestions+`) q
 				WHERE q.question->>'format' = 'code'
 					AND coalesce(jsonb_array_length(q.question->'test_cases'), 0) = 0)
@@ -77,10 +90,11 @@ func (r *AssessmentRepository) SaveMixedEvidence(ctx context.Context, attempt, c
 				WHERE q.question->>'format' <> 'code' AND 1 <> (
 					SELECT count(*) FROM jsonb_array_elements($3::jsonb) item
 					WHERE item->>'questionId' = q.id::text
-						AND ((item ? 'score') <> (`+behavioralQuestion+`))
+						AND ((item ? 'score') = (NOT (`+behavioralQuestion+`)))
+						AND ((NOT (`+behavioralQuestion+`)) OR nullif(btrim(item->>'notes'), '') IS NOT NULL)
 				)
 			)
-	`, attempt, company, evidence)
+	`, attempt, company, evidence, reviewer)
 	if err != nil {
 		return err
 	}
@@ -118,8 +132,7 @@ func (r *AssessmentRepository) GradeNextCodeAttempt(ctx context.Context, runner 
 					SELECT 1 FROM (`+snapshotQuestions+`) q
 					WHERE (q.question->>'format' = 'code'
 						AND coalesce(jsonb_array_length(q.question->'test_cases'), 0) = 0)
-						OR (q.question->>'format' <> 'code' AND NOT `+behavioralQuestion+`
-							AND a.non_code_evidence IS NULL)
+						OR (q.question->>'format' <> 'code' AND a.non_code_evidence IS NULL)
 				)
 			ORDER BY a.code_grading_retry_at NULLS FIRST, a.submitted_at, a.id
 			LIMIT 1 FOR UPDATE OF a SKIP LOCKED
@@ -209,12 +222,19 @@ func (r *AssessmentRepository) GradeNextCodeAttempt(ctx context.Context, runner 
 		evidence = append(evidence, item)
 	}
 	analytics.Lease = lease
-	if err := r.finalizeEvidence(ctx, attempt, "", evidence, &analytics); err != nil {
+	if err := r.finalizeEvidence(ctx, attempt, "", "", evidence, &analytics); err != nil {
 		return true, fmt.Errorf("finalize code grading for attempt %s: %w", attempt, err)
 	}
 	return true, nil
 }
 
 func normalizeCodeOutput(value string) string {
+	trimmed := strings.TrimSpace(strings.ReplaceAll(value, "\r\n", "\n"))
+	var decoded any
+	if json.Unmarshal([]byte(trimmed), &decoded) == nil {
+		if canonical, err := json.Marshal(decoded); err == nil {
+			return string(canonical)
+		}
+	}
 	return strings.TrimRight(strings.ReplaceAll(value, "\r\n", "\n"), "\n")
 }

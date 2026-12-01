@@ -151,6 +151,17 @@ export type GradingSubmission = {
   questionId: string;
   anonymousIdentifier: string;
   prompt: string;
+  competency?: string;
+  reviewerGuidance?: string;
+  evaluationCriteria?: string[];
+  options?: string[];
+  rubric?: {
+    description: string;
+    amara: string;
+  }[];
+  qualitative: boolean;
+  reviewerId?: string;
+  reviewerName?: string;
   response?:
     | string
     | number[]
@@ -176,6 +187,11 @@ export type GradingSubmissionPage = {
 export type Interview = {
   id: string;
   stageExecutionId: string;
+  applicationId?: string;
+  anonymousIdentifier?: string;
+  jobTitle?: string;
+  stageName?: string;
+  calendarReady?: boolean;
   scheduledStartAt: string;
   scheduledEndAt: string;
   status: "pending_confirmation" | "confirmed" | "completed" | "cancelled";

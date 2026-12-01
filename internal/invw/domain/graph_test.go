@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"reflect"
 	"testing"
 	"time"
 )
@@ -27,5 +28,42 @@ func TestGraphRejectsOutOfBoundsPosition(t *testing.T) {
 	g := Graph{Stages: []Stage{{ID: "a", Name: "a", Type: AssessmentStage, ModuleIDs: []string{"module"}, OpensAt: time.Now(), Deadline: time.Now().Add(time.Hour), X: 100001}}}
 	if g.Validate() == nil {
 		t.Fatal("accepted oversized canvas")
+	}
+}
+
+func TestGraphStructureReportsIndependentIssues(t *testing.T) {
+	g := Graph{
+		Stages: []Stage{{ID: "a", X: -1}, {ID: "b", Y: 100001}, {ID: "c"}},
+		Links: []Link{{From: "a", To: "b"}, {From: "b", To: "a"},
+			{From: "a", To: "b"}, {From: "missing", To: "c"}, {From: "c", To: "c"}},
+	}
+	counts := map[string]int{}
+	for _, issue := range g.StructureIssues() {
+		counts[issue.Code]++
+	}
+	if counts["stage_coordinates"] != 2 || counts["invalid_connection"] != 3 || counts["cycle"] != 2 {
+		t.Fatalf("unexpected structural issues: %+v", g.StructureIssues())
+	}
+	// Repeated calls should produce stable messages and ordering.
+	first, second := g.StructureIssues(), g.StructureIssues()
+	if !reflect.DeepEqual(first, second) {
+		t.Fatalf("unstable issues: %+v vs %+v", first, second)
+	}
+}
+
+func TestGraphStructureFindsOverlappingCycles(t *testing.T) {
+	g := Graph{
+		Stages: []Stage{{ID: "a"}, {ID: "b"}, {ID: "c"}, {ID: "d"}},
+		Links: []Link{{From: "a", To: "b"}, {From: "b", To: "a"},
+			{From: "b", To: "c"}, {From: "c", To: "a"}, {From: "c", To: "d"}},
+	}
+	var cyclic []Link
+	for _, issue := range g.StructureIssues() {
+		if issue.Code == "cycle" {
+			cyclic = append(cyclic, *issue.Link)
+		}
+	}
+	if !reflect.DeepEqual(cyclic, g.Links[:4]) {
+		t.Fatalf("cyclic connections: got %+v, want %+v", cyclic, g.Links[:4])
 	}
 }

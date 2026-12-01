@@ -65,6 +65,34 @@
   margin: 0 0 4px;
 }
 
+.filterHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  grid-column: 1 / -1;
+}
+
+.filterHeading h2 {
+  margin: 0;
+}
+
+.clearFilters {
+  min-height: 36px;
+  padding: 6px 0;
+  border: 0;
+  background: transparent;
+  color: var(--workspace-muted);
+  font: inherit;
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.clearFilters:hover {
+  color: var(--workspace-ink);
+}
+
 .filterPanel label {
   display: grid;
   gap: 6px;
@@ -95,6 +123,10 @@
 .results > p {
   color: var(--workspace-muted);
   font-size: 13px;
+  margin: 6px 0 20px;
+}
+
+.results .resultSummary {
   margin: 6px 0 20px;
 }
 
@@ -140,6 +172,19 @@
   font-size: 14px;
   margin: 0;
   color: var(--workspace-muted);
+}
+
+.jobCard .jobDescription {
+  grid-column: 1 / -1;
+  max-width: 78ch;
+  margin: 2px 0 4px;
+  color: var(--workspace-muted);
+  font-size: 14px;
+  line-height: 1.5;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
 }
 
 .jobCard .salary {
@@ -423,6 +468,17 @@
   border-radius: 10px;
 }
 
+.applicationNotice {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--workspace-border);
+}
+
+.applicationNotice p {
+  color: var(--workspace-muted);
+  font-size: 14px;
+}
+
 .statusPanel h2 {
   font-size: 22px;
 }
@@ -489,6 +545,16 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 32px;
+}
+
+.notice {
+  margin: 16px 0;
+  padding: 14px 18px;
+  border: 1px solid #ddc69d;
+  border-radius: 10px;
+  background: #fff8e9;
+  color: #614718;
+  line-height: 1.55;
 }
 
 .slots {
@@ -892,3 +958,10 @@
     padding-top: 16px;
   }
 }
+
+.assessmentGrid .problemList button[aria-pressed="true"] {
+  border-color: #ed9b53;
+  background: #fff0df;
+  box-shadow: inset 3px 0 var(--orange);
+}
+.questionPanel[hidden] { display: none; }

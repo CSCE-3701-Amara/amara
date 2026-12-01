@@ -1,66 +1,31 @@
-import { expect, test, type Request } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { ids, productFixtures } from "./support/product-fixtures";
 
-test("collapsed stage editor defers duplicate reads and retains edits after reopening", async ({
+test("pipeline designer loads graph data without the legacy stage endpoint", async ({
   page,
 }) => {
   await productFixtures(page);
-  const reads: string[] = [];
-  const pendingReads = new Set<Request>();
-  page.on("request", (request) => {
-    if (new URL(request.url()).pathname.startsWith("/v1/"))
-      pendingReads.add(request);
-  });
-  // Strict Mode replays effects in development and aborts the first fetch.
-  // Count completed reads so canceled probes do not look like duplicate data loads.
+  const reads = new Map<string, number>();
   page.on("requestfinished", (request) => {
-    pendingReads.delete(request);
+    if (request.method() !== "GET") return;
     const path = new URL(request.url()).pathname;
-    if (path.startsWith("/v1/")) reads.push(path);
+    reads.set(path, (reads.get(path) || 0) + 1);
   });
-  page.on("requestfailed", (request) => pendingReads.delete(request));
   await page.goto(`/employer/pipelines/${ids.job}`);
   await expect(
     page.getByRole("button", { name: /^English check, 0 incoming/ }),
   ).toBeVisible();
-  await expect(
-    page.getByRole("heading", {
-      name: "Hiring pipeline",
-      exact: true,
-      includeHidden: true,
-    }),
-  ).toHaveCount(0);
-  const completedReads = () => ({
-    pipeline: reads.filter((path) => path.endsWith("/pipeline")).length,
-    stages: reads.filter((path) => path.endsWith("/stages")).length,
-    modules: reads.filter((path) => path === "/v1/modules").length,
-  });
   await expect
-    .poll(completedReads)
-    .toEqual({ pipeline: 1, stages: 1, modules: 1 });
-  const summary = page.getByText("Legacy stage editor", {
-    exact: true,
-  });
-  await summary.click();
-  const editor = page.getByRole("region", { name: "Hiring pipeline" });
-  const stage = editor.getByLabel("Stage name", { exact: true }).first();
-  await stage.fill("Retained local edit");
+    .poll(() => ({
+      pipeline: reads.get(`/v1/jobs/${ids.job}/pipeline`) || 0,
+      graph: reads.get(`/v1/pipeline-versions/${ids.version}/graph`) || 0,
+      stages: reads.get(`/v1/pipeline-versions/${ids.version}/stages`) || 0,
+      modules: reads.get("/v1/modules") || 0,
+    }))
+    .toEqual({ pipeline: 1, graph: 1, stages: 0, modules: 1 });
   await expect(
-    editor
-      .getByRole("checkbox", { name: "Go fundamentals · Behavioral", exact: true })
-      .first(),
-  ).toBeVisible();
-  // Opening the lazy component can replay existing effects in development.
-  // Wait for its data before measuring whether a later reopen triggers reads.
-  await expect.poll(() => pendingReads.size).toBe(0);
-  const before = reads.length;
-  await summary.click();
-  await expect(stage).toBeHidden();
-  await summary.click();
-  await expect(stage).toBeVisible();
-  await expect(stage).toHaveValue("Retained local edit");
-  await expect.poll(() => pendingReads.size).toBe(0);
-  expect(reads).toHaveLength(before);
+    page.getByText("Legacy stage editor", { exact: true }),
+  ).toHaveCount(0);
 });
 
 test("a malformed API error still provides readable recovery", async ({
@@ -176,7 +141,7 @@ test("late camera permission is released after leaving the video question", asyn
   const record = page.getByRole("button", { name: "Record", exact: true });
   await record.click();
   await expect(record).toBeDisabled();
-  await page.getByRole("button", { name: "Next prompt", exact: true }).click();
+  await page.getByRole("button", { name: "Next question", exact: true }).click();
   await page.evaluate(() => {
     const probe = Reflect.get(window, "cameraProbe") as { resolve: () => void };
     probe.resolve();

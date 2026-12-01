@@ -70,49 +70,67 @@ func ValidateStages(stages []Stage) error {
 	return nil
 }
 
-func (s Stage) validate() error {
+type StageIssue struct {
+	Code    string
+	Field   string
+	Message string
+}
+
+// StageIssues returns every independent publication problem for a stage.
+func (s Stage) StageIssues() []StageIssue {
+	var issues []StageIssue
+	add := func(code, field, message string) { issues = append(issues, StageIssue{code, field, message}) }
 	if s.Rule != "" && s.Rule != "completion" && s.Rule != "manual" && s.Rule != "threshold" {
-		return errors.New("invalid advancement rule")
+		add("rule", "advancementRule", "Invalid advancement rule.")
 	}
 	if s.Below != "" && s.Below != "hold" && s.Below != "reject" {
-		return errors.New("invalid below-threshold action")
+		add("below_threshold", "belowThresholdAction", "Invalid below-threshold action.")
 	}
 	if s.ScoreThreshold != nil && (*s.ScoreThreshold < 0 || *s.ScoreThreshold > 100) {
-		return errors.New("score threshold must be between 0 and 100")
+		add("score_threshold", "scoreThreshold", "Score threshold must be between 0 and 100.")
 	}
-	// A behavioral interview carries no threshold, so it cannot supply one either.
 	if s.Rule == "threshold" && s.ScoreThreshold == nil && (s.Interview == nil || s.Interview.Behavioral) {
-		return errors.New("a threshold rule requires a score threshold")
+		add("score_threshold", "scoreThreshold", "A threshold rule requires a score threshold.")
 	}
-
-	if s.OpensAt.IsZero() || !s.Deadline.After(s.OpensAt) {
-		return errors.New("the deadline must be after the opening time")
+	scheduleValid := !s.OpensAt.IsZero() && s.Deadline.After(s.OpensAt)
+	if !scheduleValid {
+		add("schedule", "scheduledStartAt", "Set an opening time and a later deadline.")
 	}
 	switch s.Type {
 	case AssessmentStage:
 		if s.Interview != nil || len(s.ModuleIDs) == 0 || !uniqueIDs(s.ModuleIDs) {
-			return errors.New("an assessment needs distinct modules and no live-interview settings")
+			add("modules", "moduleIds", "Select distinct assessment modules.")
 		}
 	case LiveInterviewStage:
 		if len(s.ModuleIDs) != 0 || s.Interview == nil {
-			return errors.New("a live interview needs interview settings and cannot contain test modules")
+			add("interview", "type", "A live interview needs interview settings and cannot contain assessment modules.")
+			break
 		}
 		i := s.Interview
-		if i.DurationMinutes <= 0 || float64(i.DurationMinutes) > s.Deadline.Sub(s.OpensAt).Minutes() {
-			return errors.New("the interview duration must fit within the stage window")
+		if i.DurationMinutes <= 0 || (scheduleValid && float64(i.DurationMinutes) > s.Deadline.Sub(s.OpensAt).Minutes()) {
+			add("duration", "interview.durationMinutes", "The interview duration must fit within the stage window.")
 		}
 		if len(i.InterviewerIDs) == 0 || !uniqueIDs(i.InterviewerIDs) {
-			return errors.New("a live interview needs distinct assigned interviewers")
+			add("interviewers", "interview.interviewerIds", "Select distinct interviewers.")
 		}
 		if i.Behavioral && i.Threshold != nil {
-			return errors.New("a behavioral interview cannot have a score threshold")
+			add("interview_threshold", "interview.threshold", "A behavioral interview cannot have a score threshold.")
 		}
 		if !i.Behavioral && (i.Threshold == nil || *i.Threshold < 0 || *i.Threshold > 100) {
-			return errors.New("a live interview requires a threshold from 0 to 100")
+			add("interview_threshold", "interview.threshold", "A live interview requires a threshold from 0 to 100.")
 		}
-		return validateRubric(i.Rubric, i.Amarat)
+		if err := validateRubric(i.Rubric, i.Amarat); err != nil {
+			add("rubric", "interview.rubric", err.Error())
+		}
 	default:
-		return errors.New("invalid stage type")
+		add("type", "type", "Invalid stage type.")
+	}
+	return issues
+}
+
+func (s Stage) validate() error {
+	if issues := s.StageIssues(); len(issues) > 0 {
+		return errors.New(issues[0].Message)
 	}
 	return nil
 }

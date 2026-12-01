@@ -98,7 +98,7 @@ func (r *ModuleRepository) List(ctx context.Context, company string, library boo
 				WHERE award->>'name' <> '')
 		FROM modules
 		WHERE authoring_definition IS NOT NULL AND
-			(($2 AND published) OR (NOT $2 AND company_id = $1::text::uuid))
+			company_id = $1::text::uuid AND (NOT $2 OR published)
 		ORDER BY name, id`, company, library)
 	if err != nil {
 		return nil, err
@@ -121,7 +121,7 @@ func (r *ModuleRepository) Copy(ctx context.Context, company, id string) (domain
 			published, authoring_definition, copied_from_module_id)
 		SELECT gen_random_uuid(), $2::text::uuid, name, description, type, active_time_limit,
 			false, authoring_definition, id
-		FROM modules WHERE id = $1::text::uuid AND published AND authoring_definition IS NOT NULL
+		FROM modules WHERE id = $1::text::uuid AND company_id = $2::text::uuid AND published AND authoring_definition IS NOT NULL
 		RETURNING `+moduleColumns, id, company))
 }
 
@@ -129,18 +129,18 @@ type problemQuerier interface {
 	Query(context.Context, string, ...any) (pgx.Rows, error)
 }
 
-func (r *ModuleRepository) Problems(ctx context.Context) ([]domain.LibraryProblem, error) {
-	return listProblems(ctx, r.pool)
+func (r *ModuleRepository) Problems(ctx context.Context, company string) ([]domain.LibraryProblem, error) {
+	return listProblems(ctx, r.pool, company)
 }
 
-func listProblems(ctx context.Context, db problemQuerier) ([]domain.LibraryProblem, error) {
+func listProblems(ctx context.Context, db problemQuerier, company string) ([]domain.LibraryProblem, error) {
 	rows, err := db.Query(ctx, `
 		SELECT m.id::text, q.position - 1, q.item->>'prompt', q.item->>'difficulty'
 		FROM modules m
 		CROSS JOIN LATERAL jsonb_array_elements(m.authoring_definition->'questions')
 			WITH ORDINALITY AS q(item, position)
-		WHERE m.published AND q.item->>'format' = 'code'
-		ORDER BY m.id, q.position`)
+		WHERE m.company_id = $1::text::uuid AND m.published AND q.item->>'format' = 'code'
+		ORDER BY m.id, q.position`, company)
 	if err != nil {
 		return nil, err
 	}
@@ -176,7 +176,7 @@ func (r *ModuleRepository) Publish(ctx context.Context, company, id string) (dom
 		return module, nil
 	}
 
-	if err := prepareModuleDefinition(ctx, tx, &module.Definition); err != nil {
+	if err := prepareModuleDefinition(ctx, tx, company, &module.Definition); err != nil {
 		return domain.Module{}, err
 	}
 
@@ -192,11 +192,25 @@ func (r *ModuleRepository) Publish(ctx context.Context, company, id string) (dom
 	return module, nil
 }
 
-func prepareModuleDefinition(ctx context.Context, tx pgx.Tx, definition *domain.Definition) error {
+func prepareModuleDefinition(ctx context.Context, tx pgx.Tx, company string, definition *domain.Definition) error {
 	var err error
+	for _, ref := range definition.QuestionVersions {
+		if ref.Revision < 1 {
+			return &domain.InvalidModuleError{Reason: "question reference requires a published revision"}
+		}
+		var question domain.Question
+		err = tx.QueryRow(ctx, `SELECT v.definition FROM question_bank_items q JOIN question_bank_revisions v ON v.question_id=q.id AND v.revision=$3 AND v.published_at IS NOT NULL WHERE q.id=$1::uuid AND (q.company_id=$2::uuid OR q.visibility='platform')`, ref.ID, company, ref.Revision).Scan(&question)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return &domain.InvalidModuleError{Reason: "a selected question is unavailable or its published revision changed"}
+		}
+		if err != nil {
+			return err
+		}
+		definition.Questions = append(definition.Questions, question)
+	}
 	var problems []domain.LibraryProblem
 	if definition.Library != nil {
-		problems, err = listProblems(ctx, tx)
+		problems, err = listProblems(ctx, tx, company)
 		if err != nil {
 			return err
 		}
@@ -212,5 +226,125 @@ func prepareModuleDefinition(ctx context.Context, tx pgx.Tx, definition *domain.
 		}
 	}
 
+	return nil
+}
+
+// QuestionVersion is a company-owned revision in the reusable question bank.
+type QuestionVersion struct {
+	ID         string          `json:"id"`
+	CompanyID  string          `json:"company_id"`
+	Title      string          `json:"title"`
+	Type       string          `json:"type"`
+	Tags       []string        `json:"tags"`
+	Revision   int             `json:"revision"`
+	Published  bool            `json:"published"`
+	Current    bool            `json:"current"`
+	Definition domain.Question `json:"question"`
+	Shared     bool            `json:"shared"`
+}
+
+func (r *ModuleRepository) ListQuestions(ctx context.Context, company, kind, search string) ([]QuestionVersion, error) {
+	rows, err := r.pool.Query(ctx, `SELECT q.id::text,coalesce(q.company_id::text,''),v.title,v.kind,v.tags,v.revision,(v.published_at IS NOT NULL),(q.current_revision=v.revision),v.definition,(q.visibility='platform')
+	FROM question_bank_items q JOIN question_bank_revisions v ON v.question_id=q.id AND (v.revision=q.current_revision OR v.published_at IS NOT NULL)
+	 WHERE (q.company_id=$1::uuid OR q.visibility='platform') AND q.archived_at IS NULL AND ($2='' OR v.kind=$2) AND ($3='' OR v.title ILIKE '%'||$3||'%' OR v.definition->>'prompt' ILIKE '%'||$3||'%') ORDER BY q.visibility,(v.revision=q.current_revision) DESC,v.published_at DESC,q.updated_at DESC,q.id,v.revision DESC`, company, kind, search)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := make([]QuestionVersion, 0)
+	for rows.Next() {
+		var item QuestionVersion
+		if err := rows.Scan(&item.ID, &item.CompanyID, &item.Title, &item.Type, &item.Tags, &item.Revision, &item.Published, &item.Current, &item.Definition, &item.Shared); err != nil {
+			return nil, err
+		}
+		result = append(result, item)
+	}
+	return result, rows.Err()
+}
+
+func (r *ModuleRepository) CreateQuestion(ctx context.Context, company string, item QuestionVersion) (QuestionVersion, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return QuestionVersion{}, err
+	}
+	defer tx.Rollback(ctx)
+	var id string
+	err = tx.QueryRow(ctx, `INSERT INTO question_bank_items(company_id,title,kind,tags) VALUES($1::uuid,$2,$3,$4) RETURNING id::text`, company, item.Title, item.Type, item.Tags).Scan(&id)
+	if err != nil {
+		return QuestionVersion{}, err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO question_bank_revisions(question_id,revision,title,kind,tags,definition) VALUES($1::uuid,1,$2,$3,$4,$5)`, id, item.Title, item.Type, item.Tags, item.Definition)
+	if err != nil {
+		return QuestionVersion{}, err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return QuestionVersion{}, err
+	}
+	item.ID = id
+	item.CompanyID = company
+	item.Revision = 1
+	item.Published = false
+	item.Current = true
+	item.Shared = false
+	return item, nil
+}
+
+func (r *ModuleRepository) UpdateQuestion(ctx context.Context, company, id string, expected int, item QuestionVersion) (QuestionVersion, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return QuestionVersion{}, err
+	}
+	defer tx.Rollback(ctx)
+	var revision int
+	err = tx.QueryRow(ctx, `UPDATE question_bank_items SET title=$3,kind=$4,tags=$5,current_revision=current_revision+1,updated_at=now() WHERE id=$1::uuid AND company_id=$2::uuid AND current_revision=$6 AND archived_at IS NULL RETURNING current_revision`, id, company, item.Title, item.Type, item.Tags, expected).Scan(&revision)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return QuestionVersion{}, domain.ErrModuleLocked
+	}
+	if err != nil {
+		return QuestionVersion{}, err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO question_bank_revisions(question_id,revision,title,kind,tags,definition) VALUES($1::uuid,$2,$3,$4,$5,$6)`, id, revision, item.Title, item.Type, item.Tags, item.Definition)
+	if err != nil {
+		return QuestionVersion{}, err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return QuestionVersion{}, err
+	}
+	item.ID = id
+	item.CompanyID = company
+	item.Revision = revision
+	item.Published = false
+	item.Current = true
+	item.Shared = false
+	return item, nil
+}
+
+func (r *ModuleRepository) PublishQuestion(ctx context.Context, company, id string, revision int) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	tag, err := tx.Exec(ctx, `UPDATE question_bank_items q SET published_revision=$3,updated_at=now() WHERE q.id=$1::uuid AND q.company_id=$2::uuid AND q.current_revision=$3 AND q.archived_at IS NULL AND EXISTS(SELECT 1 FROM question_bank_revisions v WHERE v.question_id=q.id AND v.revision=$3)`, id, company, revision)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrModuleNotFound
+	}
+	if _, err = tx.Exec(ctx, `UPDATE question_bank_revisions SET published_at=now() WHERE question_id=$1::uuid AND revision=$2 AND published_at IS NULL`, id, revision); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (r *ModuleRepository) ArchiveQuestion(ctx context.Context, company, id string) error {
+	tag, err := r.pool.Exec(ctx, `UPDATE question_bank_items SET archived_at=now(),updated_at=now() WHERE id=$1::uuid AND company_id=$2::uuid AND archived_at IS NULL`, id, company)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrModuleNotFound
+	}
 	return nil
 }

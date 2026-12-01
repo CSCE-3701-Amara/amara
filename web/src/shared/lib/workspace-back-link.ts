@@ -20,7 +20,15 @@ export function workspaceBackLink(path: string, home: string, query = "") {
   if (path === home) return null;
 
   let href: string;
-  if (/^\/candidate\/jobs\//.test(path)) {
+  if (/^\/candidate\/offers\/[^/]+$/.test(path)) {
+    href = "/candidate/offers";
+    const returnOffset = Number(
+      new URLSearchParams(query).get("returnOffset"),
+    );
+    if (Number.isSafeInteger(returnOffset) && returnOffset > 0) {
+      href += `?offset=${returnOffset}`;
+    }
+  } else if (/^\/candidate\/jobs\//.test(path)) {
     const source = new URLSearchParams(query).get("source");
     href = "/candidate/dashboard";
     if (source === "saved" || source === "following") {
@@ -42,7 +50,8 @@ export function workspaceBackLink(path: string, home: string, query = "") {
     href = segments.length > 2 ? "/" + segments.slice(0, -1).join("/") : home;
   }
 
-  const parentSection = href.split("/")[2];
+  const parentPath = href.split("?")[0];
+  const parentSection = parentPath.split("/")[2];
   const detailLabels: Record<string, string> = {
     applications: "application",
     assessments: "assessment",
@@ -51,7 +60,7 @@ export function workspaceBackLink(path: string, home: string, query = "") {
     offers: "offer",
     pipelines: "pipeline",
   };
-  const label = labels[href] || detailLabels[parentSection] || "workspace";
+  const label = labels[parentPath] || detailLabels[parentSection] || "workspace";
   if (href.startsWith("/candidate/assessments/")) {
     // Variant screens must return to the same attempt, rather than treating
     // the assessment-instance ID as an attempt ID. Do not reopen dialogs.

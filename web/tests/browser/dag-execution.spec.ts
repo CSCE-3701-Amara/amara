@@ -68,7 +68,7 @@ test("a new graph edit clears redo without writing the draft to the server", asy
   await expect(stage).toBeVisible();
   await page.getByRole("button", { name: "Add stage", exact: true }).click();
   const added = page.getByRole("button", {
-    name: /^New assessment, 0 incoming/,
+    name: /^Assessment 1, 0 incoming/,
   });
   await expect(added).toBeVisible();
   await page.getByRole("button", { name: "Undo graph change" }).click();
@@ -175,6 +175,10 @@ test("new posting can create a graph without reloading the page", async ({
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Save graph draft", exact: true }),
+  ).toBeDisabled();
+  await page.getByRole("button", { name: "Add stage", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Save graph draft", exact: true }),
   ).toBeEnabled();
 });
 
@@ -218,6 +222,6 @@ test("published graph creates an editable copy", async ({ page }) => {
   await page.getByRole("button", { name: "Create editable copy" }).click();
   await expect(
     page.getByRole("button", { name: "Save graph draft", exact: true }),
-  ).toBeEnabled();
+  ).toBeDisabled();
   expect(copied).toBe(true);
 });

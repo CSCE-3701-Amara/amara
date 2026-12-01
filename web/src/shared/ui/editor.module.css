@@ -202,6 +202,20 @@
   color: #882c24;
 }
 
+.success {
+  padding: 14px 18px;
+  border: 1px solid #bfd4b3;
+  border-left: 4px solid #3b6f2c;
+  border-radius: 8px;
+  background: #f2f8ed;
+  color: #2e6125;
+}
+
+.danger {
+  color: #8d2922 !important;
+  border-color: #d8b6ab !important;
+}
+
 @media (max-width: 760px) {
   .grid,
   .split {

@@ -163,6 +163,8 @@ export async function productFixtures(page: Page) {
     const u = new URL(request.url());
     const p = u.pathname;
     const pageState = new URL(page.url()).searchParams.get("state");
+    if (p.endsWith("/graph/validate") && request.method() === "POST")
+      return route.fulfill({ json: { valid: true, issues: [] } });
     if (request.method() !== "GET")
       return route.fulfill({
         status: 501,
@@ -204,6 +206,8 @@ export async function productFixtures(page: Page) {
       };
     else if (p.includes("/pipeline-versions/") && p.endsWith("/stages"))
       body = stages;
+    else if (p.endsWith("/graph"))
+      body = { stages: stages.map((stage, index) => ({ ...stage, x: 40 + index * 260, y: 40 })), links: [1, 2, 3].map((index) => ({ fromStageId: `stage-${index}`, toStageId: "stage-4" })), revision: 0 };
     else if (p.endsWith("/transitions"))
       body = [
         {
@@ -260,6 +264,8 @@ export async function productFixtures(page: Page) {
           passed: i === 0,
         })),
       };
+    else if (p === "/v1/assessment-instances")
+      body = { data: [], pagination: { ...pagination, total: 0 } };
     else if (p.endsWith("/assessment-instances")) body = [];
     else if (p.match(/^\/v1\/jobs\/[^/]+\/pipeline\/dashboard$/))
       body = {
@@ -418,16 +424,21 @@ export async function productFixtures(page: Page) {
           },
         ],
       };
-    else if (p.endsWith("/result"))
+    else if (p.endsWith("/assessments/results"))
       body = {
-        id: ids.application,
-        instanceId: ids.application,
-        passed: pageState !== "failed",
-        score: 82,
-        feedback: "Clear reasoning and strong implementation.",
-        feedbackIsAiGenerated: false,
-        disclosedAt: "2026-11-12T12:00:00Z",
-        scoredAt: "2026-11-12T12:00:00Z",
+        items: [
+          {
+            assessment_id: ids.application,
+            status: "evaluated",
+            outcome: { passed: pageState !== "failed" },
+            feedback: {
+              text: "Clear reasoning and strong implementation.",
+              strengths: ["Explained the tradeoffs"],
+              areas_for_improvement: [],
+              ai_generated: false,
+            },
+          },
+        ],
       };
     else if (p.match(/^\/v1\/assessment-instances\/[^/]+$/))
       body = {

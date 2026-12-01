@@ -1,12 +1,14 @@
 package http
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -31,6 +33,12 @@ func (outcomeSessions) ValidateSession(_ context.Context, token string) (authpor
 		return authports.Identity{AccountType: authdomain.AccountTypeCandidate, AccountID: "00000000-0000-0000-0000-000000000099"}, nil
 	case "company":
 		return authports.Identity{AccountType: authdomain.AccountTypeCompany, CompanyID: "00000000-0000-0000-0000-000000000002"}, nil
+	case "orphan-company":
+		return authports.Identity{AccountType: authdomain.AccountTypeCompany, AccountID: "00000000-0000-0000-0000-000000000098"}, nil
+	case "interviewer":
+		return authports.Identity{AccountType: authdomain.AccountTypeInterviewer, AccountID: "00000000-0000-0000-0000-000000000040", CompanyID: "00000000-0000-0000-0000-000000000002"}, nil
+	case "other-interviewer":
+		return authports.Identity{AccountType: authdomain.AccountTypeInterviewer, AccountID: "00000000-0000-0000-0000-000000000041", CompanyID: "00000000-0000-0000-0000-000000000002"}, nil
 	default:
 		return authports.Identity{}, authdomain.ErrInvalidSession
 	}
@@ -110,7 +118,9 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 		FROM stage_executions se JOIN pipeline_stages s ON s.id = se.stage_id WHERE s.stage_order IN (6, 7);
 		INSERT INTO interviewers (id, company_id, name, email, password_hash, salt, created_at)
 		VALUES ('00000000-0000-0000-0000-000000000040', '00000000-0000-0000-0000-000000000002',
-			'Interviewer', 'interviewer@example.test', '', '', now());
+			'Interviewer', 'interviewer@example.test', '', '', now()),
+			('00000000-0000-0000-0000-000000000041', '00000000-0000-0000-0000-000000000002',
+			'Other interviewer', 'other-interviewer@example.test', '', '', now());
 		INSERT INTO interviewer_assignments (interview_id, interviewer_id, scorecard_status)
 		SELECT id, '00000000-0000-0000-0000-000000000040', 'submitted' FROM interviews;
 		INSERT INTO interview_feedback (id, interview_id, interviewer_id, ratings, recommendation, submitted_at)
@@ -182,7 +192,66 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 		return "/assessment-attempts/" + id, id, response.Questions[0].ID
 	}
 	for _, stage := range []int{2, 4, 5} {
-		path, _, question := start(stage)
+		path, id, question := start(stage)
+		if stage == 4 {
+			exec(`INSERT INTO assessment_review_assignments(attempt_id,company_id,interviewer_id,assigned_by_company_id)
+				VALUES($1::uuid,'00000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000000040','00000000-0000-0000-0000-000000000002')`, id)
+
+			content := bytes.Repeat([]byte("recording"), (11<<20)/9)
+			upload := func(data []byte, size int) *httptest.ResponseRecorder {
+				t.Helper()
+				req := httptest.NewRequest(http.MethodPut, "/v1"+path+"/recordings/"+question, bytes.NewReader(data))
+				req.Header.Set("Content-Type", "video/webm")
+				req.Header.Set("X-Recording-Size", strconv.Itoa(size))
+				req.AddCookie(&http.Cookie{Name: "amara_session", Value: "candidate"})
+				res := httptest.NewRecorder()
+				router.ServeHTTP(res, req)
+				return res
+			}
+			res := upload(content, len(content))
+			if res.Code != http.StatusOK {
+				t.Fatalf("upload: %d %s", res.Code, res.Body.String())
+			}
+			var result struct {
+				VideoURL string `json:"videoUrl"`
+			}
+			if err := json.Unmarshal(res.Body.Bytes(), &result); err != nil {
+				t.Fatal(err)
+			}
+			if res := upload([]byte("partial"), 100); res.Code != http.StatusBadRequest {
+				t.Fatalf("partial upload: %d", res.Code)
+			}
+			oversized := bytes.Repeat([]byte("x"), (25<<20)+1)
+			if res := upload(oversized, len(oversized)); res.Code != http.StatusBadRequest {
+				t.Fatalf("oversized upload: %d", res.Code)
+			}
+			req := httptest.NewRequest(http.MethodGet, result.VideoURL, nil)
+			req.AddCookie(&http.Cookie{Name: "amara_session", Value: "candidate"})
+			download := httptest.NewRecorder()
+			router.ServeHTTP(download, req)
+			if download.Code != http.StatusOK || !bytes.Equal(download.Body.Bytes(), content) {
+				t.Fatalf("recording changed after partial upload: %d", download.Code)
+			}
+			req = httptest.NewRequest(http.MethodGet, result.VideoURL, nil)
+			req.AddCookie(&http.Cookie{Name: "amara_session", Value: "other-candidate"})
+			download = httptest.NewRecorder()
+			router.ServeHTTP(download, req)
+			if download.Code != http.StatusNotFound {
+				t.Fatalf("recording leaked: %d", download.Code)
+			}
+			for _, reviewer := range []struct {
+				token string
+				want  int
+			}{{"interviewer", http.StatusOK}, {"other-interviewer", http.StatusNotFound}} {
+				req := httptest.NewRequest(http.MethodGet, result.VideoURL, nil)
+				req.AddCookie(&http.Cookie{Name: "amara_session", Value: reviewer.token})
+				download := httptest.NewRecorder()
+				router.ServeHTTP(download, req)
+				if download.Code != reviewer.want {
+					t.Fatalf("recording access for %s: got %d want %d", reviewer.token, download.Code, reviewer.want)
+				}
+			}
+		}
 		answer := `{"response":"example"}`
 		if stage != 2 {
 			answer = `{"response":{"videoUrl":"https://example.test/recording"}}`
@@ -210,6 +279,7 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 		if stage == 5 {
 			evidence = fmt.Sprintf(`{"evidence":[{"questionId":%q,"score":80}]}`, question)
 		}
+		request(http.MethodPost, path+"/evaluation", "orphan-company", evidence, http.StatusForbidden)
 		request(http.MethodPost, path+"/evaluation", "company", evidence, http.StatusNoContent)
 		request(http.MethodPost, path+"/evaluation", "company", evidence, http.StatusNoContent)
 		review := request(http.MethodGet, path+"/evaluation", "company", "", http.StatusOK)
@@ -630,6 +700,24 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT passed AND score=80 AND scored_at IS NOT NULL
 		FROM assessment_results WHERE attempt_id=$1::uuid`, finalAttempt).Scan(&persisted); err != nil || !persisted {
 		t.Fatalf("late grading result persisted=%v: %v", persisted, err)
+	}
+
+	// Absence holds its stage for review and must not be converted to a failed score.
+	exec(`UPDATE applications SET status='admitted'; UPDATE pipeline_executions SET status='active', completed_at=NULL`)
+	for _, test := range []struct{ interview, stage, outcome string }{
+		{"00000000-0000-0000-0000-000000000030", "00000000-0000-0000-0000-000000000016", "candidate_absent"},
+		{"00000000-0000-0000-0000-000000000031", "00000000-0000-0000-0000-000000000017", "interviewer_absent"},
+	} {
+		exec(`UPDATE interviews SET status='confirmed',outcome=NULL WHERE id=$1::uuid`, test.interview)
+		exec(`UPDATE stage_executions SET status='available' WHERE stage_id=$1::uuid`, test.stage)
+		request(http.MethodPost, "/interviews/"+test.interview+"/outcome", "company", fmt.Sprintf(`{"outcome":%q}`, test.outcome), http.StatusOK)
+		if err := database.ReconcileAdvancement(ctx, pool); err != nil {
+			t.Fatal(err)
+		}
+		var status string
+		if err := pool.QueryRow(ctx, `SELECT status FROM stage_executions WHERE stage_id=$1::uuid`, test.stage).Scan(&status); err != nil || status != "held" {
+			t.Fatalf("%s must hold for manager review: status=%q err=%v", test.outcome, status, err)
+		}
 	}
 }
 

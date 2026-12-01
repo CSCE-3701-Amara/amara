@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -76,6 +77,10 @@ func (r *PipelineRepository) Create(ctx context.Context, company, posting string
 }
 
 func (r *PipelineRepository) Publish(ctx context.Context, company, version string) error {
+	return r.PublishRevision(ctx, company, version, nil)
+}
+
+func (r *PipelineRepository) PublishRevision(ctx context.Context, company, version string, expected *int64) error {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -85,6 +90,33 @@ func (r *PipelineRepository) Publish(ctx context.Context, company, version strin
 	published, err := pipelineVersion(ctx, tx, company, version, true)
 	if err != nil {
 		return err
+	}
+	var draft []byte
+	var revision int64
+	if err := tx.QueryRow(ctx, `SELECT graph_draft, graph_revision FROM pipeline_versions WHERE id=$1::uuid`, version).Scan(&draft, &revision); err != nil {
+		return err
+	}
+	if expected != nil && revision != *expected {
+		return ErrGraphConflict
+	}
+	if len(draft) > 0 && !published {
+		issues, err := r.validateGraphDraft(ctx, tx, company, draft)
+		if err != nil {
+			return err
+		}
+		if len(issues) > 0 {
+			return &GraphValidationError{Issues: issues}
+		}
+		var graph domain.Graph
+		if err := json.Unmarshal(draft, &graph); err != nil {
+			return &domain.InvalidPipelineError{Reason: "Complete all stage schedules before publishing."}
+		}
+		if len(graph.Stages) == 0 {
+			return &domain.InvalidPipelineError{Reason: "Add at least one stage before publishing."}
+		}
+		if _, err := r.materializeGraph(ctx, tx, company, version, graph); err != nil {
+			return err
+		}
 	}
 	var active, hasEntry bool
 	err = tx.QueryRow(ctx, `
@@ -183,6 +215,13 @@ func (r *PipelineRepository) ReplaceStages(ctx context.Context, company, version
 		return nil, domain.ErrPipelineLocked
 	}
 
+	var graphDraft bool
+	if err := tx.QueryRow(ctx, `SELECT graph_draft IS NOT NULL FROM pipeline_versions WHERE id=$1::uuid`, version).Scan(&graphDraft); err != nil {
+		return nil, err
+	}
+	if graphDraft {
+		return nil, domain.ErrPipelineLocked
+	}
 	var linked bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM stage_transitions WHERE pipeline_version_id=$1::uuid)`, version).Scan(&linked); err != nil {
 		return nil, err
@@ -258,7 +297,7 @@ func moduleSnapshot(ctx context.Context, tx pgx.Tx, company, id string) (domain.
 	if module.Published || module.CopiedFrom != nil {
 		return module.Definition, nil
 	}
-	if err := prepareModuleDefinition(ctx, tx, &module.Definition); err != nil {
+	if err := prepareModuleDefinition(ctx, tx, company, &module.Definition); err != nil {
 		var invalid *domain.InvalidModuleError
 		if errors.As(err, &invalid) {
 			return domain.Definition{}, &domain.InvalidPipelineError{Reason: fmt.Sprintf("module %s: %s", id, invalid.Reason)}

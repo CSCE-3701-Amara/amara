@@ -51,6 +51,7 @@ export function Administration({ accounts = false }: { accounts?: boolean }) {
       }));
   const active = rows?.find((x) => x.id === selected);
   const error = managed.error || requests.error;
+  const hasResponse = accounts ? !!managed.data : !!requests.data;
   const page = accounts ? managed.data?.pagination : requests.data?.pagination;
   const titles: Record<string, string> = {
     approve: "Approve company registration?",
@@ -111,7 +112,7 @@ export function Administration({ accounts = false }: { accounts?: boolean }) {
           </tbody>
         </table>
       </div>
-      {!rows?.length && !requests.loading && !managed.loading && (
+      {hasResponse && !rows?.length && !requests.loading && !managed.loading && (
         <EmptyState
           title="No records available"
           description={accounts
