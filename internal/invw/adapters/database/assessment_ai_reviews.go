@@ -51,6 +51,9 @@ type AssessmentAIFeedbackDraft struct {
 const assessmentAIReviewColumns = `id::text,attempt_id::text,question_id::text,status,attempt_count,
 	observations,candidate_feedback_draft,coalesce(last_error_code,''),created_at,updated_at,completed_at`
 
+const assessmentAIReviewColumnsForJob = `j.id::text,j.attempt_id::text,j.question_id::text,j.status,j.attempt_count,
+	j.observations,j.candidate_feedback_draft,coalesce(j.last_error_code,''),j.created_at,j.updated_at,j.completed_at`
+
 func scanAssessmentAIReview(row pgx.Row) (AssessmentAIReviewJob, error) {
 	var job AssessmentAIReviewJob
 	err := row.Scan(&job.ID, &job.AttemptID, &job.QuestionID, &job.Status, &job.AttemptCount,
@@ -72,7 +75,7 @@ func (r *AssessmentRepository) QueueAssessmentAIReview(ctx context.Context, atte
 			(a.submitted_at IS NOT NULL
 			 AND a.status IN ('submitted','pending_grading','scored')
 			 AND pe.status IN ('active','completed','rejected')
-			 AND se.status IN ('in_progress','pending_grading','held','passed','rejected'))
+			 AND se.status IN ('in_progress','pending_grading','held','passed','rejected')
 			 AND q.question->>'format' IN ('short_text','long_text','code')
 			 AND CASE q.question->>'format'
 				WHEN 'short_text' THEN jsonb_typeof(a.saved_responses->q.id::text)='string'
@@ -141,7 +144,7 @@ func (r *AssessmentRepository) QueueAssessmentAIReview(ctx context.Context, atte
 
 func (r *AssessmentRepository) AssessmentAIReviewsForAttempt(ctx context.Context, attempt, company, reviewer string) ([]AssessmentAIReviewJob, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT `+assessmentAIReviewColumns+`
+		SELECT `+assessmentAIReviewColumnsForJob+`
 		FROM assessment_ai_review_jobs j
 		JOIN assessment_attempts a ON a.id=j.attempt_id
 		JOIN stage_executions se ON se.id=a.stage_execution_id
@@ -383,21 +386,21 @@ func (r *AssessmentRepository) CompleteAssessmentAIReview(ctx context.Context, s
 	}
 	_, err = tx.Exec(ctx, `
 		INSERT INTO assessment_ai_feedback_drafts(attempt_id,company_id,candidate_feedback_draft,source_job_ids)
-		SELECT j.attempt_id,j.company_id,$3,ARRAY[j.id]
+		SELECT j.attempt_id,j.company_id,$2,ARRAY[j.id]
 		FROM assessment_ai_review_jobs j WHERE j.id=$1::uuid AND j.status='completed'
 		ON CONFLICT (attempt_id) DO UPDATE SET
 			candidate_feedback_draft=CASE
 				WHEN $1=ANY(assessment_ai_feedback_drafts.source_job_ids)
 					OR assessment_ai_feedback_drafts.human_edited_at IS NOT NULL
-					OR $3='' THEN assessment_ai_feedback_drafts.candidate_feedback_draft
-				WHEN assessment_ai_feedback_drafts.candidate_feedback_draft='' THEN $3
-				WHEN length(assessment_ai_feedback_drafts.candidate_feedback_draft)+2+length($3)<=5000
-					THEN assessment_ai_feedback_drafts.candidate_feedback_draft||chr(10)||chr(10)||$3
+					OR $2='' THEN assessment_ai_feedback_drafts.candidate_feedback_draft
+				WHEN assessment_ai_feedback_drafts.candidate_feedback_draft='' THEN $2
+				WHEN length(assessment_ai_feedback_drafts.candidate_feedback_draft)+2+length($2)<=5000
+					THEN assessment_ai_feedback_drafts.candidate_feedback_draft||chr(10)||chr(10)||$2
 				ELSE assessment_ai_feedback_drafts.candidate_feedback_draft END,
 			source_job_ids=CASE WHEN $1=ANY(assessment_ai_feedback_drafts.source_job_ids)
 				THEN assessment_ai_feedback_drafts.source_job_ids
 				ELSE array_append(assessment_ai_feedback_drafts.source_job_ids,$1::uuid) END,
-			updated_at=statement_timestamp()`, source.JobID, source.AttemptID, result.CandidateFeedbackDraft)
+			updated_at=statement_timestamp()`, source.JobID, result.CandidateFeedbackDraft)
 	if err != nil {
 		return err
 	}

@@ -40,8 +40,8 @@ func TestAssessmentAIReviewRequiresConsentAndStoresHumanReviewedDraft(t *testing
 		t.Fatal(err)
 	}
 	repo := NewAssessmentRepository(pool)
-	var attemptID, companyID, candidateID, instanceID string
-	if err := pool.QueryRow(ctx, `SELECT md5('ai-attempt')::uuid::text, md5('ai-company')::uuid::text, md5('ai-candidate')::uuid::text, md5('ai-instance')::uuid::text`).Scan(&attemptID, &companyID, &candidateID, &instanceID); err != nil {
+	var attemptID, companyID string
+	if err := pool.QueryRow(ctx, `SELECT md5('ai-attempt')::uuid::text, md5('ai-company')::uuid::text`).Scan(&attemptID, &companyID); err != nil {
 		t.Fatal(err)
 	}
 	var questionID string
@@ -58,7 +58,11 @@ func TestAssessmentAIReviewRequiresConsentAndStoresHumanReviewedDraft(t *testing
 	if _, err := repo.QueueAssessmentAIReview(ctx, attemptID, questionID, companyID, ""); !errors.Is(err, ErrAssessmentAIConsentRequired) {
 		t.Fatalf("review without opt-in should be rejected, got %v", err)
 	}
-	if _, err := repo.CandidateAttemptWithConsent(ctx, candidateID, instanceID, true, false, "gemini-paid-demo-v1"); err != nil {
+	// This fixture starts with a submitted attempt, so model the consent that
+	// would already have been captured when the candidate started it.
+	if _, err := pool.Exec(ctx, `UPDATE assessment_attempts
+		SET ai_assistance_consent_at=statement_timestamp(), ai_assistance_consent_version=$2
+		WHERE id=$1::uuid`, attemptID, "gemini-paid-demo-v1"); err != nil {
 		t.Fatal(err)
 	}
 	job, err := repo.QueueAssessmentAIReview(ctx, attemptID, questionID, companyID, "")
