@@ -120,9 +120,14 @@ function Canvas({
   const [error, setError] = useState<Error>();
   const [busy, setBusy] = useState(false);
   const [supported, setSupported] = useState(false);
-  const [loaded, setLoaded] = useState(false);
-  const [loadError, setLoadError] = useState<Error>();
+  const [loadResult, setLoadResult] = useState<{
+    key: string;
+    error?: Error;
+  } | null>(null);
   const [loadRetry, setLoadRetry] = useState(0);
+  const loadKey = `${path}:${loadRetry}`;
+  const loaded = loadResult?.key === loadKey;
+  const loadError = loadResult?.key === loadKey ? loadResult.error : undefined;
   const [published, setPublished] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const [touched, setTouched] = useState<Record<string, boolean>>({});
@@ -182,9 +187,8 @@ function Canvas({
   const library = useApiResource<ModuleSummary[]>("/v1/modules/library");
   useEffect(() => {
     const controller = new AbortController();
-    setLoaded(false);
-    setLoadError(undefined);
     async function load() {
+      let error: Error | undefined;
       try {
         const g = await apiRequest<PipelineGraph>(path + "/graph", {
           signal: controller.signal,
@@ -203,14 +207,14 @@ function Canvas({
               : { past: [], present: fresh, future: [], saved: fresh },
           );
       } catch (e) {
-        if (!controller.signal.aborted) setLoadError(e as Error);
+        error = e as Error;
       } finally {
-        if (!controller.signal.aborted) setLoaded(true);
+        if (!controller.signal.aborted) setLoadResult({ key: loadKey, error });
       }
     }
     void load();
     return () => controller.abort();
-  }, [path, loadRetry]);
+  }, [path, loadKey]);
   const node = graph.stages.find((s) => s.id === selected);
   function fieldIssues(field: string) {
     if (!node || validatedGraph !== graph || !touched[node.id + ":" + field])
@@ -339,8 +343,6 @@ function Canvas({
         <ApiFeedback
           error={loadError}
           retry={() => {
-            setLoadError(undefined);
-            setLoaded(false);
             setLoadRetry((attempt) => attempt + 1);
           }}
         />
@@ -446,7 +448,7 @@ function Canvas({
         <span className={styles.toolbarSpacer} />
         <div className={styles.graphActions}>
           <button
-            disabled={locked || busy || !supported}
+            disabled={locked || busy || !supported || !dirty}
             onClick={() => void save()}
           >
             Save graph draft

@@ -177,7 +177,7 @@ test("interview outcome uses the registered operation and retains selection afte
     .click();
   await page.getByLabel("Interview outcome").selectOption("candidate_absent");
   await page
-    .getByRole("button", { name: "Review outcome", exact: true })
+    .getByRole("button", { name: "Confirm selected outcome", exact: true })
     .last()
     .click();
   const dialog = page.getByRole("dialog");

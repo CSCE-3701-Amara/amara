@@ -15,18 +15,25 @@ test("candidate confirms offer acceptance and sees the accepted status", async (
   });
 
   await page.goto(offerView);
-  await expect(page.getByText("pending", { exact: true })).toBeVisible();
-  const acceptButton = page.getByRole("button", { name: "Accept offer", exact: true });
+  await expect(page.getByText("Pending", { exact: true })).toBeVisible();
+  const acceptButton = page.getByRole("button", {
+    name: "Accept offer",
+    exact: true,
+  });
   await acceptButton.click();
-  const confirmation = page.getByRole("dialog", { name: "Accept this offer?" });
+  const confirmation = page.getByRole("dialog", {
+    name: "Accept this offer?",
+  });
   await expect(confirmation).toBeVisible();
   expect(submitted).toEqual([]);
   await confirmation.getByRole("button", { name: "Accept offer", exact: true }).click();
   await expect(confirmation).toHaveCount(0);
-  await expect(page.getByText("accepted", { exact: true })).toBeVisible();
+  await expect(page.getByText("Accepted", { exact: true })).toBeVisible();
   expect(submitted).toEqual([{ method: "POST", body: { response: "accepted" } }]);
-  await expect(acceptButton).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Decline offer", exact: true })).toBeDisabled();
+  await expect(acceptButton).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Decline offer", exact: true }),
+  ).toHaveCount(0);
 });
 
 test("candidate saves a posting, opens its details, and follows its company", async ({ page }) => {

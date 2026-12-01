@@ -33,6 +33,7 @@ for (const kind of ["coding", "programming_language", "recorded_video"]) {
       return route.fulfill({ json: definition });
     });
     await page.goto(`/employer/modules/${ids.module}/questions`);
+    await page.getByRole("button", { name: "Assessment settings" }).click();
     await page.getByLabel("Module name (required)").fill("Renamed assessment");
     await page.getByRole("button", { name: "Save draft", exact: true }).click();
     await expect.poll(() => saved?.name).toBe("Renamed assessment");

@@ -107,7 +107,11 @@ export function AssessmentResultView({
           </section>
           {feedback && hasFeedback && (
             <section className={styles.panel}>
-              <h2>Reviewer feedback</h2>
+              <h2>
+                {feedback.ai_generated
+                  ? "AI-generated feedback"
+                  : "Reviewer feedback"}
+              </h2>
               {feedback.text && <p>{feedback.text}</p>}
               {feedback.strengths.length > 0 && (
                 <>

@@ -264,6 +264,8 @@ export async function productFixtures(page: Page) {
           passed: i === 0,
         })),
       };
+    else if (p === "/v1/assessment-instances")
+      body = { data: [], pagination: { ...pagination, total: 0 } };
     else if (p.endsWith("/assessment-instances")) body = [];
     else if (p.match(/^\/v1\/jobs\/[^/]+\/pipeline\/dashboard$/))
       body = {

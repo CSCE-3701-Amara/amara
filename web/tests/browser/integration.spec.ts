@@ -1,4 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
+import {
+  ids as fixtureIds,
+  productFixtures,
+  stages,
+} from "./support/product-fixtures";
 const jobId = "11111111-1111-4111-8111-111111111111";
 const moduleId = "22222222-2222-4222-8222-222222222222";
 const versionId = "33333333-3333-4333-8333-333333333333";
@@ -113,7 +118,7 @@ test("feed filters use handler query names and cursor pagination preserves filte
     page.getByRole("heading", { name: "Frontend Engineer" }),
   ).toBeVisible();
   await page
-    .getByRole("searchbox", { name: "Search job titles" })
+    .getByRole("searchbox", { name: "Search" })
     .fill("C++ & React");
   await page.getByLabel("Company", { exact: true }).fill("Cairo Labs");
   await page.getByLabel("Employment type").selectOption("remote full-time");
@@ -123,12 +128,16 @@ test("feed filters use handler query names and cursor pagination preserves filte
     page.getByRole("heading", { name: "Frontend Engineer" }),
   ).toBeVisible();
   await page
-    .getByRole("button", { name: "Load more opportunities", exact: true })
+    .getByRole("button", { name: "Next page", exact: true })
     .click();
   await expect.poll(() => queries.at(-1)?.get("cursor")).toBe(cursor);
   expect(queries.at(-1)?.get("company")).toBe("Cairo Labs");
   expect(queries.at(-1)?.get("employment_type")).toBe("remote full-time");
-  await page.getByRole("button", { name: "Clear filters" }).click();
+  await page
+    .getByRole("form", { name: "Filter roles" })
+    .getByRole("button", { name: "Clear filters", exact: true })
+    .last()
+    .click();
   await expect.poll(() => queries.at(-1)?.toString()).toBe("limit=20");
   await expect(page.getByLabel("Company", { exact: true })).toHaveValue("");
 });
@@ -364,8 +373,9 @@ test("assessment forms use bare array responses and publish/copy existing module
     route.fulfill({ json: { ...assessment, published } }),
   );
   await page.goto("/employer/modules/new");
-  await page.getByLabel("Module name (required)").fill("Teamwork");
   await page.getByLabel("Prompt (required)").fill("How do you collaborate?");
+  await page.getByRole("button", { name: "Assessment settings" }).click();
+  await page.getByLabel("Module name (required)").fill("Teamwork");
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
   await expect(page).toHaveURL(
     new RegExp(`/employer/modules/${moduleId}/questions$`),
@@ -388,59 +398,57 @@ test("assessment forms use bare array responses and publish/copy existing module
   await expect.poll(() => copied).toBe(true);
 });
 
-test("pipeline saves an ordered stage array with version id and RFC3339 times", async ({
+test("pipeline saves its ordered graph under the versioned API route", async ({
   page,
 }) => {
-  const draft = { id: jobId, postingId: jobId, versionId, versionNumber: 1 };
-  let created = false;
-  let saved: unknown;
-  await page.route(`**/v1/jobs/${jobId}`, (route) =>
-    route.fulfill({ json: job }),
-  );
-  await page.route(`**/v1/jobs/${jobId}/pipeline`, (route) => {
-    if (route.request().method() === "POST") {
-      created = true;
-      return route.fulfill({ status: 201, json: draft });
-    }
-    return created
-      ? route.fulfill({ json: draft })
-      : route.fulfill({
-          status: 404,
-          json: { code: "pipeline_not_found", detail: "No pipeline" },
-        });
-  });
-  await page.route(`**/v1/pipeline-versions/${versionId}/stages`, (route) => {
-    if (route.request().method() === "PUT")
+  await productFixtures(page);
+  const graph = {
+    stages: stages.map((stage, index) => ({
+      ...stage,
+      x: 40 + index * 260,
+      y: 40,
+    })),
+    links: [1, 2, 3].map((index) => ({
+      fromStageId: `stage-${index}`,
+      toStageId: "stage-4",
+    })),
+    revision: 0,
+  };
+  let saved:
+    | { stages: typeof graph.stages; links: typeof graph.links }
+    | undefined;
+  let savedPath = "";
+  await page.route(`**/v1/pipeline-versions/${versionId}/graph`, (route) => {
+    if (route.request().method() === "PUT") {
+      savedPath = new URL(route.request().url()).pathname;
       saved = route.request().postDataJSON();
-    return route.fulfill({ json: saved || [] });
+      return route.fulfill({ json: { ...saved, revision: 1 } });
+    }
+    return route.fulfill({ json: graph });
   });
-  await page.route("**/v1/modules", (route) =>
-    route.fulfill({ json: [assessment] }),
-  );
   await page.goto(`/employer/pipelines/${jobId}`);
-  await page.getByText("Legacy stage editor", { exact: true }).click();
-  await page.getByRole("button", { name: "Create pipeline draft" }).click();
-  await page.getByRole("button", { name: "Add assessment stage" }).click();
-  await page.getByLabel("Stage name").fill("Skills assessment");
-  await page.getByLabel("Stage opens").fill("2027-01-01T09:00");
-  await page.getByLabel("Stage deadline").fill("2027-01-02T09:00");
-  await page.getByRole("checkbox", { name: "Teamwork" }).check();
-  await page.getByRole("button", { name: "Save pipeline stages" }).click();
+  await page
+    .getByRole("button", { name: /^English check, 0 incoming/ })
+    .click();
+  await page.getByLabel("Name", { exact: true }).fill("Skills assessment");
+  await page.getByRole("button", { name: "Save graph draft" }).click();
   await expect(
-    page
-      .getByRole("form", { name: "Pipeline stages" })
-      .getByRole("status")
-      .filter({ hasText: "Pipeline stages saved." }),
-  ).toContainText("Pipeline stages saved.");
-  expect(saved).toEqual([
-    expect.objectContaining({
-      name: "Skills assessment",
-      type: "assessment",
-      moduleIds: [moduleId],
-      scheduledStartAt: expect.stringMatching(/Z$/),
-      scheduledEndAt: expect.stringMatching(/Z$/),
-    }),
+    page.getByRole("status").filter({ hasText: "Graph saved." }),
+  ).toBeVisible();
+  expect(savedPath).toBe(`/v1/pipeline-versions/${fixtureIds.version}/graph`);
+  expect(saved?.stages.map((stage) => stage.name)).toEqual([
+    "Skills assessment",
+    "Coding challenge",
+    "Behavioral response",
+    "Live interview",
   ]);
+  expect(
+    saved?.stages.every((stage) => stage.scheduledStartAt?.endsWith("Z")),
+  ).toBe(true);
+  expect(
+    saved?.stages.every((stage) => stage.scheduledEndAt?.endsWith("Z")),
+  ).toBe(true);
+  expect(saved?.links).toEqual(graph.links);
 });
 
 for (const width of [375, 1280])

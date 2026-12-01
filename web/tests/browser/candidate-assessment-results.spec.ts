@@ -46,7 +46,9 @@ for (const released of [false, true]) {
       .click();
     await expect(page).toHaveURL(resultPath);
     if (released) {
-      await expect(page.getByText("Failed", { exact: true })).toBeVisible();
+      await expect(
+        page.getByText("Threshold not achieved", { exact: true }),
+      ).toBeVisible();
       await expect(page.getByRole("heading", { name: "AI-generated feedback" })).toBeVisible();
       await expect(page.getByText("Explain the tradeoffs in your solution.")).toBeVisible();
     } else {
