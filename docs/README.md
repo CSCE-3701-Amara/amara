@@ -17,6 +17,7 @@ This directory contains the product requirements, software design, diagrams, and
 | Check writing, ID, or diagram conventions | [`conventions/`](conventions/) |
 | Review test strategy and verification evidence expectations | [Testing plan](testing-plan.md) |
 | Understand the testing approach used and why it works | [Testing strategy and rationale](testing-strategy.md) |
+| Review merged AI and hiring workflow integration results | [December 2 integration verification](integration-verification-2026-12-02.md) |
 
 ## SRS: what the system must do
 

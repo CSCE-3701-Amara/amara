@@ -46,3 +46,25 @@ func TestMigrationVersionsAreUniqueAndOrdered(t *testing.T) {
 		previous = version
 	}
 }
+
+func TestAIRepairMigrationIsIdempotentInActiveSchema(t *testing.T) {
+	pool := Postgres(t)
+	_, file, _, _ := runtime.Caller(0)
+	sql, err := os.ReadFile(filepath.Join(filepath.Dir(file), "../../supabase/migrations/20261201000032_repair_assessment_ai_assistance.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := pool.Exec(t.Context(), string(sql)); err != nil {
+			t.Fatalf("reapplying AI repair in the isolated schema: %v", err)
+		}
+	}
+	var constraints int
+	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM pg_constraint
+		WHERE conrelid='assessment_attempts'::regclass AND conname='assessment_attempts_ai_consent_pair_check'`).Scan(&constraints); err != nil {
+		t.Fatal(err)
+	}
+	if constraints != 1 {
+		t.Fatalf("consent constraints=%d, want one", constraints)
+	}
+}

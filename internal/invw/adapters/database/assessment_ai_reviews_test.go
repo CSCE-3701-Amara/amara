@@ -7,6 +7,7 @@ import (
 
 	"github.com/CSCE-3701-Amara/amara/internal/invw/ports"
 	"github.com/CSCE-3701-Amara/amara/internal/testutil"
+	"github.com/jackc/pgx/v5"
 )
 
 func TestAssessmentAIReviewRequiresConsentAndStoresHumanReviewedDraft(t *testing.T) {
@@ -160,4 +161,55 @@ func TestAssessmentAIReviewRequiresConsentAndStoresHumanReviewedDraft(t *testing
 	if _, claimed, err := repo.ClaimNextAssessmentAIReview(ctx); err != nil || claimed {
 		t.Fatalf("completed review should not be claimed again, claimed=%t err=%v", claimed, err)
 	}
+
+	t.Run("question assignments override legacy AI review access", func(t *testing.T) {
+		var reviewerID string
+		if err := pool.QueryRow(ctx, `INSERT INTO interviewers(id,company_id,name,email,password_hash,salt,account_status,created_at)
+			VALUES(md5('ai-reviewer')::uuid,$1::uuid,'Reviewer','reviewer@example.test','','','active',now()) RETURNING id::text`, companyID).Scan(&reviewerID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, `INSERT INTO assessment_question_review_assignments(attempt_id,question_id,company_id,interviewer_id,assigned_by_company_id)
+			VALUES($1::uuid,$2::uuid,$3::uuid,$4::uuid,$3::uuid)`, attemptID, questionID, companyID, reviewerID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := repo.QueueAssessmentAIReview(ctx, attemptID, questionID, companyID, reviewerID); err != nil {
+			t.Fatalf("question-assigned reviewer cannot request AI review: %v", err)
+		}
+		items, err := repo.AssessmentAIReviewsForAttempt(ctx, attemptID, companyID, reviewerID)
+		if err != nil || len(items) != 1 || items[0].QuestionID != questionID {
+			t.Fatalf("reviewer must see only their question: %+v err=%v", items, err)
+		}
+		if _, err := repo.AssessmentAIFeedbackDraft(ctx, attemptID, companyID, reviewerID); !errors.Is(err, pgx.ErrNoRows) {
+			t.Fatalf("partial reviewer could read aggregate feedback: %v", err)
+		}
+		if err := repo.SaveAssessmentAIFeedbackDraft(ctx, attemptID, companyID, reviewerID, "Unauthorized edit"); !errors.Is(err, ErrAssessmentAIReviewConflict) {
+			t.Fatalf("partial reviewer could edit aggregate feedback: %v", err)
+		}
+		if _, err := pool.Exec(ctx, `INSERT INTO assessment_review_assignments(attempt_id,company_id,interviewer_id,assigned_by_company_id)
+			VALUES($1::uuid,$2::uuid,$3::uuid,$2::uuid)`, attemptID, companyID, reviewerID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := repo.AssessmentAIFeedbackDraft(ctx, attemptID, companyID, reviewerID); err != nil {
+			t.Fatalf("reviewer with access to every source question cannot read combined feedback: %v", err)
+		}
+		if err := repo.SaveAssessmentAIFeedbackDraft(ctx, attemptID, companyID, reviewerID, "Authorized edit"); err != nil {
+			t.Fatalf("reviewer with access to every source question cannot edit combined feedback: %v", err)
+		}
+		if _, err := pool.Exec(ctx, `UPDATE assessment_question_review_assignments SET interviewer_id=NULL WHERE attempt_id=$1::uuid`, attemptID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := repo.QueueAssessmentAIReview(ctx, attemptID, questionID, companyID, reviewerID); !errors.Is(err, pgx.ErrNoRows) {
+			t.Fatalf("manager assignment must override legacy reviewer: %v", err)
+		}
+		if _, err := repo.AssessmentAIFeedbackDraft(ctx, attemptID, companyID, reviewerID); !errors.Is(err, pgx.ErrNoRows) {
+			t.Fatalf("reassigned reviewer retained aggregate access: %v", err)
+		}
+		if _, err := pool.Exec(ctx, `UPDATE interviewers SET deactivated_at=now() WHERE id=$1::uuid`, reviewerID); err != nil {
+			t.Fatal(err)
+		}
+		items, err = repo.AssessmentAIReviewsForAttempt(ctx, attemptID, companyID, reviewerID)
+		if err != nil || len(items) != 0 {
+			t.Fatalf("inactive reviewer retained access: %+v err=%v", items, err)
+		}
+	})
 }
