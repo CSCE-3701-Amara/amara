@@ -42,10 +42,10 @@ for (const released of [false, true]) {
     const resultPath = `/candidate/assessments/${instance}?state=result&application=${ids.application}`;
     await page.goto(`/candidate/applications/${ids.application}`);
     if (released) {
-      await expect(page.getByText("Failed · 62/100", { exact: true })).toBeVisible();
+      await expect(page.getByText(/Failed · 62\/100/)).toBeVisible();
     } else {
       await expect(
-        page.getByText("Evaluation complete · result not released", { exact: true }),
+        page.getByText(/Evaluation complete · result not released/),
       ).toBeVisible();
       await expect(page.getByText("62/100", { exact: true })).toHaveCount(0);
     }

@@ -121,7 +121,7 @@ func TestAdminEntityManagementPostgres(t *testing.T) {
 		t.Fatalf("company edit not reflected: %s", body)
 	}
 
-	const postingBody = `{"title":"Role","seniority_level":"junior","employment_type":"remote full-time","amarat":[{"title":"Go"}]}`
+	const postingBody = `{"title":"Role","seniority_level":"junior","employment_type":"remote full-time","application_opening":"2026-12-01T10:00:00Z","amarat":[{"title":"Go"}]}`
 	jobs := "/companies/" + company + "/jobs"
 	jobID := idFrom(request(http.MethodPost, jobs, "admin", postingBody, 201))
 	request(http.MethodGet, jobs, "admin", "", 200)
