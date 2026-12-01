@@ -30,6 +30,53 @@ test("native validation prevents empty or invalid sign-in requests", async ({
   expect(calls).toBe(0);
 });
 
+test("self-serve password reset requests a generic email and redeems the code", async ({
+  page,
+}) => {
+  const code = "b".repeat(64);
+  let requestCount = 0;
+  await page.route("**/v1/auth/password-reset-requests", async (route) => {
+    requestCount++;
+    expect(route.request().postDataJSON()).toEqual({
+      email: "candidate@example.com",
+    });
+    await route.fulfill({
+      status: 202,
+      json: {
+        message:
+          "If an account exists for that email, password reset instructions will be sent.",
+      },
+    });
+  });
+  await page.route("**/v1/auth/credential-verifications", async (route) => {
+    expect(route.request().postDataJSON()).toEqual({
+      code,
+      newPassword: "new-correct-horse",
+    });
+    await route.fulfill({ status: 204 });
+  });
+
+  await page.goto("/login");
+  await page.getByLabel("Email", { exact: true }).fill("candidate@example.com");
+  await page.getByRole("button", { name: "Forgot password?" }).click();
+  await page.getByRole("button", { name: "Send reset instructions" }).click();
+  await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
+  await expect(
+    page.getByText(
+      "If an account exists for that email, password reset instructions will be sent.",
+    ),
+  ).toBeVisible();
+  expect(requestCount).toBe(1);
+
+  await page.goto("/reset-password");
+  await page.getByLabel("Password reset code").fill(code);
+  await page.getByLabel("New password", { exact: true }).fill("new-correct-horse");
+  await page.getByRole("button", { name: "Update password" }).click();
+  await expect(page.getByRole("heading", { name: "Password updated" })).toBeVisible();
+  await page.getByRole("button", { name: "Continue to sign-in" }).click();
+  await expect(page).toHaveURL(/\/login$/);
+});
+
 for (const [role, destination] of [
   ["candidate", "/candidate/dashboard"],
   ["company_representative", "/employer/jobs"],
@@ -133,6 +180,7 @@ for (const company of [false, true]) {
           expect(body).toMatchObject({
             companyName: "Acme",
             registrationNumber: "123456",
+            requesterName: "Nadia Khoury",
           });
         else
           expect(body).toMatchObject({
@@ -167,6 +215,10 @@ for (const company of [false, true]) {
         exact: true,
       })
       .fill(company ? "123456" : "Ali");
+    if (company)
+      await page
+        .getByLabel("Requester name (optional)", { exact: true })
+        .fill("Nadia Khoury");
     await page
       .getByRole("button", { name: "Create account", exact: true })
       .click();
@@ -181,6 +233,15 @@ for (const company of [false, true]) {
         name: company ? "Registration under review" : "Verification pending",
       }),
     ).toBeVisible();
+    if (company) {
+      await expect(
+        page.getByText(
+          "Your company registration was received. Sign-in is available after approval.",
+        ),
+      ).toBeVisible();
+      await page.getByRole("button", { name: "Back to company sign-in" }).click();
+      await expect(page).toHaveURL(/\/login\?account=company$/);
+    }
   });
 }
 

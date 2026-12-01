@@ -8,61 +8,44 @@ import type {
 } from "../types/product.types";
 import styles from "./candidate.module.css";
 
-export function AssessmentResultView({
-  result,
-}: {
-  result?: AssessmentResult;
-}) {
+export function AssessmentResultView({ result }: { result?: AssessmentResult }) {
+  const feedback = result?.feedback;
+  const hasFeedback = feedback && (
+    feedback.text || feedback.strengths.length || feedback.areas_for_improvement.length
+  );
   return (
-    <>
-      <section className={result ? s.success : styles.panel}>
-        <StatusBadge tone={result ? "success" : "neutral"}>
-          {result ? "Result available" : "Result unavailable"}
+    <section className={styles.panel}>
+      <h2>
+        {result?.status === "pending"
+          ? "Assessment evaluation pending"
+          : result?.outcome || hasFeedback
+            ? "Assessment result"
+            : "Your result hasn’t been released"}
+      </h2>
+      {result?.outcome && (
+        <StatusBadge tone={result.outcome.passed ? "success" : "neutral"}>
+          {result.outcome.passed ? "Passed" : "Failed"}
         </StatusBadge>
-        <h2>
-          {result ? "Assessment completed" : "Your result hasn’t been released"}
-        </h2>
-        <p>
-          {result
-            ? "Your score and reviewer feedback are now available."
-            : "Scores and reviewer feedback appear only after disclosure."}
-        </p>
-      </section>
-      {result && (
-        <>
-          <div className={styles.detailGrid}>
-            <section className={styles.panel}>
-              <p>Overall score</p>
-              <strong className={styles.clock}>
-                {result.score !== null && result.score !== undefined
-                  ? `${result.score} / 100`
-                  : "Not scored"}
-              </strong>
-            </section>
-            <section className={styles.panel}>
-              <p>Assessment outcome</p>
-              <h2>
-                {result.passed
-                  ? "Threshold achieved"
-                  : "Threshold not achieved"}
-              </h2>
-              <p>
-                This outcome does not automatically determine whether you
-                progress to the next hiring stage.
-              </p>
-            </section>
-          </div>
-          <section className={styles.panel}>
-            <h2>Reviewer feedback</h2>
-            <p>{result.feedback || "No feedback was released."}</p>
-            <p>
-              {result.feedbackIsAiGenerated ? "AI-generated feedback · " : ""}
-              Released {new Date(result.disclosedAt).toLocaleString()}
-            </p>
-          </section>
-        </>
       )}
-    </>
+      {feedback && hasFeedback ? (
+        <>
+          <h3>{feedback.ai_generated ? "AI-generated feedback" : "Reviewer feedback"}</h3>
+          {feedback.text && <p>{feedback.text}</p>}
+          {feedback.strengths.length > 0 && (
+            <>
+              <h4>Strengths</h4>
+              <ul>{feedback.strengths.map((item, index) => <li key={index}>{item}</li>)}</ul>
+            </>
+          )}
+          {feedback.areas_for_improvement.length > 0 && (
+            <>
+              <h4>Areas for improvement</h4>
+              <ul>{feedback.areas_for_improvement.map((item, index) => <li key={index}>{item}</li>)}</ul>
+            </>
+          )}
+        </>
+      ) : result?.outcome && <p>No feedback was released.</p>}
+    </section>
   );
 }
 

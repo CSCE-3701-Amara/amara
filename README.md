@@ -112,6 +112,18 @@ Use your actual project ID, environment slug, and folder. Set `APP_ENV=productio
 in the production environment. No project ID or credentials are preconfigured.
 Restart the API after changing injected values so it reads the new configuration.
 
+## Candidate evaluation PDF
+
+Hiring managers can download an evaluation PDF from the application scorecard
+after submitted coding attempts have been scored. If an attempt exceeds the
+integrity threshold, the review must be marked complete before export. The PDF
+uses the anonymous candidate reference until the pipeline's identity reveal.
+Behavioral scoring appears as unavailable until its separate data source ships.
+
+The report routes require the analytics scorecard, execution, integrity, and
+report notification migrations. If rendering fails, Amara retries up to three
+times and posts an error on the application scorecard.
+
 ## Configuration
 
 [.env.example](.env.example) lists non-secret settings and development values.
@@ -146,6 +158,19 @@ It sends candidate source and test inputs to Judge0 and compares stdout with
 expected outputs in Amara. Comparison normalizes CRLF and ignores trailing
 newlines. Blank answers earn zero passed cases. Provider errors leave the
 attempt pending for retry, which reruns the attempt's cases.
+
+The worker writes an ANA technical scorecard when it finalizes code grading.
+The scorecard uses the unweighted percentage of passed test cases across the
+attempt, rounded to the nearest whole percent. A sandbox runtime crash sets
+that analytical score to 0% and records the question, test-case position, and
+sandbox status for review. The scorecard adds no advancement or rejection rule.
+Attempts graded before this migration receive a scorecard if later regraded.
+The worker also stores the slowest measured case runtime, peak measured memory,
+the static complexity estimate for each answer, and timeout or runtime status by
+case. It preserves measurements from failed executions and represents missing
+measurements as unknown. Source, inputs, and sandbox output are excluded from
+analytics records.
+
 For mixed attempts that require human scores, the company submits evidence for
 all non-code questions to the assessment evaluation endpoint. The worker then
 combines that evidence with Judge0 case counts and finalizes the attempt.
@@ -217,3 +242,38 @@ make gosec
 make govulncheck
 semgrep scan --config p/default --error --strict --metrics=off .
 ```
+
+### Provision a system administrator
+
+After applying the database migrations, run `go run ./cmd/provision-admin -email operator@example.com`
+with `DATABASE_URL` set for the intended environment and the administrator password supplied on
+standard input by your secret manager. The command creates an administrator account and prints its ID.
+Sign in through `POST /v1/auth/sessions` with the administrator email and password, then submit the
+same credentials with the MFA code delivered to that email.
+
+## Assessment IDE telemetry
+
+Candidates can opt in separately for each active coding attempt. The service
+accepts only event timestamps, event kinds, and paste sizes. Paste sizes are
+measured in UTF-16 code units and capped at 65,536. It associates
+events with the authenticated candidate's attempt. The browser retains pending
+events in memory during a connection interruption and retries while the
+workspace is open. Disabling telemetry deletes stored events for that attempt.
+
+Raw events expire seven days after receipt. The worker sweeps expired data
+hourly and removes expired consent records. Raw events are available to the
+backend and have no employer-facing endpoint. Apply the telemetry migration
+before deploying its API and worker.
+
+The integrity score awards 10 points per 250 pasted UTF-16 code units, capped
+at 60. A focus loss of at least five seconds adds 10 points if a qualifying
+paste follows within 30 seconds after focus returns, capped at 40. At most
+one focus bonus applies to each absence. Scores above 70 require manual
+review and attach paste sizes and corroborating focus-loss timestamps. The
+score is a review signal and does not change an application's hiring status.
+
+With the integrity review workflow enabled, candidates see a new notice and
+must opt in before their interactions are evaluated. Company reviewers see
+only submitted attempts that belong to their company and exceed the review
+threshold. Raw events and derived review evidence expire within the same
+seven-day window. Withdrawing consent deletes both.

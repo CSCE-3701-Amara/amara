@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -18,6 +19,38 @@ func NewApplicationRepository(pool *pgxpool.Pool) *ApplicationRepository {
 	return &ApplicationRepository{pool: pool}
 }
 
+// ListForPosting returns screening results for a posting owned by the company.
+func (r *ApplicationRepository) ListForPosting(ctx context.Context, companyID, postingID, status string, screenedOut *bool, limit, offset int) (json.RawMessage, error) {
+	var page json.RawMessage
+	err := r.pool.QueryRow(ctx, `
+		WITH owned AS (
+			SELECT id FROM job_postings WHERE id = $1::uuid AND company_id = $2::uuid AND deleted_at IS NULL
+		), results AS (
+			SELECT a.id, a.created_at, jsonb_build_object(
+				'application', jsonb_build_object('id', a.id, 'postingId', a.posting_id,
+					'referenceNumber', a.reference_number, 'status', COALESCE(a.status, 'submitted'),
+					'screenedOut', COALESCE(a.screened_out, false), 'identityHidden', true),
+				'screeningSummary', CASE
+					WHEN cardinality(a.failed_screening_criteria) > 0 THEN array_to_string(a.failed_screening_criteria, ' ')
+					WHEN cardinality(a.failed_amarat) > 0 THEN 'Previous Amarat screening: ' || array_to_string(a.failed_amarat, ', ')
+					ELSE NULL END
+			) AS entry
+			FROM owned p JOIN applications a ON a.posting_id = p.id
+			WHERE ($3 = '' OR COALESCE(a.status, 'submitted') = $3)
+			  AND ($4::boolean IS NULL OR COALESCE(a.screened_out, false) = $4)
+		), page AS (
+			SELECT * FROM results ORDER BY created_at DESC NULLS LAST, id DESC LIMIT $5 OFFSET $6
+		)
+		SELECT jsonb_build_object(
+			'data', (SELECT COALESCE(jsonb_agg(entry ORDER BY created_at DESC NULLS LAST, id DESC), '[]') FROM page),
+			'pagination', jsonb_build_object('limit', $5::integer, 'offset', $6::bigint, 'total', (SELECT count(*) FROM results))
+		) FROM owned`, postingID, companyID, status, screenedOut, limit, offset).Scan(&page)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, domain.ErrPostingNotFound
+	}
+	return page, err
+}
+
 func (r *ApplicationRepository) Apply(ctx context.Context, postingID, candidateID string) (domain.Application, error) {
 	if r == nil || r.pool == nil {
 		return domain.Application{}, errors.New("application database is not configured")
@@ -27,11 +60,22 @@ func (r *ApplicationRepository) Apply(ctx context.Context, postingID, candidateI
 		return domain.Application{}, fmt.Errorf("begin application submission: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// Match company ban and publication lock order before locking the posting.
+	var employer string
+	err = tx.QueryRow(ctx, `SELECT c.id::text FROM companies c
+  JOIN job_postings j ON j.company_id = c.id
+  WHERE j.id = $1::uuid FOR SHARE OF c`, postingID).Scan(&employer)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.Application{}, domain.ErrPostingNotFound
+	}
+	if err != nil {
+		return domain.Application{}, fmt.Errorf("check employer eligibility: %w", err)
+	}
 	// Serialize per posting so simultaneous requests cannot exceed max_applications.
 	var postingStatus string
 	var opening, deadline, deletedAt *time.Time
-	var maxApplications *int32
-	err = tx.QueryRow(ctx, `SELECT status,application_opening,application_deadline,max_applications,deleted_at FROM job_postings WHERE id=$1::uuid FOR UPDATE`, postingID).Scan(&postingStatus, &opening, &deadline, &maxApplications, &deletedAt)
+	var maxApplications, minimumExperience *int32
+	err = tx.QueryRow(ctx, `SELECT status,application_opening,application_deadline,max_applications,minimum_years_of_experience,deleted_at FROM job_postings WHERE id=$1::uuid AND company_id=$2::uuid FOR UPDATE`, postingID, employer).Scan(&postingStatus, &opening, &deadline, &maxApplications, &minimumExperience, &deletedAt)
 	if errors.Is(err, pgx.ErrNoRows) || deletedAt != nil {
 		return domain.Application{}, domain.ErrPostingNotFound
 	}
@@ -39,29 +83,28 @@ func (r *ApplicationRepository) Apply(ctx context.Context, postingID, candidateI
 		return domain.Application{}, fmt.Errorf("load posting: %w", err)
 	}
 	var now time.Time
-	if err := tx.QueryRow(ctx, "SELECT clock_timestamp()").Scan(&now); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT clock_timestamp()::timestamp").Scan(&now); err != nil {
 		return domain.Application{}, fmt.Errorf("read database time: %w", err)
 	}
 	if !domain.ApplicationIsOpen(postingStatus, opening, deadline, now) {
 		return domain.Application{}, domain.ErrApplicationPostingUnavailable
 	}
-	var employer string
-	err = tx.QueryRow(ctx, `SELECT c.id::text FROM companies c
-  JOIN job_postings j ON j.company_id = c.id
-  WHERE j.id = $1::uuid AND c.deleted_at IS NULL AND c.deactivated_at IS NULL
-   AND COALESCE(c.banned, FALSE) = FALSE FOR SHARE OF c`, postingID).Scan(&employer)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return domain.Application{}, domain.ErrApplicationPostingUnavailable
-	}
-	if err != nil {
+	var employerEligible bool
+	if err := tx.QueryRow(ctx, `SELECT deleted_at IS NULL AND deactivated_at IS NULL
+		AND NOT COALESCE(banned, FALSE) FROM companies WHERE id = $1::uuid`, employer).Scan(&employerEligible); err != nil {
 		return domain.Application{}, fmt.Errorf("check employer eligibility: %w", err)
 	}
-	var eligible bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM candidates WHERE id=$1::uuid AND deleted_at IS NULL AND deactivated_at IS NULL AND COALESCE(banned,FALSE)=FALSE)`, candidateID).Scan(&eligible); err != nil {
-		return domain.Application{}, fmt.Errorf("check candidate eligibility: %w", err)
+	if !employerEligible {
+		return domain.Application{}, domain.ErrApplicationPostingUnavailable
 	}
-	if !eligible {
+	var yearsOfExperience *int32
+	err = tx.QueryRow(ctx, `SELECT years_of_experience FROM candidates
+		WHERE id=$1::uuid AND deleted_at IS NULL AND deactivated_at IS NULL AND NOT COALESCE(banned,FALSE)`, candidateID).Scan(&yearsOfExperience)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Application{}, domain.ErrCandidateUnavailable
+	}
+	if err != nil {
+		return domain.Application{}, fmt.Errorf("load eligible candidate experience: %w", err)
 	}
 	var duplicate bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM applications WHERE posting_id=$1::uuid AND cand_id=$2::uuid)`, postingID, candidateID).Scan(&duplicate); err != nil {
@@ -79,29 +122,18 @@ func (r *ApplicationRepository) Apply(ctx context.Context, postingID, candidateI
 			return domain.Application{}, domain.ErrApplicationLimitReached
 		}
 	}
-	// Exact case-insensitive matching uses current candidate_amarat. Free-text posting
-	// requirements are informational and are not evaluated. Immutable resume/profile
-	// snapshots are not implemented; failed criteria are retained.
-	requiredAmarat, err := applicationAmaraTitles(ctx, tx, `SELECT amara_title FROM job_posting_amarat WHERE posting_id=$1::uuid ORDER BY lower(amara_title),amara_title`, postingID)
-	if err != nil {
-		return domain.Application{}, fmt.Errorf("load required Amarat: %w", err)
-	}
-	candidateAmarat, err := applicationAmaraTitles(ctx, tx, `SELECT amara_title FROM candidate_amarat WHERE cand_id=$1::uuid`, candidateID)
-	if err != nil {
-		return domain.Application{}, fmt.Errorf("load candidate Amarat: %w", err)
-	}
-	failed := domain.MissingAmarat(requiredAmarat, candidateAmarat)
+	failed := domain.FailedExperienceCriteria(minimumExperience, yearsOfExperience)
 
 	appStatus := domain.ApplicationAdmitted
 	screenedOut := len(failed) > 0
 	if screenedOut {
 		appStatus = domain.ApplicationScreenedOut
 	}
-	var result domain.Application
-	err = tx.QueryRow(ctx, `INSERT INTO applications(id,posting_id,cand_id,status,created_at,updated_at,submitted_at,screened_out,screening_completed_at,failed_amarat)
+	result := domain.Application{FailedAmarat: []string{}}
+	err = tx.QueryRow(ctx, `INSERT INTO applications(id,posting_id,cand_id,status,created_at,updated_at,submitted_at,screened_out,screening_completed_at,failed_screening_criteria)
  VALUES(gen_random_uuid(),$1::uuid,$2::uuid,$3,clock_timestamp(),clock_timestamp(),clock_timestamp(),$4,clock_timestamp(),$5)
- RETURNING id::text,reference_number,posting_id::text,status,submitted_at,screened_out,screening_completed_at,failed_amarat`,
-		postingID, candidateID, appStatus, screenedOut, failed).Scan(&result.ID, &result.ReferenceNumber, &result.PostingID, &result.Status, &result.SubmittedAt, &result.ScreenedOut, &result.ScreeningCompletedAt, &result.FailedAmarat)
+ RETURNING id::text,reference_number,posting_id::text,status,submitted_at,screened_out,screening_completed_at,failed_screening_criteria`,
+		postingID, candidateID, appStatus, screenedOut, failed).Scan(&result.ID, &result.ReferenceNumber, &result.PostingID, &result.Status, &result.SubmittedAt, &result.ScreenedOut, &result.ScreeningCompletedAt, &result.FailedScreeningCriteria)
 	if err != nil {
 		return domain.Application{}, fmt.Errorf("save screened application: %w", err)
 	}
@@ -110,24 +142,4 @@ func (r *ApplicationRepository) Apply(ctx context.Context, postingID, candidateI
 	}
 	// The INVW worker picks up admitted applications after commit.
 	return result, nil
-}
-
-func applicationAmaraTitles(ctx context.Context, tx pgx.Tx, query string, id string) ([]string, error) {
-	rows, err := tx.Query(ctx, query, id)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	titles := make([]string, 0)
-	for rows.Next() {
-		var title string
-		if err := rows.Scan(&title); err != nil {
-			return nil, err
-		}
-		titles = append(titles, title)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return titles, nil
 }

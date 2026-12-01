@@ -63,4 +63,5 @@ test("editing a posting preserves its saved finalist target", async ({ page }) =
   await page.getByRole("button", { name: "Save posting", exact: true }).click();
   await expect.poll(() => saved?.title).toBe("Updated role");
   expect(saved?.finalist_target).toBe(3);
+  expect(saved?.seniority_level).toBe(initial.seniority_level);
 });

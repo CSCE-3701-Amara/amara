@@ -36,7 +36,7 @@ export JUDGE0_ALLOW_LOCAL_HTTP=true
 
 For containerized Amara use a reachable authenticated HTTPS Judge0 endpoint; a container's loopback is not the host. `JUDGE0_AUTH_TOKEN` uses `X-Auth-Token`. Match `JUDGE0_LANGUAGE_IDS` to `/languages` on your installation. Defaults are Python 71, JavaScript 63, TypeScript 74, Go 60 and C++ 54.
 
-Candidates can run code with their own stdin without changing saved answers. Submission queues hidden test cases for worker grading; provider outages retain pending work. Legacy percentage modules use test weights; minimum-count modules retain their existing question/case requirements. Historical percentage attempts without weighted scores are eligible for trusted regrading; terminal hiring decisions are not reversed.
+Candidates can run code with their own stdin without changing saved answers. Successful and failed runs return peak memory usage when reported by the sandbox; the API exposes it in bytes. Submission queues hidden test cases for worker grading; provider outages retain pending work. Legacy percentage modules use test weights; minimum-count modules retain their existing question/case requirements. Historical percentage attempts without weighted scores are eligible for trusted regrading; terminal hiring decisions are not reversed.
 
 Stop the local services without deleting data:
 
@@ -60,7 +60,7 @@ go run ./cmd/sandbox
 
 Point both Amara processes at `JUDGE0_URL=http://127.0.0.1:2359` with `APP_ENV=development`, `JUDGE0_ALLOW_LOCAL_HTTP=true` and `JUDGE0_LANGUAGE_IDS='{"python":71,"javascript":63,"typescript":74}'`.
 
-This separate local process implements the Judge0 submission/polling protocol using real Docker containers. Each run has no network, a read-only root, dropped capabilities, no privilege escalation, a non-root UID, 128 MiB memory, 32 processes, one CPU and an eight-second in-container deadline with a one-second forced-kill grace period, plus a ten-second coordinator deadline. It limits concurrency to two, caps output and retained receipts, and removes its container and temporary source on completion. It uses only pre-pulled, allowlisted images; input cannot select a Docker image or flags. It never mounts the Docker socket into candidate containers. Stop it with Ctrl-C. TypeScript uses Node's native type stripping; full TypeScript compilation and Go/C++ require Judge0. This is a development service, not a replacement for a separately secured production sandbox host.
+This separate local process implements the Judge0 submission/polling protocol using real Docker containers. Each run has no network, a read-only root, dropped capabilities, no privilege escalation, a non-root UID, 128 MiB memory, 32 processes, one CPU and an eight-second in-container deadline with a one-second forced-kill grace period, plus a ten-second coordinator deadline. On cgroup v2 it reads the container's `memory.peak` counter and reports the result in Judge0-compatible kibibytes. It limits concurrency to two, caps output and retained receipts, and removes its container and temporary source on completion. It uses only pre-pulled, allowlisted images; input cannot select a Docker image or flags. It never mounts the Docker socket into candidate containers. Stop it with Ctrl-C. TypeScript uses Node's native type stripping; full TypeScript compilation and Go/C++ require Judge0. This is a development service, not a replacement for a separately secured production sandbox host.
 
 Exercise actual Docker execution through Amara's Judge0 client:
 

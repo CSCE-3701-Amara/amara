@@ -1,4 +1,5 @@
 "use client";
+import { AssessmentTelemetry } from "@/features/ana/components/assessment-telemetry";
 import { CodeRunner } from "./code-runner";
 import { AttemptClock } from "./attempt-clock";
 import { QuestionInput } from "./assessment-input";
@@ -18,7 +19,6 @@ import {
   ConfirmDialog,
   ProductHeading,
   StatusBadge,
-  UnavailableNotice,
   WorkspaceFooter,
 } from "@/shared/ui/product-ui";
 import type {
@@ -80,6 +80,15 @@ function AdvancedAssessment({
   );
   const defaultLanguage = availableLanguages.data?.[0] || "typescript";
   const question = questions[index];
+  const questionInput = question && (
+    <QuestionInput
+      question={question}
+      value={answer(question)}
+      onChange={(value) => onAnswer(question.id, value)}
+      disabled={busy || !canEdit}
+      questionId={`${prefix}-${question.id}`}
+    />
+  );
   return (
     <div className={styles.advancedAssessment}>
       <aside>
@@ -203,13 +212,16 @@ function AdvancedAssessment({
                   disabled={busy || !canEdit}
                 />
               )}
-              <QuestionInput
-                question={question}
-                value={answer(question)}
-                onChange={(value) => onAnswer(question.id, value)}
-                disabled={busy || !canEdit}
-                questionId={`${prefix}-${question.id}`}
-              />
+              {variant === "coding" &&
+              question.responseFormat === "code" &&
+              attempt &&
+              canEdit ? (
+                <AssessmentTelemetry key={attempt.id} attemptId={attempt.id}>
+                  {questionInput}
+                </AssessmentTelemetry>
+              ) : (
+                questionInput
+              )}
             </>
           )}
           <p className={s.muted}>
@@ -296,9 +308,9 @@ export function CandidateAssessment({
   );
   const attemptData = submission?.id === attemptId ? submission : attempt.data;
   const instanceData = instances.data?.find((item) => item.id === id);
-  const result = useApiResource<AssessmentResult>(
-    state === "result"
-      ? `/v1/assessment-instances/${resourceId(id)}/result`
+  const result = useApiResource<{ items: AssessmentResult[] }>(
+    state === "result" && applicationId
+      ? `/v1/applications/${resourceId(applicationId)}/assessments/results`
       : null,
   );
   const error = attempt.error || instances.error || result.error;
@@ -461,15 +473,10 @@ export function CandidateAssessment({
               : "Review the questions and your saved responses for this assessment instance."
         }
       />
-      <UnavailableNotice>
-        Saved answers cannot yet be restored after reloading because the
-        answer-read endpoint is unavailable. Save before leaving. Video uploads
-        and result disclosure are not available yet.
-      </UnavailableNotice>
       <ApiFeedback error={actionError} />
       {message && <p role="status">{message}</p>}
       <BusyState loading={loading} />
-      {error?.status !== 404 && (
+      {(state === "result" || error?.status !== 404) && (
         <ApiFeedback
           error={error}
           retry={() => {
@@ -480,7 +487,9 @@ export function CandidateAssessment({
         />
       )}
       {state === "result" ? (
-        <AssessmentResultView result={result.data} />
+        !loading && !error && (
+          <AssessmentResultView result={result.data?.items.find((item) => item.assessment_id === id)} />
+        )
       ) : state === "availability" ? (
         <AssessmentAvailabilityView
           instance={instanceData}
@@ -537,7 +546,14 @@ export function CandidateAssessment({
               active={attemptData?.status === "in_progress"}
             />
           </aside>
-          <div>
+          <AssessmentTelemetry
+            key={attemptData?.id}
+            attemptId={
+              canEdit && questions.some((question) => question.responseFormat === "code")
+                ? attemptData?.id
+                : undefined
+            }
+          >
             {questions.length === 0 ? (
               <section className={styles.panel}>
                 <h2>Questions aren’t available yet</h2>
@@ -643,7 +659,7 @@ export function CandidateAssessment({
               Save progress to store your edited answers. Submission saves
               current edits before locking the attempt.
             </p>
-          </div>
+          </AssessmentTelemetry>
         </div>
       )}
       <div className={s.actions}>

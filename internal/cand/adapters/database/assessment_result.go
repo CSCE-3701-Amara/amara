@@ -2,7 +2,6 @@ package database
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"time"
 
@@ -24,27 +23,50 @@ func (r *AssessmentResultRepository) ListByCandidateApplication(ctx context.Cont
 		return nil, false, fmt.Errorf("candidate assessment result database is not configured")
 	}
 	rows, err := r.pool.Query(ctx, `
-		SELECT i.id::text,
-		       CASE WHEN ar.id IS NOT NULL THEN 'evaluated' ELSE 'pending' END,
-		       CASE WHEN ar.disclosed_at IS NOT NULL OR ar.is_disclosed IS TRUE
-		            THEN ar.passed ELSE NULL END,
-		       CASE WHEN ar.disclosed_at IS NOT NULL OR ar.is_disclosed IS TRUE
-		            THEN coalesce(ar.scored_at, t.evaluated_at) ELSE NULL END,
-		       CASE WHEN ar.feedback_approved_at IS NOT NULL
-		                  AND (ar.disclosed_at IS NOT NULL OR ar.is_disclosed IS TRUE)
-		            THEN ar.feedback ELSE NULL END,
-		       '[]'::jsonb,
-		       '[]'::jsonb,
-		       CASE WHEN ar.feedback_approved_at IS NOT NULL
-		                  AND (ar.disclosed_at IS NOT NULL OR ar.is_disclosed IS TRUE)
-		            THEN ar.feedback_is_ai_generated ELSE NULL END
-		FROM applications a
-		JOIN assessment_instances i ON i.application_id = a.id
-		LEFT JOIN assessment_attempts t ON t.instance_id = i.id
-		LEFT JOIN assessment_results ar ON ar.instance_id = i.id
-		WHERE a.id = $1 AND a.cand_id = $2
-		  AND (t.submitted_at IS NOT NULL OR ar.id IS NOT NULL)
-		ORDER BY coalesce(t.submitted_at, i.deadline), i.id`, applicationID, candidateID)
+		WITH owned_application AS (
+			SELECT id FROM applications WHERE id = $1 AND cand_id = $2
+		), results AS (
+			SELECT i.id AS assessment_id,
+			       CASE WHEN ar.id IS NOT NULL THEN 'evaluated' ELSE 'pending' END AS status,
+			       CASE WHEN visibility.result THEN ar.passed END AS passed,
+			       CASE WHEN visibility.result THEN coalesce(ar.scored_at, t.evaluated_at) END AS evaluated_at,
+			       CASE WHEN visibility.result AND ar.feedback_approved_at <= now()
+			            THEN NULLIF(BTRIM(ar.feedback), '') END AS feedback,
+			       CASE WHEN visibility.result AND ar.feedback_approved_at <= now()
+			            THEN ar.feedback_is_ai_generated END AS ai_generated,
+			       NULL::jsonb AS strengths, NULL::jsonb AS improvements,
+			       coalesce(t.submitted_at, i.deadline) AS position
+			FROM owned_application a
+			JOIN assessment_instances i ON i.application_id = a.id
+			LEFT JOIN assessment_attempts t ON t.instance_id = i.id
+			LEFT JOIN assessment_results ar ON ar.instance_id = i.id
+			CROSS JOIN LATERAL (
+				SELECT coalesce(ar.disclosed_at <= now(), ar.is_disclosed) AS result
+			) visibility
+			WHERE t.submitted_at IS NOT NULL OR ar.id IS NOT NULL
+
+			UNION ALL
+
+			SELECT legacy.assessment_id, legacy.evaluation_status,
+			       CASE WHEN visibility.result THEN legacy.passed END,
+			       CASE WHEN visibility.result THEN legacy.evaluated_at AT TIME ZONE 'UTC' END,
+			       CASE WHEN visibility.feedback THEN NULLIF(BTRIM(legacy.feedback_text), '') END,
+			       CASE WHEN visibility.feedback THEN legacy.feedback_is_ai_generated END,
+			       CASE WHEN visibility.feedback THEN legacy.feedback_strengths END,
+			       CASE WHEN visibility.feedback THEN legacy.areas_for_improvement END,
+			       legacy.created_at AT TIME ZONE 'UTC'
+			FROM owned_application a
+			JOIN application_assessments legacy ON legacy.application_id = a.id
+			CROSS JOIN LATERAL (
+				SELECT legacy.result_disclosed_at <= (now() AT TIME ZONE 'UTC') AS result,
+				       legacy.feedback_disclosed_at <= (now() AT TIME ZONE 'UTC') AS feedback
+			) visibility
+			WHERE legacy.status IN ('submitted', 'completed')
+			AND NOT EXISTS (SELECT 1 FROM assessment_instances i
+			                WHERE i.id = legacy.assessment_id AND i.application_id = a.id)
+		)
+		SELECT assessment_id::text, status, passed, evaluated_at, feedback, ai_generated, strengths, improvements
+		FROM results ORDER BY position, assessment_id`, applicationID, candidateID)
 	if err != nil {
 		return nil, false, fmt.Errorf("query candidate assessment results: %w", err)
 	}
@@ -58,11 +80,11 @@ func (r *AssessmentResultRepository) ListByCandidateApplication(ctx context.Cont
 		var passed *bool
 		var evaluatedAt *time.Time
 		var feedbackText *string
-		var strengthsJSON, improvementsJSON []byte
 		var aiGenerated *bool
+		var strengths, improvements []string
 		if err := rows.Scan(
 			&result.AssessmentID, &result.Status, &passed, &evaluatedAt,
-			&feedbackText, &strengthsJSON, &improvementsJSON, &aiGenerated,
+			&feedbackText, &aiGenerated, &strengths, &improvements,
 		); err != nil {
 			return nil, false, fmt.Errorf("scan candidate assessment result: %w", err)
 		}
@@ -70,17 +92,9 @@ func (r *AssessmentResultRepository) ListByCandidateApplication(ctx context.Cont
 			result.Outcome = &domain.AssessmentOutcome{Passed: *passed}
 			result.EvaluatedAt = evaluatedAt
 		}
-		if feedbackText != nil || strengthsJSON != nil || improvementsJSON != nil || aiGenerated != nil {
-			feedback := &domain.AssessmentFeedback{Text: feedbackText}
-			if len(strengthsJSON) > 0 {
-				if err := json.Unmarshal(strengthsJSON, &feedback.Strengths); err != nil {
-					return nil, false, fmt.Errorf("decode assessment feedback strengths: %w", err)
-				}
-			}
-			if len(improvementsJSON) > 0 {
-				if err := json.Unmarshal(improvementsJSON, &feedback.AreasForImprovement); err != nil {
-					return nil, false, fmt.Errorf("decode assessment improvement areas: %w", err)
-				}
+		if feedbackText != nil || len(strengths) > 0 || len(improvements) > 0 {
+			feedback := &domain.AssessmentFeedback{
+				Text: feedbackText, Strengths: strengths, AreasForImprovement: improvements,
 			}
 			if aiGenerated != nil {
 				feedback.AIGenerated = *aiGenerated

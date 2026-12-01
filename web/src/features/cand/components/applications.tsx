@@ -122,9 +122,14 @@ function ApplicationList() {
               <p>{application.companyName}</p>
             </div>
             <div className={styles.applicationState}>
-              <StatusBadge>
+              <StatusBadge tone={application.status === "suspended" ? "warning" : "neutral"}>
                 {application.status.replaceAll("_", " ")}
               </StatusBadge>
+              {application.status === "suspended" && (
+                <small>
+                  A company ban paused this application. Your assessment time is preserved.
+                </small>
+              )}
               <small>
                 {application.updatedAt
                   ? `Updated ${new Date(application.updatedAt).toLocaleDateString()}`
@@ -135,7 +140,9 @@ function ApplicationList() {
               className={`${s.button} ${s.primary}`}
               href={`/candidate/applications/${resourceId(application.id)}`}
             >
-              {application.closed ? "View status" : "Continue"}
+              {application.closed || application.status === "suspended"
+                ? "View status"
+                : "Continue"}
             </Link>
           </article>
         ))}

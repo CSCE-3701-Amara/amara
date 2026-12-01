@@ -31,10 +31,10 @@ func TestCompanyRegistrationValidate(t *testing.T) {
 
 func TestCompanyRegistrationNormalized(t *testing.T) {
 	got := (CompanyRegistration{
-		CompanyName: " Company ", RegistrationNumber: " REG-123 ",
+		CompanyName: " Company ", RegistrationNumber: " REG-123 ", RequesterName: " Sample Requester ",
 		Email: " OWNER@Example.COM ",
 	}).Normalized()
-	if got.CompanyName != "Company" || got.RegistrationNumber != "REG-123" || got.Email != "owner@example.com" {
+	if got.CompanyName != "Company" || got.RegistrationNumber != "REG-123" || got.RequesterName != "Sample Requester" || got.Email != "owner@example.com" {
 		t.Fatalf("unexpected normalized registration: %+v", got)
 	}
 }

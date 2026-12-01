@@ -39,13 +39,13 @@ This subsystem offers the following functionality:
 |     ID      | Requirement | Related Use Case(s) | Jira |
 |-------------|-------------|------------------|------|
 | FR-AUTH-011 | The system **SHALL** allow users to submit requests to create new company accounts using information about the company and the person who is requesting. | UC-AUTH-002 | TBD |
-| FR-AUTH-012 | The system **SHALL** force company accounts to set up MFA. | UC-AUTH-002, UC-AUTH-003 | TBD |
+| FR-AUTH-012 | The system **SHALL** require approved company accounts to complete MFA at sign-in. When no authenticator is enrolled, it **SHALL** verify a one-time code sent to the company account email address. | UC-AUTH-002, UC-AUTH-003 | TBD |
 
 #### 5.1.3.4 Company Verification
 |     ID      | Requirement | Related Use Case(s) | Jira |
 |-------------|-------------|------------------|------|
-| FR-AUTH-013 | The system **SHALL** automatically review company account creation requests against official registries to verify the companies are real. | UC-AUTH-002 | TBD |
-| FR-AUTH-014 | The system **SHOULD** allow system admins to manually review company account creation requests and accept/reject them. | UC-AUTH-002, UC-AUTH-015 | TBD |
+| FR-AUTH-013 | The system **SHALL** record valid company account creation requests as pending manual review and retain the submitted company details and requester contact information for administrators. | UC-AUTH-002 | TBD |
+| FR-AUTH-014 | The system **SHALL** require an authorized system admin to manually verify the company information using reliable sources, such as an official registry where available, and accept or reject the request. | UC-AUTH-002, UC-AUTH-015 | TBD |
 | FR-AUTH-015 | The system **SHOULD** verify the identity of the person requesting to create a company account to avoid impersonation. | UC-AUTH-002 | TBD |
 
 #### 5.1.3.5 Candidate and Interviewer Login
@@ -81,7 +81,7 @@ This subsystem offers the following functionality:
 #### 5.1.3.9 Account Activation
 |     ID      | Requirement | Related Use Case(s) | Jira |
 |-------------|-------------|------------------|------|
-| FR-AUTH-030 | The system **SHALL** support account activation via email for all users. | UC-AUTH-001, UC-AUTH-002 | TBD |
+| FR-AUTH-030 | The system **SHALL** support account activation via email for candidates and interviewers. Company accounts are created on administrator approval and require MFA at sign-in. | UC-AUTH-001, UC-AUTH-002 | TBD |
 | FR-AUTH-031 | The system **SHALL** not allow non-activated accounts to login. | UC-AUTH-003 | TBD |
 
 #### 5.1.3.10 Document Uploads

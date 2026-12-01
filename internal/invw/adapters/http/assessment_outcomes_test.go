@@ -17,6 +17,7 @@ import (
 	authports "github.com/CSCE-3701-Amara/amara/internal/auth/ports"
 	"github.com/CSCE-3701-Amara/amara/internal/invw/adapters/database"
 	"github.com/CSCE-3701-Amara/amara/internal/invw/adapters/judge0"
+	"github.com/CSCE-3701-Amara/amara/internal/invw/domain"
 	"github.com/CSCE-3701-Amara/amara/internal/testutil"
 )
 
@@ -237,7 +238,7 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 	<-handler.runs
 	<-handler.runs
 	runResult := request(http.MethodPost, codingPath+"/run", "candidate", runBody, http.StatusOK)
-	if !strings.Contains(string(runResult), `"stdout":"hello"`) {
+	if !strings.Contains(string(runResult), `"stdout":"hello"`) || !strings.Contains(string(runResult), `"runtimeMs":17`) {
 		t.Fatalf("execution output: %s", runResult)
 	}
 	request(http.MethodPost, codingPath+"/run", "candidate", strings.Replace(runBody, question, "00000000-0000-0000-0000-000000000099", 1), http.StatusNotFound)
@@ -428,6 +429,10 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 	stageState(3, "passed")
 	stageState(5, "locked")
 	manualPath := "/stage-executions/" + stageState(2, "held") + "/decisions"
+	// An attempt keeps its award even if the stage configuration changes.
+	exec(`UPDATE test_configurations
+		SET configuration = configuration #- '{definition,amarat}'
+		WHERE stage_id = '00000000-0000-0000-0000-000000000012'`)
 	reject := `{"decision":"reject","decisionType":"manual","reason":"reviewed","expectedStatus":"held"}`
 	type response struct {
 		code int
@@ -455,7 +460,9 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 	request(http.MethodPost, manualPath, "company", reject, http.StatusConflict)
 	var awards int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM candidate_amarat
-		WHERE amara_title='Communication' AND score IS NULL`).Scan(&awards); err != nil || awards != 1 {
+		WHERE amara_title='Communication' AND score IS NULL
+		AND cand_id='00000000-0000-0000-0000-000000000001'
+		AND module_id='00000000-0000-0000-0000-000000000020'`).Scan(&awards); err != nil || awards != 1 {
 		t.Fatalf("scoreless award count = %d: %v", awards, err)
 	}
 	request(http.MethodPost, manualPath, "company",
@@ -628,9 +635,9 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 
 type codeRunStub struct{ fail bool }
 
-func (s codeRunStub) Run(_ context.Context, _, _, input string) (string, bool, error) {
+func (s codeRunStub) RunGradingCase(_ context.Context, _, _, input string) (domain.CodeGradingResult, error) {
 	if s.fail {
-		return "", false, errors.New("provider unavailable")
+		return domain.CodeGradingResult{}, errors.New("provider unavailable")
 	}
-	return input, true, nil
+	return domain.CodeGradingResult{Output: input, Succeeded: true, RuntimeMs: new(int64(17))}, nil
 }

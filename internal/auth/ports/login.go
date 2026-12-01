@@ -41,10 +41,11 @@ type SessionValidator interface {
 }
 
 type Session struct {
-	Token       string
-	AccountID   string
-	AccountType domain.AccountType
-	ExpiresAt   time.Time
+	Token                     string
+	AccountID                 string
+	AccountType               domain.AccountType
+	ExpiresAt                 time.Time
+	AuthenticatedPasswordHash []byte
 }
 
 type Identity struct {

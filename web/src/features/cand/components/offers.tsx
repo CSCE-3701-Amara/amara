@@ -1,7 +1,8 @@
 "use client";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
-import { resourceId } from "@/shared/lib/api-client";
+import { apiRequest, queryString, resourceId } from "@/shared/lib/api-client";
 import { useApiResource } from "@/shared/lib/use-api-resource";
 import {
   ApiFeedback,
@@ -12,21 +13,21 @@ import {
   ConfirmDialog,
   ProductHeading,
   StatusBadge,
-  UnavailableNotice,
 } from "@/shared/ui/product-ui";
 import type { Offer, OfferPage } from "../types/product.types";
 import styles from "./candidate.module.css";
 export function CandidateOffers({ id }: { id?: string }) {
   const [dialog, setDialog] = useState<string | null>(null);
   const [offset, setOffset] = useState(0);
+  const applicationId = useSearchParams().get("application");
   const list = useApiResource<OfferPage>(
-    id ? null : `/v1/offers?limit=20&offset=${offset}`,
+    id ? null : `/v1/offers${queryString({ limit: 20, offset, applicationId })}`,
   );
   const detail = useApiResource<Offer>(
     id ? `/v1/offers/${resourceId(id)}` : null,
   );
   const [selected, setSelected] = useState<Offer>();
-  const offer = detail.data || selected;
+  const offer = detail.data;
   const error = detail.error || list.error;
   return (
     <section data-figma-node={id ? "375:1232" : "212:71"}>
@@ -38,14 +39,8 @@ export function CandidateOffers({ id }: { id?: string }) {
             : undefined
         }
       />
-      <UnavailableNotice>
-        Offer review and responses aren’t available yet. Accepting or declining
-        an offer is currently unavailable.
-      </UnavailableNotice>
       <BusyState loading={list.loading || detail.loading} />
-      {error?.status !== 404 && (
-        <ApiFeedback error={error} retry={id ? detail.reload : list.reload} />
-      )}
+      <ApiFeedback error={error} retry={id ? detail.reload : list.reload} />
       {!id && list.data && (
         <>
           {list.data.data.map((item) => (
@@ -112,7 +107,7 @@ export function CandidateOffers({ id }: { id?: string }) {
           </div>
         </>
       )}
-      {id && (
+      {id && offer && (
         <div className={styles.detailGrid}>
           <section className={styles.panel}>
             <h2>{offer?.jobTitle || "Offer details"}</h2>
@@ -146,7 +141,10 @@ export function CandidateOffers({ id }: { id?: string }) {
               <button
                 type="button"
                 disabled={!offer || offer.status !== "pending"}
-                onClick={() => setDialog("decline")}
+                onClick={() => {
+                  setSelected(offer);
+                  setDialog("decline");
+                }}
               >
                 Decline offer
               </button>
@@ -154,7 +152,10 @@ export function CandidateOffers({ id }: { id?: string }) {
                 type="button"
                 className={s.primary}
                 disabled={!offer || offer.status !== "pending"}
-                onClick={() => setDialog("accept")}
+                onClick={() => {
+                  setSelected(offer);
+                  setDialog("accept");
+                }}
               >
                 Accept offer
               </button>
@@ -163,7 +164,7 @@ export function CandidateOffers({ id }: { id?: string }) {
           </aside>
         </div>
       )}
-      {dialog && (
+      {dialog && selected && (
         <ConfirmDialog
           title={
             dialog === "decline" ? "Decline this offer?" : "Accept this offer?"
@@ -175,8 +176,21 @@ export function CandidateOffers({ id }: { id?: string }) {
           }
           confirmLabel={dialog === "decline" ? "Decline offer" : "Accept offer"}
           intent={dialog === "decline" ? "danger" : "success"}
-          unavailable="Offer responses aren’t available yet. Your offer will remain unchanged."
-          onClose={() => setDialog(null)}
+          onConfirm={async () => {
+            try {
+              await apiRequest<Offer>(`/v1/offers/${resourceId(selected.id)}/response`, {
+                method: "POST",
+                body: { response: dialog === "decline" ? "declined" : "accepted" },
+              });
+            } finally {
+              if (id) detail.reload();
+              else list.reload();
+            }
+          }}
+          onClose={() => {
+            setSelected(undefined);
+            setDialog(null);
+          }}
         />
       )}
     </section>

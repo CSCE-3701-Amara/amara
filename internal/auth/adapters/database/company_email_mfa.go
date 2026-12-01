@@ -5,44 +5,69 @@ import (
 	"errors"
 	"time"
 
+	"github.com/CSCE-3701-Amara/amara/internal/auth/domain"
 	"github.com/jackc/pgx/v5"
 )
 
-func (r *RegistrationRepository) ReserveCompanyEmailCode(ctx context.Context, id string, mac []byte, expiresAt, resendAt time.Time) (bool, error) {
-	companyID, err := parseUUID(id)
+func emailLoginStorage(accountType domain.AccountType) (table, column string, err error) {
+	switch accountType {
+	case domain.AccountTypeCompany:
+		return "auth_company_email_mfa", "company_id", nil
+	case domain.AccountTypeInterviewer:
+		return "auth_interviewer_mfa_email_challenges", "interviewer_id", nil
+	case domain.AccountTypeSystemAdmin:
+		return "auth_system_admin_email_mfa", "admin_id", nil
+	default:
+		return "", "", domain.ErrMFARequired
+	}
+}
+
+func (r *RegistrationRepository) ReserveEmailLoginCode(ctx context.Context, accountType domain.AccountType, id string, mac []byte, expiresAt, resendAt time.Time) (bool, error) {
+	table, column, err := emailLoginStorage(accountType)
 	if err != nil {
 		return false, err
 	}
-	result, err := r.pool.Exec(ctx, `INSERT INTO auth_company_email_mfa
- (company_id, code_mac, expires_at, resend_at, attempts_left) VALUES ($1::uuid, $2, $3, $4, 5)
- ON CONFLICT (company_id) DO UPDATE SET code_mac = EXCLUDED.code_mac,
+	accountID, err := parseUUID(id)
+	if err != nil {
+		return false, err
+	}
+	result, err := r.pool.Exec(ctx, `INSERT INTO `+table+`
+ (`+column+`, code_mac, expires_at, resend_at, attempts_left) VALUES ($1::uuid, $2, $3, $4, 5)
+ ON CONFLICT (`+column+`) DO UPDATE SET code_mac = EXCLUDED.code_mac,
  expires_at = EXCLUDED.expires_at, resend_at = EXCLUDED.resend_at, attempts_left = 5
- WHERE auth_company_email_mfa.resend_at <= now()`, companyID, mac, expiresAt, resendAt)
+ WHERE `+table+`.resend_at <= now()`, accountID, mac, expiresAt, resendAt)
 	return result.RowsAffected() == 1, err
 }
 
-func (r *RegistrationRepository) ConsumeCompanyEmailCode(ctx context.Context, id string, mac []byte) (bool, error) {
-	companyID, err := parseUUID(id)
+func (r *RegistrationRepository) ConsumeEmailLoginCode(ctx context.Context, accountType domain.AccountType, id string, mac []byte) (bool, error) {
+	table, column, err := emailLoginStorage(accountType)
+	if err != nil {
+		return false, err
+	}
+	accountID, err := parseUUID(id)
 	if err != nil {
 		return false, err
 	}
 	var matched bool
-	err = r.pool.QueryRow(ctx, `UPDATE auth_company_email_mfa
+	err = r.pool.QueryRow(ctx, `UPDATE `+table+`
  SET attempts_left = CASE WHEN code_mac = $2 THEN 0 ELSE attempts_left - 1 END
- WHERE company_id = $1::uuid AND expires_at > now() AND attempts_left > 0
- RETURNING code_mac = $2`, companyID, mac).Scan(&matched)
+ WHERE `+column+` = $1::uuid AND expires_at > now() AND attempts_left > 0
+ RETURNING code_mac = $2`, accountID, mac).Scan(&matched)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
 	return matched, err
 }
 
-func (r *RegistrationRepository) ReleaseCompanyEmailCode(ctx context.Context, id string, mac []byte) error {
-	companyID, err := parseUUID(id)
+func (r *RegistrationRepository) ReleaseEmailLoginCode(ctx context.Context, accountType domain.AccountType, id string, mac []byte) error {
+	table, column, err := emailLoginStorage(accountType)
 	if err != nil {
 		return err
 	}
-	_, err = r.pool.Exec(ctx, `DELETE FROM auth_company_email_mfa
- WHERE company_id = $1::uuid AND code_mac = $2`, companyID, mac)
+	accountID, err := parseUUID(id)
+	if err != nil {
+		return err
+	}
+	_, err = r.pool.Exec(ctx, `DELETE FROM `+table+` WHERE `+column+` = $1::uuid AND code_mac = $2`, accountID, mac)
 	return err
 }

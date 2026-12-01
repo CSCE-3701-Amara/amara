@@ -1,15 +1,18 @@
 package email
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"errors"
 	"fmt"
 	"html"
 	"io"
+	"mime/multipart"
 	"net"
 	"net/mail"
 	"net/smtp"
+	"net/textproto"
 	"strings"
 	"time"
 )
@@ -63,6 +66,80 @@ func (s *SMTPSender) SendLoginCode(ctx context.Context, recipient, code string) 
 	}
 	message := []byte(fmt.Sprintf("Subject: AMARA sign-in code\r\n\r\nYour AMARA sign-in code is: %s\r\nIt expires in 10 minutes.\r\n", code))
 	return s.send(ctx, recipient, message)
+}
+
+func (s *SMTPSender) SendManagedCredentialCode(ctx context.Context, recipient, code string, activation bool) error {
+	if len(code) != 64 || !isVerificationCode(code) {
+		return errors.New("invalid credential code")
+	}
+	message, err := buildManagedCredentialMessage(code, activation)
+	if err != nil {
+		return err
+	}
+	return s.send(ctx, recipient, message)
+}
+
+func buildManagedCredentialMessage(code string, activation bool) ([]byte, error) {
+	purpose := "password reset"
+	instructions := "Enter this code at /reset-password to choose a new password."
+	htmlInstructions := "Enter this code at <strong>/reset-password</strong> to choose a new password."
+	if activation {
+		purpose = "account activation"
+		instructions = "Enter this code to activate your account and choose a password."
+		htmlInstructions = "Enter this code to activate your account and choose a password."
+	}
+	escapedCode := html.EscapeString(code)
+	plainText := fmt.Sprintf("Your AMARA %s code is:\r\n\r\n%s\r\n\r\n%s\r\nIt expires in 30 minutes.\r\n", purpose, code, instructions)
+	htmlText := fmt.Sprintf(`<!doctype html>
+<html lang="en">
+  <body style="margin:0;background:#f4f1ed;color:#26211d;font-family:Arial,Helvetica,sans-serif;">
+    <table role="presentation" width="100%%" cellspacing="0" cellpadding="0" style="background:#f4f1ed;padding:32px 12px;">
+      <tr><td align="center">
+        <table role="presentation" width="100%%" cellspacing="0" cellpadding="0" style="max-width:560px;background:#ffffff;border:1px solid #e8e1da;border-radius:12px;">
+          <tr><td style="padding:32px;">
+            <p style="margin:0 0 24px;color:#a55019;font-size:13px;font-weight:bold;letter-spacing:2px;">AMARA</p>
+            <h1 style="margin:0 0 12px;font-size:24px;line-height:1.3;">Your %s code</h1>
+            <p style="margin:0 0 24px;color:#5e5751;font-size:15px;line-height:1.6;">%s</p>
+            <div style="padding:18px 12px;background:#faf6f1;border:1px solid #ead8c5;border-radius:8px;text-align:center;">
+              <code style="display:inline-block;color:#30251d;font-family:monospace;font-size:20px;letter-spacing:2px;line-height:1.5;overflow-wrap:anywhere;-webkit-user-select:all;user-select:all;">%s</code>
+            </div>
+            <p style="margin:14px 0 0;color:#6b625b;font-size:13px;line-height:1.6;">Select the code to copy it. On a phone, tap and hold the code.</p>
+            <p style="margin:24px 0 0;color:#6b625b;font-size:13px;line-height:1.6;">This code expires in 30 minutes. If you did not request it, you can ignore this email.</p>
+          </td></tr>
+        </table>
+      </td></tr>
+    </table>
+  </body>
+</html>`, purpose, htmlInstructions, escapedCode)
+
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	plainPart, err := writer.CreatePart(textproto.MIMEHeader{
+		"Content-Type":              {"text/plain; charset=UTF-8"},
+		"Content-Transfer-Encoding": {"7bit"},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("create plain-text credential email part: %w", err)
+	}
+	if _, err := plainPart.Write([]byte(plainText)); err != nil {
+		return nil, fmt.Errorf("write plain-text credential email part: %w", err)
+	}
+	htmlPart, err := writer.CreatePart(textproto.MIMEHeader{
+		"Content-Type":              {"text/html; charset=UTF-8"},
+		"Content-Transfer-Encoding": {"7bit"},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("create HTML credential email part: %w", err)
+	}
+	if _, err := htmlPart.Write([]byte(htmlText)); err != nil {
+		return nil, fmt.Errorf("write HTML credential email part: %w", err)
+	}
+	if err := writer.Close(); err != nil {
+		return nil, fmt.Errorf("finish credential email parts: %w", err)
+	}
+	message := fmt.Sprintf("Subject: AMARA %s\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=%q\r\n\r\n%s",
+		purpose, writer.Boundary(), body.String())
+	return []byte(message), nil
 }
 
 func (s *SMTPSender) send(ctx context.Context, recipient string, message []byte) error {

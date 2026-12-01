@@ -22,7 +22,7 @@ func NewPostingManagementRepository(pool *pgxpool.Pool) *PostingManagementReposi
 
 const postingColumns = `id::text, company_id::text, title, description, language, currency,
 	seniority_level, employment_type, location, salary_min, salary_max, salary_visible,
-	open_positions, application_opening, application_deadline, max_applications, finalist_target, status,
+	open_positions, application_opening, application_deadline, max_applications, finalist_target, minimum_years_of_experience, status,
 	last_autosaved_at, published_at, archived_at, created_at, updated_at`
 
 type rowQuerier interface {
@@ -37,7 +37,7 @@ func scanPosting(row pgx.Row) (domain.Posting, error) {
 	err := row.Scan(&p.ID, &p.CompanyID, &p.Title, &p.Description, &p.Language, &p.Currency,
 		&seniority, &employmentType, &p.Location, &p.SalaryMin, &p.SalaryMax,
 		&p.SalaryVisible, &p.OpenPositions, &p.ApplicationOpening, &p.ApplicationDeadline,
-		&p.MaxApplications, &p.FinalistTarget, &status, &p.LastAutosavedAt, &p.PublishedAt, &p.ArchivedAt,
+		&p.MaxApplications, &p.FinalistTarget, &p.MinimumYearsOfExperience, &status, &p.LastAutosavedAt, &p.PublishedAt, &p.ArchivedAt,
 		&createdAt, &updatedAt)
 	if seniority.Valid {
 		p.SeniorityLevel = seniority.String
@@ -66,16 +66,23 @@ func (r *PostingManagementRepository) Create(ctx context.Context, companyID stri
 		return domain.Posting{}, fmt.Errorf("begin posting creation: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := applyPostingTaxonomies(ctx, tx, &p, domain.Posting{}); err != nil {
+		return domain.Posting{}, err
+	}
 	row, err := scanPosting(tx.QueryRow(ctx, `INSERT INTO job_postings
 		(id, company_id, title, description, language, currency, seniority_level, employment_type,
 		 location, salary_min, salary_max, salary_visible, open_positions, application_opening,
-		 application_deadline, max_applications, finalist_target, status, created_at, updated_at)
-		VALUES (gen_random_uuid(), $1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, 'draft', now(), now())
+		 application_deadline, max_applications, finalist_target, minimum_years_of_experience, status, created_at, updated_at)
+		SELECT gen_random_uuid(), owner.id, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, 'draft', now(), now()
+		FROM (SELECT id FROM companies WHERE id = $1::uuid AND deleted_at IS NULL FOR SHARE) AS owner
 		RETURNING `+postingColumns,
 		companyID, strings.TrimSpace(p.Title), p.Description, p.Language, p.Currency,
-		strings.TrimSpace(p.SeniorityLevel), p.EmploymentType, p.Location, p.SalaryMin,
+		p.SeniorityLevel, p.EmploymentType, p.Location, p.SalaryMin,
 		p.SalaryMax, p.SalaryVisible, p.OpenPositions, p.ApplicationOpening,
-		p.ApplicationDeadline, p.MaxApplications, p.FinalistTarget))
+		p.ApplicationDeadline, p.MaxApplications, p.FinalistTarget, p.MinimumYearsOfExperience))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.Posting{}, domain.ErrPostingCompanyNotFound
+	}
 	if err != nil {
 		return domain.Posting{}, fmt.Errorf("insert job posting: %w", err)
 	}
@@ -143,16 +150,48 @@ func (r *PostingManagementRepository) Update(ctx context.Context, companyID, id 
 		return domain.Posting{}, fmt.Errorf("begin posting update: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	var previous domain.Posting
+	err = tx.QueryRow(ctx, `
+		SELECT COALESCE(seniority_level, ''), COALESCE(employment_type, ''), minimum_years_of_experience
+		FROM job_postings
+		WHERE id = $1::uuid AND company_id = $2::uuid AND deleted_at IS NULL
+		FOR UPDATE`, id, companyID).Scan(&previous.SeniorityLevel, &previous.EmploymentType, &previous.MinimumYearsOfExperience)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.Posting{}, domain.ErrPostingNotFound
+	}
+	if err != nil {
+		return domain.Posting{}, fmt.Errorf("lock posting taxonomy values: %w", err)
+	}
+	// Nil and zero both disable screening and represent the same rule.
+	threshold := func(value *int32) int32 {
+		if value == nil {
+			return 0
+		}
+		return *value
+	}
+	if threshold(previous.MinimumYearsOfExperience) != threshold(p.MinimumYearsOfExperience) {
+		var hasApplications bool
+		if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM applications WHERE posting_id = $1::uuid)", id).Scan(&hasApplications); err != nil {
+			return domain.Posting{}, fmt.Errorf("check existing applications: %w", err)
+		}
+		if hasApplications {
+			return domain.Posting{}, domain.ErrExperienceThresholdLocked
+		}
+	}
+	if err := applyPostingTaxonomies(ctx, tx, &p, previous); err != nil {
+		return domain.Posting{}, err
+	}
 	_, err = scanPosting(tx.QueryRow(ctx, `UPDATE job_postings SET title=$3, description=$4, language=$5,
 		currency=$6, seniority_level=$7, employment_type=$8, location=$9, salary_min=$10,
 		salary_max=$11, salary_visible=$12, open_positions=$13, application_opening=$14,
-		application_deadline=$15, max_applications=$16, finalist_target=$17, updated_at=now()
+		application_deadline=$15, max_applications=$16, finalist_target=$17, minimum_years_of_experience=$18, updated_at=now(),
+		keep_published_after_expiry=keep_published_after_expiry AND (application_deadline IS NOT DISTINCT FROM $15)
 		WHERE id=$1::uuid AND company_id=$2::uuid AND deleted_at IS NULL
 		RETURNING `+postingColumns,
 		id, companyID, strings.TrimSpace(p.Title), p.Description, p.Language, p.Currency,
-		strings.TrimSpace(p.SeniorityLevel), p.EmploymentType, p.Location, p.SalaryMin,
+		p.SeniorityLevel, p.EmploymentType, p.Location, p.SalaryMin,
 		p.SalaryMax, p.SalaryVisible, p.OpenPositions, p.ApplicationOpening,
-		p.ApplicationDeadline, p.MaxApplications, p.FinalistTarget))
+		p.ApplicationDeadline, p.MaxApplications, p.FinalistTarget, p.MinimumYearsOfExperience))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Posting{}, domain.ErrPostingNotFound
 	}
@@ -172,18 +211,40 @@ func (r *PostingManagementRepository) Publish(ctx context.Context, companyID, id
 	if r == nil || r.pool == nil {
 		return domain.Posting{}, errors.New("job posting database is not configured")
 	}
-	row, err := scanPosting(r.pool.QueryRow(ctx, `UPDATE job_postings SET status='published',
-		published_at=COALESCE(published_at, now()), archived_at=NULL, updated_at=now()
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return domain.Posting{}, fmt.Errorf("begin posting publish: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var eligible bool
+	err = tx.QueryRow(ctx, `SELECT TRUE FROM companies WHERE id = $1::uuid
+		AND COALESCE(banned, FALSE) = FALSE AND deleted_at IS NULL AND deactivated_at IS NULL FOR UPDATE`, companyID).Scan(&eligible)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.Posting{}, fmt.Errorf("%w: company is inactive or banned", domain.ErrInvalidTransition)
+	}
+	if err != nil {
+		return domain.Posting{}, fmt.Errorf("lock company for publishing: %w", err)
+	}
+	row, err := scanPosting(tx.QueryRow(ctx, `UPDATE job_postings SET status='published',
+		published_at=COALESCE(published_at, now()), archived_at=NULL, archived_by_company_ban=FALSE, updated_at=now()
 		WHERE id=$1::uuid AND company_id=$2::uuid AND deleted_at IS NULL AND status IN ('draft','archived')
 		RETURNING `+postingColumns, id, companyID))
 	if errors.Is(err, pgx.ErrNoRows) {
-		if _, lookupErr := r.Get(ctx, companyID, id); errors.Is(lookupErr, domain.ErrPostingNotFound) {
+		var found bool
+		lookupErr := tx.QueryRow(ctx, `SELECT TRUE FROM job_postings WHERE id = $1::uuid AND company_id = $2::uuid AND deleted_at IS NULL`, id, companyID).Scan(&found)
+		if errors.Is(lookupErr, pgx.ErrNoRows) {
 			return domain.Posting{}, domain.ErrPostingNotFound
+		}
+		if lookupErr != nil {
+			return domain.Posting{}, fmt.Errorf("check posting after publish failed: %w", lookupErr)
 		}
 		return domain.Posting{}, domain.ErrInvalidTransition
 	}
 	if err != nil {
 		return domain.Posting{}, fmt.Errorf("publish job posting: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return domain.Posting{}, fmt.Errorf("commit posting publish: %w", err)
 	}
 	if err := loadScreeningData(ctx, r.pool, &row); err != nil {
 		return domain.Posting{}, err
@@ -225,19 +286,26 @@ func (r *PostingManagementRepository) SoftDelete(ctx context.Context, companyID,
 		owner = ` AND company_id=$2::uuid`
 		args = append(args, companyID)
 	}
-	// Deleting a posting also ends its hiring pipeline in the same statement:
-	// active executions are cancelled so the worker stops admitting, assessing
-	// and advancing candidates for a posting that no longer exists.
+	// End hiring and remove temporary company-ban state atomically with deletion.
 	var deleted int
 	err := r.pool.QueryRow(ctx, `
 		WITH deleted AS (
-			UPDATE job_postings SET deleted_at=now(), updated_at=now()
+			UPDATE job_postings SET deleted_at=now(), updated_at=now(),
+				archived_by_company_ban=FALSE, keep_published_after_expiry=FALSE
 			WHERE id=$1::uuid AND deleted_at IS NULL`+owner+` RETURNING id
 		), cancelled AS (
-			UPDATE pipeline_executions pe SET status='cancelled'
+			UPDATE pipeline_executions pe SET status='cancelled', updated_at=now()
 			FROM applications a JOIN deleted d ON d.id = a.posting_id
-			WHERE pe.application_id = a.id AND pe.status = 'active'
+			WHERE pe.application_id = a.id AND pe.status IN ('active', 'suspended')
 			RETURNING pe.id
+		), cleared_applications AS (
+			UPDATE applications a SET status='cancelled', updated_at=now(), company_ban_suspended_at=NULL
+			FROM deleted d
+			WHERE a.posting_id = d.id AND a.company_ban_suspended_at IS NOT NULL
+		), cleared_attempts AS (
+			UPDATE assessment_attempts t SET company_ban_paused_at=NULL
+			FROM stage_executions se JOIN cancelled pe ON pe.id = se.pipeline_execution_id
+			WHERE t.stage_execution_id = se.id AND t.company_ban_paused_at IS NOT NULL
 		)
 		SELECT count(*) FROM deleted`, args...).Scan(&deleted)
 	if err != nil {

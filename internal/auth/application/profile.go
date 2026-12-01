@@ -27,6 +27,18 @@ func (s *ProfileService) GetCandidate(ctx context.Context, id string) (domain.Ca
 	return s.repository.GetCandidateProfile(ctx, id)
 }
 
+func (s *ProfileService) CreateCandidateShare(ctx context.Context, id string) (string, error) {
+	return s.repository.CreateCandidateProfileShare(ctx, id)
+}
+
+func (s *ProfileService) StopCandidateSharing(ctx context.Context, id string) error {
+	return s.repository.StopCandidateProfileSharing(ctx, id)
+}
+
+func (s *ProfileService) GetSharedCandidate(ctx context.Context, token string) (domain.SharedCandidateProfile, error) {
+	return s.repository.GetSharedCandidateProfile(ctx, token)
+}
+
 func (s *ProfileService) GetCompany(ctx context.Context, id string, includePrivate bool) (domain.CompanyProfile, error) {
 	if id == "" {
 		return domain.CompanyProfile{}, domain.ErrProfileNotFound

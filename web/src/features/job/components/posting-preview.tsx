@@ -57,7 +57,10 @@ export function PostingPreview({
               {posting.data.open_positions ?? "Unspecified"} openings
             </p>
           )}
-          <h3>Required amarat</h3>
+          <h3>Amarat</h3>
+          {(posting.data.minimum_years_of_experience ?? 0) > 0 && (
+            <p>Minimum years of experience: {posting.data.minimum_years_of_experience}</p>
+          )}
           <ul>
             {posting.data.amarat?.map((amara, index) => (
               <li key={amara.id || index}>
@@ -89,6 +92,11 @@ export function PostingPreview({
             This preview uses the saved posting. Save your changes before
             reviewing publication.
           </p>
+          {posting.data.status === "archived" && (
+            <p className={e.note} role="note">
+              Archived postings are closed to new applications. If a company ban caused this archive, reinstating the company restores this posting and resumes its applications and assessment time. Interviews may need a new agreed slot; postings past their application deadline stay closed.
+            </p>
+          )}
           <div className={e.actions}>
             {review && posting.data.status !== "published" && (
               <button className={e.primary} onClick={() => setConfirm(true)}>

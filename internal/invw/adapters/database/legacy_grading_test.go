@@ -5,16 +5,20 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/CSCE-3701-Amara/amara/internal/invw/domain"
 	"github.com/CSCE-3701-Amara/amara/internal/testutil"
 )
 
-type weightedRunner struct{}
+type weightedRunner struct{ crash bool }
 
-func (weightedRunner) Run(_ context.Context, _, _, input string) (string, bool, error) {
+func (r weightedRunner) RunGradingCase(_ context.Context, _, _, input string) (domain.CodeGradingResult, error) {
 	if input == "heavy" {
-		return "yes", true, nil
+		return domain.CodeGradingResult{Output: "yes", Succeeded: true, RuntimeMs: new(int64(12)), PeakMemoryBytes: new(int64(1024))}, nil
 	}
-	return "no", true, nil
+	if r.crash {
+		return domain.CodeGradingResult{Output: "candidate controlled", RuntimeErrorStatus: 11, RuntimeMs: new(int64(98)), PeakMemoryBytes: new(int64(2048))}, nil
+	}
+	return domain.CodeGradingResult{TimedOut: true, RuntimeMs: new(int64(5000))}, nil
 }
 func TestCodeGradingPassRateAndLegacyWeightedRecoveryPostgres(t *testing.T) {
 	pool := testutil.Postgres(t)
@@ -43,14 +47,14 @@ func TestCodeGradingPassRateAndLegacyWeightedRecoveryPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for n := 0; n < 2; n++ {
-		if n == 1 {
+	for n := 0; n < 3; n++ {
+		if n > 0 {
 			_, err = pool.Exec(ctx, `UPDATE assessment_attempts SET final_score=NULL,final_evidence=jsonb_build_array(jsonb_build_object('questionId',md5(id::text||':1:1')::uuid::text,'passedCases',1,'totalCases',2)),code_grading_retry_at=NULL`)
 			if err != nil {
 				t.Fatal(err)
 			}
 		}
-		claimed, err := repo.GradeNextCodeAttempt(ctx, weightedRunner{})
+		claimed, err := repo.GradeNextCodeAttempt(ctx, weightedRunner{crash: n == 2})
 		if err != nil || !claimed {
 			t.Fatalf("grade: %v %v", claimed, err)
 		}
@@ -58,6 +62,42 @@ func TestCodeGradingPassRateAndLegacyWeightedRecoveryPostgres(t *testing.T) {
 		var evidence json.RawMessage
 		if err := pool.QueryRow(ctx, `SELECT final_score,final_evidence FROM assessment_attempts`).Scan(&score, &evidence); err != nil || score != 90 {
 			t.Fatalf("score=%d evidence=%s error=%v", score, evidence, err)
+		}
+		var passed, total, passRate, failureCount int
+		var caseNumber, sandboxStatus *int
+		err = pool.QueryRow(ctx, `
+            SELECT s.passed_cases, s.total_cases, s.pass_rate_score, jsonb_array_length(s.runtime_failures),
+                (s.runtime_failures->0->>'caseNumber')::int, (s.runtime_failures->0->>'sandboxStatus')::int
+            FROM ana_technical_scorecards s
+            JOIN assessment_attempts a ON a.id = s.attempt_id AND a.candidate_id = md5('c')::uuid
+        `).Scan(&passed, &total, &passRate, &failureCount, &caseNumber, &sandboxStatus)
+		if err != nil || passed != 1 || total != 2 {
+			t.Fatalf("scorecard counts = %d/%d, error = %v", passed, total, err)
+		}
+		if n < 2 && (passRate != 50 || failureCount != 0) {
+			t.Fatalf("no-crash scorecard: pass rate = %d, failures = %d", passRate, failureCount)
+		}
+		if n == 2 && (passRate != 0 || failureCount != 1 || caseNumber == nil || *caseNumber != 2 ||
+			sandboxStatus == nil || *sandboxStatus != 11) {
+			t.Fatalf("crash scorecard: pass rate = %d, failures = %d, case = %v, status = %v",
+				passRate, failureCount, caseNumber, sandboxStatus)
+		}
+		var runtime, memory int64
+		var caseTimedOut bool
+		var estimate string
+		err = pool.QueryRow(ctx, `
+            SELECT slowest_runtime_ms, peak_memory_bytes,
+                coalesce((questions->0->'cases'->1->>'timedOut')::bool, false),
+                questions->0->>'complexityEstimate'
+            FROM ana_assessment_execution_metrics
+        `).Scan(&runtime, &memory, &caseTimedOut, &estimate)
+		wantRuntime, wantMemory := int64(5000), int64(1024)
+		if n == 2 {
+			wantRuntime, wantMemory = 98, 2048
+		}
+		if err != nil || runtime != wantRuntime || memory != wantMemory || caseTimedOut != (n != 2) || estimate != "O(1)" {
+			t.Fatalf("metrics runtime %d memory %d timeout %v estimate %s error %v",
+				runtime, memory, caseTimedOut, estimate, err)
 		}
 		if claimed, err := repo.GradeNextCodeAttempt(ctx, weightedRunner{}); claimed || err != nil {
 			t.Fatalf("repeat grading: %v %v", claimed, err)
