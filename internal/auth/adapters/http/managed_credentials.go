@@ -2,6 +2,7 @@ package http
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 
 	"github.com/CSCE-3701-Amara/amara/internal/auth/application"
@@ -11,6 +12,26 @@ import (
 )
 
 func RegisterManagedCredentialRoutes(group *gin.RouterGroup, validator ports.SessionValidator, service *application.ManagedCredentialService) {
+	group.POST("/auth/password-reset-requests", func(c *gin.Context) {
+		var input struct {
+			Email string `json:"email"`
+		}
+		if !decodeProfileRequest(c.Writer, c.Request, &input) {
+			return
+		}
+		err := service.RequestPasswordReset(c.Request.Context(), input.Email)
+		if errors.Is(err, domain.ErrCredentialDelivery) {
+			slog.WarnContext(c.Request.Context(), "password reset email delivery failed", "error", err)
+		} else if err != nil {
+			slog.ErrorContext(c.Request.Context(), "password reset request failed", "error", err)
+			writeProblem(c.Writer, http.StatusInternalServerError, "internal_error", "An internal server error occurred.")
+			return
+		}
+		writeJSON(c.Writer, http.StatusAccepted, gin.H{
+			"message": "If an account exists for that email, password reset instructions will be sent.",
+		})
+	})
+
 	group.POST("/admin/accounts", SystemAdminAuth(validator), func(c *gin.Context) {
 		identity, ok := Identity(c)
 		cookie, err := c.Request.Cookie(sessionCookieName)

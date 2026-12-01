@@ -135,4 +135,52 @@ func TestSystemAdminLoginAndManagedCredentialsPostgres(t *testing.T) {
 	if _, err := login.Login(ctx, domain.Login{Email: input.Email, Password: initialPassword}); !errors.Is(err, domain.ErrInvalidCredentials) {
 		t.Fatalf("old password after reset = %v", err)
 	}
+
+	currentCredentials, err := repo.FindCredentials(ctx, input.Email)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selfServeSession := ports.Session{
+		AccountID: account.ID, AccountType: domain.AccountTypeCompany, Token: "self-serve-session",
+		ExpiresAt: time.Now().Add(time.Hour), AuthenticatedPasswordHash: currentCredentials.PasswordHash,
+	}
+	if err := repo.CreateSession(ctx, selfServeSession); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.RequestPasswordReset(ctx, input.Email); err != nil || mailbox.email != input.Email || mailbox.activation {
+		t.Fatalf("self-serve reset request failed: %v", err)
+	}
+	selfServeCode := mailbox.credentialCode
+	if err := service.RequestPasswordReset(ctx, input.Email); err != nil || mailbox.credentialCode != selfServeCode {
+		t.Fatalf("reset cooldown issued a second code: %v", err)
+	}
+	if err := service.RequestPasswordReset(ctx, "missing@example.test"); err != nil || mailbox.credentialCode != selfServeCode {
+		t.Fatalf("unknown-account request changed the issued code: %v", err)
+	}
+	const selfServePassword = "self service replacement"
+	if err := service.Complete(ctx, selfServeCode, selfServePassword); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.ValidateSession(ctx, selfServeSession.Token); !errors.Is(err, domain.ErrInvalidSession) {
+		t.Fatalf("self-serve reset did not revoke the existing session: %v", err)
+	}
+	if _, err := login.Login(ctx, domain.Login{Email: input.Email, Password: finalPassword}); !errors.Is(err, domain.ErrInvalidCredentials) {
+		t.Fatalf("old password after self-serve reset = %v", err)
+	}
+
+	if err := service.RequestPasswordReset(ctx, adminEmail); err != nil || mailbox.email != adminEmail || mailbox.activation {
+		t.Fatalf("administrator self-serve reset request failed: %v", err)
+	}
+	adminResetCode := mailbox.credentialCode
+	const adminReplacementPassword = "replacement operator password"
+	if err := service.Complete(ctx, adminResetCode, adminReplacementPassword); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.ValidateSession(ctx, admin.Token); !errors.Is(err, domain.ErrInvalidSession) {
+		t.Fatalf("administrator reset did not revoke the existing session: %v", err)
+	}
+	adminLogin := domain.Login{Email: adminEmail, Password: adminReplacementPassword}
+	if _, err := login.Login(ctx, adminLogin); !errors.Is(err, domain.ErrEmailMFARequired) {
+		t.Fatalf("administrator MFA was not preserved after reset: %v", err)
+	}
 }

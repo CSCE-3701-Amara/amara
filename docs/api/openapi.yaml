@@ -302,12 +302,14 @@ paths:
 
   /v1/auth/credential-verifications:
     post:
-      summary: Complete administrator-initiated account activation or password reset
+      summary: Complete account activation or password reset
       operationId: completeManagedCredentialVerification
       tags:
         - Auth
-      description: Redeem the single-use code delivered to the account email, choose a password, and revoke
-        existing sessions. The code expires after 30 minutes. Password resets preserve account and MFA state.
+      description: Redeem the single-use code delivered to the account email and choose a password.
+        Activation codes are administrator-initiated; password resets can be requested by the account holder
+        or administrator. The code expires after 30 minutes. Successful resets revoke existing sessions while
+        preserving account and MFA state.
       x-implementation-status: implemented
       requestBody:
         required: true
@@ -334,6 +336,43 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '422':
           $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/auth/password-reset-requests:
+    post:
+      summary: Request password reset instructions
+      operationId: requestPasswordReset
+      tags:
+        - Auth
+      description: Send a one-time reset code to an eligible active account email. Always return the same accepted
+        response whether or not an eligible account exists. Requests for an account are limited to one per minute.
+      x-implementation-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email]
+              properties:
+                email:
+                  type: string
+                  format: email
+      responses:
+        '202':
+          description: The request was accepted without disclosing whether the email belongs to an account.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message]
+                properties:
+                  message:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '500':
           $ref: '#/components/responses/InternalServerError'
 

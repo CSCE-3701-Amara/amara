@@ -5,8 +5,10 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import {
   AuthError,
+  completePasswordReset,
   createSession,
   registerAccount,
+  requestPasswordReset,
   verifyAccount,
 } from "../api/auth.api";
 import { sessionHome } from "../lib/session-home";
@@ -50,17 +52,36 @@ const states: Record<
     description:
       "Your company registration was received. Sign-in is available after approval.",
   },
+  "forgot-password": {
+    title: "Reset your password",
+    description: "Enter the email address associated with your account.",
+  },
+  "reset-requested": {
+    title: "Check your email",
+    description:
+      "If an account exists for that email, password reset instructions will be sent.",
+  },
+  "reset-password": {
+    title: "Choose a new password",
+    description: "Enter the one-time code from your password reset email.",
+  },
+  "reset-complete": {
+    title: "Password updated",
+    description: "Your password has been changed. Sign in with your new password.",
+  },
 };
 
 /** Reads only allowlisted URL state; passwords stay in memory throughout MFA. */
 export function AuthRoute({
   registration = false,
+  initialState: requestedInitialState,
 }: {
   registration?: boolean;
+  initialState?: AuthState;
 }) {
   const params = useSearchParams();
   const kind = params.get("account") === "company" ? "company" : "candidate";
-  const requestedState = params.get("state") || "form";
+  const requestedState = requestedInitialState || params.get("state") || "form";
   const initialState: AuthState = Object.hasOwn(states, requestedState)
     ? (requestedState as AuthState)
     : "form";
@@ -90,6 +111,8 @@ function AuthScreen({
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [verificationCode, setVerificationCode] = useState("");
+  const [resetCode, setResetCode] = useState("");
+  const [newPassword, setNewPassword] = useState("");
   const [verified, setVerified] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -189,6 +212,102 @@ function AuthScreen({
             ?.focus();
         } else setError(cause.message);
       } else setError("We couldn’t verify this account. Please try again.");
+    } finally {
+      if (requestRef.current === request) {
+        inFlight.current = false;
+        setBusy(false);
+      }
+    }
+  }
+
+  async function submitPasswordResetRequest(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (inFlight.current) return;
+    setError("");
+    const resetEmail = email.trim().toLowerCase();
+    const emailInput = event.currentTarget.elements.namedItem("resetEmail");
+    if (
+      !resetEmail ||
+      (emailInput instanceof HTMLInputElement && emailInput.validity.typeMismatch)
+    ) {
+      setFieldErrors({ resetEmail: "Enter a valid email address." });
+      if (emailInput instanceof HTMLInputElement) emailInput.focus();
+      return;
+    }
+    setFieldErrors({});
+    const request = new AbortController();
+    requestRef.current = request;
+    inFlight.current = true;
+    setBusy(true);
+    try {
+      await requestPasswordReset(resetEmail, request.signal);
+      if (!request.signal.aborted) setState("reset-requested");
+    } catch (cause) {
+      if (request.signal.aborted) return;
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "We couldn’t request a password reset. Please try again.",
+      );
+    } finally {
+      if (requestRef.current === request) {
+        inFlight.current = false;
+        setBusy(false);
+      }
+    }
+  }
+
+  async function submitPasswordReset(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (inFlight.current) return;
+    setError("");
+    const trimmedCode = resetCode.trim();
+    const nextPassword = newPassword;
+    const errors: Record<string, string> = {};
+    if (!/^[0-9a-f]{64}$/i.test(trimmedCode))
+      errors.resetCode = trimmedCode
+        ? "Enter the full 64-character code from your password reset email."
+        : "Paste the code from your password reset email.";
+    if (nextPassword.length < 8 || nextPassword.length > 128)
+      errors.newPassword = "Use a password between 8 and 128 characters.";
+    if (Object.keys(errors).length) {
+      setFieldErrors(errors);
+      screenRef.current
+        ?.querySelector<HTMLElement>(`[name="${Object.keys(errors)[0]}"]`)
+        ?.focus();
+      return;
+    }
+    setFieldErrors({});
+    const request = new AbortController();
+    requestRef.current = request;
+    inFlight.current = true;
+    setBusy(true);
+    try {
+      await completePasswordReset(
+        { code: trimmedCode, newPassword: nextPassword },
+        request.signal,
+      );
+      if (request.signal.aborted) return;
+      setResetCode("");
+      setNewPassword("");
+      setState("reset-complete");
+    } catch (cause) {
+      if (request.signal.aborted) return;
+      if (cause instanceof AuthError && cause.code === "invalid_credential_code") {
+        setFieldErrors({ resetCode: cause.message });
+        screenRef.current?.querySelector<HTMLElement>('[name="resetCode"]')?.focus();
+      } else if (cause instanceof AuthError && cause.code === "invalid_password") {
+        setFieldErrors({ newPassword: cause.message });
+        screenRef.current
+          ?.querySelector<HTMLElement>('[name="newPassword"]')
+          ?.focus();
+      } else {
+        setError(
+          cause instanceof Error
+            ? cause.message
+            : "We couldn’t update your password. Please try again.",
+        );
+      }
     } finally {
       if (requestRef.current === request) {
         inFlight.current = false;
@@ -542,6 +661,20 @@ function AuthScreen({
               Enter an MFA code
             </button>
           )}
+          {!registration && !isMfa && (
+            <button
+              disabled={busy}
+              className={styles.mfaLink}
+              onClick={() => {
+                setPassword("");
+                setFieldErrors({});
+                setError("");
+                setState("forgot-password");
+              }}
+            >
+              Forgot password?
+            </button>
+          )}
         </>
       ) : (
         <section
@@ -559,7 +692,80 @@ function AuthScreen({
                 ? "Enter the code sent to your email to activate your account."
                 : states[state].description}
           </p>
-          {isMfa ? (
+          {state === "forgot-password" ? (
+            <form onSubmit={submitPasswordResetRequest} noValidate aria-busy={busy}>
+              <FormField
+                id="resetEmail"
+                name="resetEmail"
+                label="Email"
+                error={fieldErrors.resetEmail}
+                type="email"
+                autoComplete="email"
+                required
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+              />
+              {error && (
+                <p role="alert" className={styles.error}>
+                  {error}
+                </p>
+              )}
+              <button className={styles.stateAction} type="submit" disabled={busy}>
+                {busy ? "Sending…" : "Send reset instructions"}
+              </button>
+              <button
+                className={styles.stateBack}
+                type="button"
+                disabled={busy}
+                onClick={backToForm}
+              >
+                Back to sign-in
+              </button>
+            </form>
+          ) : state === "reset-password" ? (
+            <form onSubmit={submitPasswordReset} noValidate aria-busy={busy}>
+              <FormField
+                id="resetCode"
+                name="resetCode"
+                label="Password reset code"
+                hint="Enter the 64-character code from your email."
+                error={fieldErrors.resetCode}
+                autoComplete="one-time-code"
+                autoCapitalize="off"
+                autoCorrect="off"
+                spellCheck={false}
+                inputMode="text"
+                required
+                value={resetCode}
+                onChange={(event) => setResetCode(event.target.value)}
+              />
+              <FormField
+                id="newPassword"
+                name="newPassword"
+                label="New password"
+                type="password"
+                autoComplete="new-password"
+                error={fieldErrors.newPassword}
+                hint="Use 8–128 characters."
+                minLength={8}
+                maxLength={128}
+                required
+                value={newPassword}
+                onChange={(event) => setNewPassword(event.target.value)}
+              />
+              {error && (
+                <p role="alert" className={styles.error}>
+                  {error}
+                </p>
+              )}
+              <button className={styles.stateAction} type="submit" disabled={busy}>
+                {busy ? "Updating…" : "Update password"}
+              </button>
+              <Link className={styles.stateBack} href={loginHref}>
+                Back to sign-in
+              </Link>
+            </form>
+          ) : isMfa ? (
             <form onSubmit={submit} aria-busy={busy}>
               <FormField
                 id="mfaCode"
@@ -655,11 +861,16 @@ function AuthScreen({
             <button
               className={styles.stateAction}
               onClick={() => {
-                if (registration) router.push(loginHref);
+                if (
+                  registration ||
+                  state === "reset-requested" ||
+                  state === "reset-complete"
+                )
+                  router.push(loginHref);
                 else backToForm();
               }}
             >
-              {verified
+              {verified || state === "reset-complete"
                 ? "Continue to sign-in"
                 : state === "review-pending"
                   ? "Back to company sign-in"

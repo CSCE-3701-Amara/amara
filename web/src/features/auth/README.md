@@ -34,6 +34,13 @@ passwords and tokens are never written to browser storage or URL parameters.
 Errors are rendered from Problem Details or the existing JSON error shape.
 The rate-limit state respects the server's `Retry-After` header.
 
+The login screen links to a self-serve password reset request. It returns the
+same confirmation for every email; eligible active accounts receive a
+single-use code valid for 30 minutes, with at most one code request per account
+per minute. `/reset-password` redeems the code and replaces the password for
+candidate, interviewer, company, or system administrator accounts. A successful
+reset revokes existing sessions and preserves MFA and account state.
+
 Registration posts to the candidate or company endpoint. Candidate registration
 opens the verification form after API success. The form sends the email and
 64-character code to `POST /v1/auth/verifications`, displays rejected or expired

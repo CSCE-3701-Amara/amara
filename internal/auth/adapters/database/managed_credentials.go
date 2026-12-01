@@ -121,6 +121,97 @@ func (r *RegistrationRepository) IssueManagedCredentialReset(ctx context.Context
 	return account, tx.Commit(ctx)
 }
 
+func (r *RegistrationRepository) RequestPasswordReset(ctx context.Context, email string, challenge ports.ManagedCredentialChallenge) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	var accountType domain.AccountType
+	var accountID, accountEmail string
+	err = tx.QueryRow(ctx, `SELECT account_type, account_id::text, email FROM (
+		SELECT 'candidate'::text AS account_type, c.id AS account_id, c.email
+		FROM candidates c
+		WHERE lower(c.email) = lower($1) AND c.account_status = 'active'
+			AND c.deleted_at IS NULL AND c.deactivated_at IS NULL AND NOT COALESCE(c.banned, FALSE)
+		UNION ALL
+		SELECT 'interviewer'::text, i.id, i.email
+		FROM interviewers i
+		JOIN companies co ON co.id = i.company_id
+		WHERE lower(i.email) = lower($1) AND i.account_status = 'active' AND i.banned = FALSE
+			AND i.deleted_at IS NULL AND i.deactivated_at IS NULL
+			AND co.approved AND co.deleted_at IS NULL AND co.deactivated_at IS NULL AND NOT COALESCE(co.banned, FALSE)
+		UNION ALL
+		SELECT 'company'::text, co.id, co.email
+		FROM companies co
+		WHERE lower(co.email) = lower($1) AND co.approved
+			AND co.deleted_at IS NULL AND co.deactivated_at IS NULL AND NOT COALESCE(co.banned, FALSE)
+		UNION ALL
+		SELECT 'system_admin'::text, a.id, a.email
+		FROM auth_system_administrators a
+		WHERE lower(a.email) = lower($1) AND a.disabled_at IS NULL
+	) accounts LIMIT 1`, email).Scan(&accountType, &accountID, &accountEmail)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("find password reset account: %w", err)
+	}
+
+	var lockQuery string
+	switch accountType {
+	case domain.AccountTypeCandidate:
+		lockQuery = `SELECT TRUE FROM candidates WHERE id = $1::uuid AND account_status = 'active'
+			AND deleted_at IS NULL AND deactivated_at IS NULL AND NOT COALESCE(banned, FALSE) FOR UPDATE`
+	case domain.AccountTypeInterviewer:
+		lockQuery = `SELECT TRUE FROM interviewers WHERE id = $1::uuid AND account_status = 'active'
+			AND banned = FALSE AND deleted_at IS NULL AND deactivated_at IS NULL FOR UPDATE`
+	case domain.AccountTypeCompany:
+		lockQuery = `SELECT TRUE FROM companies WHERE id = $1::uuid AND approved
+			AND deleted_at IS NULL AND deactivated_at IS NULL AND NOT COALESCE(banned, FALSE) FOR UPDATE`
+	case domain.AccountTypeSystemAdmin:
+		lockQuery = `SELECT TRUE FROM auth_system_administrators WHERE id = $1::uuid AND disabled_at IS NULL FOR UPDATE`
+	default:
+		return nil
+	}
+	var locked bool
+	err = tx.QueryRow(ctx, lockQuery, accountID).Scan(&locked)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("lock password reset account: %w", err)
+	}
+
+	var allowed bool
+	err = tx.QueryRow(ctx, `INSERT INTO auth_password_reset_requests (account_type, account_id, requested_at)
+		VALUES ($1, $2::uuid, clock_timestamp())
+		ON CONFLICT (account_type, account_id) DO UPDATE
+		SET requested_at = clock_timestamp()
+		WHERE auth_password_reset_requests.requested_at <= clock_timestamp() - interval '1 minute'
+		RETURNING TRUE`, string(accountType), accountID).Scan(&allowed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("throttle password reset request: %w", err)
+	}
+
+	if _, err := tx.Exec(ctx, `INSERT INTO auth_managed_credential_challenges (account_type, account_id, purpose, code_digest, expires_at)
+		VALUES ($1, $2::uuid, 'reset', $3, $4)
+		ON CONFLICT (account_type, account_id) DO UPDATE
+		SET purpose = 'reset', code_digest = EXCLUDED.code_digest, expires_at = EXCLUDED.expires_at`,
+		string(accountType), accountID, challenge.Digest[:], challenge.ExpiresAt); err != nil {
+		return fmt.Errorf("store password reset challenge: %w", err)
+	}
+	deliveryErr := challenge.Deliver(accountEmail, false)
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit password reset challenge: %w", err)
+	}
+	return deliveryErr
+}
+
 func (r *RegistrationRepository) issueManagedCredentialChallenge(ctx context.Context, tx pgx.Tx, adminID, accountID string, accountType domain.AccountType, action, reason string, activation bool, challenge ports.ManagedCredentialChallenge) (domain.ManagedAccount, error) {
 	source, err := managedAccountSource(accountType)
 	if err != nil {
@@ -175,17 +266,31 @@ func (r *RegistrationRepository) CompleteManagedCredentialChallenge(ctx context.
 	if err != nil {
 		return err
 	}
-	table, sessionType := accountActionTable(accountType)
-	if table == "" {
-		return domain.ErrInvalidCredentialCode
-	}
-	var found bool
-	err = tx.QueryRow(ctx, "SELECT TRUE FROM "+table+" WHERE id = $1::uuid AND deleted_at IS NULL FOR UPDATE", accountID).Scan(&found)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return domain.ErrInvalidCredentialCode
-	}
-	if err != nil {
-		return err
+	sessionType := string(accountType)
+	if accountType == domain.AccountTypeSystemAdmin {
+		var found bool
+		err = tx.QueryRow(ctx, `SELECT TRUE FROM auth_system_administrators
+			WHERE id = $1::uuid AND disabled_at IS NULL FOR UPDATE`, accountID).Scan(&found)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.ErrInvalidCredentialCode
+		}
+		if err != nil {
+			return err
+		}
+	} else {
+		table, accountSessionType := accountActionTable(accountType)
+		if table == "" {
+			return domain.ErrInvalidCredentialCode
+		}
+		sessionType = accountSessionType
+		var found bool
+		err = tx.QueryRow(ctx, "SELECT TRUE FROM "+table+" WHERE id = $1::uuid AND deleted_at IS NULL FOR UPDATE", accountID).Scan(&found)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.ErrInvalidCredentialCode
+		}
+		if err != nil {
+			return err
+		}
 	}
 	var purpose string
 	err = tx.QueryRow(ctx, `DELETE FROM auth_managed_credential_challenges WHERE account_type = $1 AND account_id = $2::uuid
@@ -203,8 +308,15 @@ func (r *RegistrationRepository) CompleteManagedCredentialChallenge(ctx context.
 			update = ", approved = TRUE"
 		}
 	}
-	if _, err := tx.Exec(ctx, "UPDATE "+table+" SET password_hash = $2, salt = $3, updated_at = now()"+update+" WHERE id = $1::uuid", accountID, passwordHash, salt); err != nil {
-		return fmt.Errorf("set managed account password: %w", err)
+	if accountType == domain.AccountTypeSystemAdmin {
+		if _, err := tx.Exec(ctx, `UPDATE auth_system_administrators SET password_hash = $2, salt = $3 WHERE id = $1::uuid`, accountID, passwordHash, salt); err != nil {
+			return fmt.Errorf("set administrator password: %w", err)
+		}
+	} else {
+		table, _ := accountActionTable(accountType)
+		if _, err := tx.Exec(ctx, "UPDATE "+table+" SET password_hash = $2, salt = $3, updated_at = now()"+update+" WHERE id = $1::uuid", accountID, passwordHash, salt); err != nil {
+			return fmt.Errorf("set managed account password: %w", err)
+		}
 	}
 	if _, err := tx.Exec(ctx, "DELETE FROM auth_sessions WHERE account_id = $1::uuid AND account_type = $2", accountID, sessionType); err != nil {
 		return fmt.Errorf("revoke sessions after password change: %w", err)

@@ -7,6 +7,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/mail"
+	"strings"
 	"time"
 
 	"github.com/CSCE-3701-Amara/amara/internal/auth/domain"
@@ -49,6 +51,19 @@ func (s *ManagedCredentialService) Reset(ctx context.Context, adminID, token str
 		return domain.ManagedAccount{}, err
 	}
 	return s.repository.IssueManagedCredentialReset(ctx, adminID, token, accountType, id, reason, challenge)
+}
+
+func (s *ManagedCredentialService) RequestPasswordReset(ctx context.Context, email string) error {
+	email = strings.ToLower(strings.TrimSpace(email))
+	address, err := mail.ParseAddress(email)
+	if err != nil || address.Address != email || len(email) > 254 || strings.ContainsAny(email, " \r\n") {
+		return nil
+	}
+	challenge, err := s.newChallenge(ctx)
+	if err != nil {
+		return err
+	}
+	return s.repository.RequestPasswordReset(ctx, email, challenge)
 }
 
 func (s *ManagedCredentialService) newChallenge(ctx context.Context) (ports.ManagedCredentialChallenge, error) {
