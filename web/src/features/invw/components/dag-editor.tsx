@@ -19,6 +19,21 @@ import {
   type DagNode,
   type PipelineGraph,
 } from "./dag-graph";
+
+type LiveInterviewSettings = NonNullable<DagNode["interview"]>;
+
+function retainReferencedAmaras(
+  interview: LiveInterviewSettings,
+  rubric: LiveInterviewSettings["rubric"],
+): LiveInterviewSettings {
+  const used = new Set(rubric.map((criterion) => criterion.amara));
+  return {
+    ...interview,
+    rubric,
+    amarat: interview.amarat.filter((amara) => used.has(amara.name)),
+  };
+}
+
 export function DagEditor({
   postingId,
   onChanged,
@@ -656,27 +671,67 @@ function Canvas({
                     />
                   </label>
                   <label>
-                    Interview pass threshold
-                    <input
-                      {...fieldProps("interview.threshold")}
-                      type="number"
-                      min="0"
-                      max="100"
-                      value={node.interview.threshold ?? ""}
-                      onChange={(e) =>
-                        update(node.id, {
-                          interview: {
-                            ...node.interview!,
-                            threshold: Number(e.target.value),
-                          },
-                        })
-                      }
-                    />
+                    <span>Interview format</span>
+                    <span>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(node.interview.behavioral)}
+                        onChange={(event) => {
+                          const behavioral = event.target.checked;
+                          update(node.id, {
+                            advancementRule: behavioral
+                              ? "manual"
+                              : node.advancementRule,
+                            scoreThreshold: behavioral
+                              ? undefined
+                              : node.scoreThreshold,
+                            interview: {
+                              ...node.interview!,
+                              behavioral,
+                              threshold: behavioral
+                                ? null
+                                : (node.interview!.threshold ?? 70),
+                            },
+                          });
+                        }}
+                      />
+                      Qualitative behavioral interview (hiring manager makes
+                      the advancement decision; no numeric threshold)
+                    </span>
                   </label>
+                  {!node.interview.behavioral && (
+                    <label>
+                      Interview pass threshold
+                      <input
+                        {...fieldProps("interview.threshold")}
+                        type="number"
+                        min="0"
+                        max="100"
+                        value={node.interview.threshold ?? ""}
+                        onChange={(e) =>
+                          update(node.id, {
+                            interview: {
+                              ...node.interview!,
+                              threshold:
+                                e.target.value === ""
+                                  ? null
+                                  : Number(e.target.value),
+                            },
+                          })
+                        }
+                      />
+                      {fieldMessages("interview.threshold")}
+                    </label>
+                  )}
                   <div
                     tabIndex={-1}
                     {...fieldProps("interview.interviewerIds")}
                   >
+                    <strong>Interviewers</strong>
+                    <p className={styles.inspectorIntro}>
+                      Everyone selected must publish availability before
+                      candidates can book a shared time.
+                    </p>
                     {team.data?.data.map((person) => (
                       <label key={person.id}>
                         <input
@@ -703,26 +758,266 @@ function Canvas({
                         {person.name}
                       </label>
                     ))}
+                    {team.error && (
+                      <p role="alert">Could not load interviewers.</p>
+                    )}
+                    {team.data?.data.length === 0 && (
+                      <p className={styles.inspectorIntro}>
+                        Add an interviewer to the company before configuring
+                        this stage.
+                      </p>
+                    )}
+                    {fieldMessages("interview.interviewerIds")}
                   </div>
-                  <label>
-                    Rubric criterion
-                    <input
-                      {...fieldProps("interview.rubric")}
-                      value={node.interview.rubric[0]?.description || ""}
-                      onChange={(e) =>
-                        update(node.id, {
-                          interview: {
-                            ...node.interview!,
-                            rubric: node.interview!.rubric.map((r, i) =>
-                              i === 0
-                                ? { ...r, description: e.target.value }
-                                : r,
+                  <div className={styles.connectionHeading}>
+                    <h3>Scorecard rubric</h3>
+                    <p>
+                      Add the criteria interviewers will rate. Every criterion
+                      must map to a competency.
+                    </p>
+                  </div>
+                  {node.interview.rubric.map((criterion, index) => (
+                    <div
+                      key={`criterion-${index}`}
+                      className={styles.rubricItem}
+                    >
+                      <strong>Criterion {index + 1}</strong>
+                      <label>
+                        What should interviewers assess?
+                        <input
+                          {...fieldProps("interview.rubric")}
+                          aria-label={`Rubric criterion ${index + 1}`}
+                          value={criterion.description}
+                          onChange={(event) =>
+                            update(node.id, {
+                              interview: {
+                                ...node.interview!,
+                                rubric: node.interview!.rubric.map((item, i) =>
+                                  i === index
+                                    ? { ...item, description: event.target.value }
+                                    : item,
+                                ),
+                              },
+                            })
+                          }
+                        />
+                      </label>
+                      <label>
+                        Competency
+                        <select
+                          value={criterion.amara}
+                          aria-label={`Competency for criterion ${index + 1}`}
+                          onChange={(event) =>
+                            update(node.id, {
+                              interview: retainReferencedAmaras(
+                                node.interview!,
+                                node.interview!.rubric.map((item, i) =>
+                                  i === index
+                                    ? { ...item, amara: event.target.value }
+                                    : item,
+                                ),
+                              ),
+                            })
+                          }
+                        >
+                          {node.interview?.amarat.map((amara) => (
+                            <option key={amara.name} value={amara.name}>
+                              {amara.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <button
+                        type="button"
+                        disabled={!node.interview || node.interview.rubric.length <= 1}
+                        onClick={() => {
+                          const rubric = node.interview!.rubric.filter(
+                            (_, i) => i !== index,
+                          );
+                          update(node.id, {
+                            interview: retainReferencedAmaras(
+                              node.interview!,
+                              rubric,
                             ),
-                          },
-                        })
-                      }
-                    />
-                  </label>
+                          });
+                        }}
+                      >
+                        Remove criterion
+                      </button>
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextIndex = node.interview!.rubric.length + 1;
+                      update(node.id, {
+                        interview: {
+                          ...node.interview!,
+                          rubric: [
+                            ...node.interview!.rubric,
+                            {
+                              description: `Criterion ${nextIndex}`,
+                              amara: node.interview!.amarat[0]?.name ?? "",
+                            },
+                          ],
+                        },
+                      });
+                    }}
+                  >
+                    Add rubric criterion
+                  </button>
+                  <div className={styles.connectionHeading}>
+                    <h3>Competency mappings</h3>
+                    <p>
+                      Each competency needs a name and description so submitted
+                      ratings can be credited accurately.
+                    </p>
+                  </div>
+                  {node.interview.amarat.map((amara, index) => (
+                    <fieldset
+                      key={`amara-${index}`}
+                      className={styles.competencyCard}
+                    >
+                      <legend>{amara.name || `Competency ${index + 1}`}</legend>
+                      <label>
+                        Name
+                        <input
+                          value={amara.name}
+                          aria-label={`Competency ${index + 1} name`}
+                          onChange={(event) => {
+                            const name = event.target.value;
+                            update(node.id, {
+                              interview: {
+                                ...node.interview!,
+                                amarat: node.interview!.amarat.map((item, i) =>
+                                  i === index ? { ...item, name } : item,
+                                ),
+                                rubric: node.interview!.rubric.map((item) =>
+                                  item.amara === amara.name
+                                    ? { ...item, amara: name }
+                                    : item,
+                                ),
+                              },
+                            });
+                          }}
+                        />
+                      </label>
+                      <label>
+                        Domain
+                        <input
+                          value={amara.domain}
+                          aria-label={`Competency ${index + 1} domain`}
+                          onChange={(event) =>
+                            update(node.id, {
+                              interview: {
+                                ...node.interview!,
+                                amarat: node.interview!.amarat.map((item, i) =>
+                                  i === index
+                                    ? { ...item, domain: event.target.value }
+                                    : item,
+                                ),
+                              },
+                            })
+                          }
+                        />
+                      </label>
+                      <label>
+                        Crest
+                        <input
+                          value={amara.crest}
+                          aria-label={`Competency ${index + 1} crest`}
+                          onChange={(event) =>
+                            update(node.id, {
+                              interview: {
+                                ...node.interview!,
+                                amarat: node.interview!.amarat.map((item, i) =>
+                                  i === index
+                                    ? { ...item, crest: event.target.value }
+                                    : item,
+                                ),
+                              },
+                            })
+                          }
+                        />
+                      </label>
+                      <label>
+                        Description
+                        <input
+                          value={amara.description}
+                          aria-label={`Competency ${index + 1} description`}
+                          onChange={(event) =>
+                            update(node.id, {
+                              interview: {
+                                ...node.interview!,
+                                amarat: node.interview!.amarat.map((item, i) =>
+                                  i === index
+                                    ? { ...item, description: event.target.value }
+                                    : item,
+                                ),
+                              },
+                            })
+                          }
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        disabled={!node.interview || node.interview.amarat.length <= 1}
+                        onClick={() => {
+                          const replacement = node.interview!.amarat.find(
+                            (item) => item.name !== amara.name,
+                          );
+                          if (!replacement) return;
+                          update(node.id, {
+                            interview: {
+                              ...node.interview!,
+                              amarat: node.interview!.amarat.filter(
+                                (_, i) => i !== index,
+                              ),
+                              rubric: node.interview!.rubric.map((item) =>
+                                item.amara === amara.name
+                                  ? { ...item, amara: replacement.name }
+                                  : item,
+                              ),
+                            },
+                          });
+                        }}
+                      >
+                        Remove competency
+                      </button>
+                    </fieldset>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      let number = node.interview!.amarat.length + 1;
+                      const currentNames = new Set(
+                        node.interview!.amarat.map((item) => item.name),
+                      );
+                      while (currentNames.has(`Competency ${number}`)) number++;
+                      const name = `Competency ${number}`;
+                      update(node.id, {
+                        interview: {
+                          ...node.interview!,
+                          amarat: [
+                            ...node.interview!.amarat,
+                            {
+                              name,
+                              crest: "spark",
+                              domain: "Interview",
+                              description: `Demonstrates ${name.toLowerCase()}`,
+                            },
+                          ],
+                          rubric: [
+                            ...node.interview!.rubric,
+                            { description: `Assess ${name.toLowerCase()}`, amara: name },
+                          ],
+                        },
+                      });
+                    }}
+                  >
+                    Add competency and rubric criterion
+                  </button>
+                  {fieldMessages("interview.rubric")}
                 </>
               )}
               <label>

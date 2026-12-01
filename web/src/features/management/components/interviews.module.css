@@ -24,6 +24,11 @@
   margin: 0;
   font-size: 22px;
 }
+.sectionHeading p {
+  margin: 6px 0 0;
+  color: var(--workspace-muted);
+  font-size: 14px;
+}
 .sectionHeading span {
   color: var(--workspace-muted);
   font-size: 14px;
@@ -48,6 +53,12 @@
 .selectedRow {
   background: #efffe9;
 }
+.metaLine {
+  display: block;
+  margin-top: 4px;
+  color: var(--workspace-muted);
+  font-size: 12px;
+}
 .schedule table {
   margin: 0;
 }
@@ -67,4 +78,45 @@
 }
 .rowActions a {
   text-underline-offset: 4px;
+}
+.feedback {
+  display: grid;
+  gap: 12px;
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid #eed4b9;
+}
+.feedback h3 {
+  margin: 0;
+  font-size: 17px;
+}
+.feedbackCard {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid #eed4b9;
+  border-radius: 12px;
+  background: white;
+}
+.feedbackHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.feedbackCard h4,
+.feedbackCard p,
+.feedbackCard ul {
+  margin: 0;
+}
+.feedbackCard ul {
+  padding-left: 20px;
+}
+.feedbackCard p,
+.feedbackCard li,
+.feedbackCard small {
+  overflow-wrap: anywhere;
+}
+.feedbackCard button {
+  justify-self: start;
 }

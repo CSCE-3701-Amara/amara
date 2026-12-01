@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Calendar, localDateKey } from "@/shared/ui/calendar";
 import { useState } from "react";
 import { resourceId } from "@/shared/lib/api-client";
+import { apiRequest } from "@/shared/lib/api-client";
 import { useApiResource } from "@/shared/lib/use-api-resource";
 import {
   ApiFeedback,
@@ -13,7 +14,6 @@ import {
   ConfirmDialog,
   ProductHeading,
   StatusBadge,
-  UnavailableNotice,
 } from "@/shared/ui/product-ui";
 import type { Interview, TimeSlot } from "../types/product.types";
 import styles from "./candidate.module.css";
@@ -26,7 +26,10 @@ export function CandidateInterview({ id }: { id: string }) {
   const availability = useApiResource<TimeSlot[]>(
     `/v1/interviews/${resourceId(id)}/availability`,
   );
-  const error = interview.error || availability.error;
+  const calendar = useApiResource<{ configured: boolean }>(
+    "/v1/google-calendar/status",
+  );
+  const error = interview.error || availability.error || calendar.error;
   const slots = availability.data || [];
   const dates = [
     ...new Set(slots.map((slot) => localDateKey(new Date(slot.startAt)))),
@@ -39,10 +42,6 @@ export function CandidateInterview({ id }: { id: string }) {
         title="Schedule your interview"
         description="Choose a date and time to meet the hiring team."
       />
-      <UnavailableNotice>
-        Interview scheduling isn’t available yet. Existing confirmations and
-        availability can’t be changed.
-      </UnavailableNotice>
       <section className={styles.panel}>
         <div className={s.actions}>
           <h2>Meet the hiring team</h2>
@@ -65,15 +64,24 @@ export function CandidateInterview({ id }: { id: string }) {
             </a>
           )}
       </section>
-      <BusyState loading={interview.loading || availability.loading} />
-      {error?.status !== 404 && (
-        <ApiFeedback
-          error={error}
-          retry={() => {
-            interview.reload();
-            availability.reload();
-          }}
-        />
+      <BusyState loading={interview.loading || availability.loading || calendar.loading} />
+      <ApiFeedback
+        error={error}
+        retry={() => {
+          interview.reload();
+          availability.reload();
+          calendar.reload();
+        }}
+      />
+      {calendar.data?.configured === false && (
+        <p role="status" className={styles.notice}>
+          Interview scheduling is waiting for the hiring team to connect Google Calendar. You can review the available times now; booking will open after setup.
+        </p>
+      )}
+      {calendar.data?.configured === true && interview.data?.calendarReady === false && (
+        <p role="status" className={styles.notice}>
+          The hiring team is connecting a calendar for this interview. You can review available times and book when the connection is ready.
+        </p>
       )}
       <div className={styles.schedule}>
         <section className={styles.panel}>
@@ -119,17 +127,17 @@ export function CandidateInterview({ id }: { id: string }) {
             <button
               type="button"
               className={s.primary}
-              disabled={!selected}
+              disabled={!selected || calendar.data?.configured !== true || interview.data?.calendarReady !== true || interview.data?.status !== "pending_confirmation"}
               onClick={() => setDialog("confirm")}
             >
-              Confirm interview time
+              {interview.data?.status === "confirmed" ? "Interview confirmed" : "Confirm interview time"}
             </button>
             <button
               type="button"
-              disabled={!interview.data}
+              disabled={!selected || calendar.data?.configured !== true || interview.data?.calendarReady !== true || interview.data?.status !== "confirmed" || (interview.data.rescheduleCount ?? 0) >= 2}
               onClick={() => setDialog("reschedule")}
             >
-              Request a different time
+              Reschedule interview
             </button>
           </div>
           <p>
@@ -152,7 +160,14 @@ export function CandidateInterview({ id }: { id: string }) {
           }
           confirmLabel={dialog === "reschedule" ? "Reschedule" : "Confirm time"}
           intent="success"
-          unavailable="Interview confirmations and rescheduling aren’t available yet."
+          onConfirm={async () => {
+            if (!selected) throw new Error("Choose an available time first.");
+            await apiRequest(`/v1/interviews/${resourceId(id)}/${dialog === "reschedule" ? "reschedules" : "confirmation"}`, {
+              method: "POST", body: { slot: selected },
+            });
+            interview.reload();
+            availability.reload();
+          }}
           onClose={() => setDialog(null)}
         />
       )}

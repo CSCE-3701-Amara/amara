@@ -22,6 +22,7 @@ x-backend-env: &backend-env
   SMTP_USERNAME: ${SMTP_USERNAME:-}
   SMTP_PASSWORD: ${SMTP_PASSWORD:-}
   SMTP_FROM: ${SMTP_FROM:?SMTP sender address is required}
+  WEB_APP_URL: ${WEB_APP_URL:-http://localhost:3000}
   JUDGE0_URL: ${JUDGE0_URL:-http://127.0.0.1:2358}
   JUDGE0_AUTH_TOKEN: ${JUDGE0_AUTH_TOKEN:-}
   JUDGE0_LANGUAGE_IDS: ${JUDGE0_LANGUAGE_IDS:-}
@@ -50,7 +51,12 @@ services:
     <<: *backend
     ports:
       - "${API_PORT:-8080}:8080"
-    environment: *backend-env
+    environment:
+      <<: *backend-env
+      GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
+      GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET:-}
+      GOOGLE_OAUTH_REDIRECT_URL: ${GOOGLE_OAUTH_REDIRECT_URL:-}
+      GOOGLE_TOKEN_ENCRYPTION_KEY: ${GOOGLE_TOKEN_ENCRYPTION_KEY:-}
 
   worker:
     <<: *backend

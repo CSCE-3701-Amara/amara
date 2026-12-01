@@ -491,6 +491,16 @@
   gap: 32px;
 }
 
+.notice {
+  margin: 16px 0;
+  padding: 14px 18px;
+  border: 1px solid #ddc69d;
+  border-radius: 10px;
+  background: #fff8e9;
+  color: #614718;
+  line-height: 1.55;
+}
+
 .slots {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

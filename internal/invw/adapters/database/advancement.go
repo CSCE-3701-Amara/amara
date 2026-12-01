@@ -71,8 +71,11 @@ type stageDecision struct {
 }
 
 func (s advancementStage) automaticDecision() stageDecision {
-	if s.outcome == "missed" || s.interview == "candidate_absent" {
+	if s.outcome == "missed" {
 		return stageDecision{status: "rejected", kind: "missed", reason: "Missed module"}
+	}
+	if s.interview == "candidate_absent" || s.interview == "interviewer_absent" {
+		return stageDecision{status: "held"}
 	}
 	if !s.submitted && s.interview != "held" {
 		return stageDecision{}
@@ -303,8 +306,8 @@ func ReconcileAdvancement(ctx context.Context, pool *pgxpool.Pool) error {
  LEFT JOIN assessment_attempts t ON t.stage_execution_id=se.id
  LEFT JOIN interviews i ON i.stage_execution_id=se.id AND i.status='completed'
  WHERE se.status IN ('available','in_progress','pending_grading','held','missed')
- AND (t.status='missed' OR t.submitted_at IS NOT NULL OR i.outcome IN ('held','candidate_absent'))
- ORDER BY (coalesce(t.status='missed',false) OR coalesce(i.outcome='candidate_absent',false)) DESC,se.id`)
+	 AND (t.status='missed' OR t.submitted_at IS NOT NULL OR i.outcome IN ('held','candidate_absent','interviewer_absent'))
+	 ORDER BY (coalesce(t.status='missed',false) OR coalesce(i.outcome IN ('candidate_absent','interviewer_absent'),false)) DESC,se.id`)
 	if err != nil {
 		return err
 	}

@@ -699,6 +699,24 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 		FROM assessment_results WHERE attempt_id=$1::uuid`, finalAttempt).Scan(&persisted); err != nil || !persisted {
 		t.Fatalf("late grading result persisted=%v: %v", persisted, err)
 	}
+
+	// Absence holds its stage for review and must not be converted to a failed score.
+	exec(`UPDATE applications SET status='admitted'; UPDATE pipeline_executions SET status='active', completed_at=NULL`)
+	for _, test := range []struct{ interview, stage, outcome string }{
+		{"00000000-0000-0000-0000-000000000030", "00000000-0000-0000-0000-000000000016", "candidate_absent"},
+		{"00000000-0000-0000-0000-000000000031", "00000000-0000-0000-0000-000000000017", "interviewer_absent"},
+	} {
+		exec(`UPDATE interviews SET status='confirmed',outcome=NULL WHERE id=$1::uuid`, test.interview)
+		exec(`UPDATE stage_executions SET status='available' WHERE stage_id=$1::uuid`, test.stage)
+		request(http.MethodPost, "/interviews/"+test.interview+"/outcome", "company", fmt.Sprintf(`{"outcome":%q}`, test.outcome), http.StatusOK)
+		if err := database.ReconcileAdvancement(ctx, pool); err != nil {
+			t.Fatal(err)
+		}
+		var status string
+		if err := pool.QueryRow(ctx, `SELECT status FROM stage_executions WHERE stage_id=$1::uuid`, test.stage).Scan(&status); err != nil || status != "held" {
+			t.Fatalf("%s must hold for manager review: status=%q err=%v", test.outcome, status, err)
+		}
+	}
 }
 
 type codeRunStub struct{ fail bool }
