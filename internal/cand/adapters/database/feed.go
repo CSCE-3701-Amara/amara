@@ -99,7 +99,7 @@ func (r *JobFeedRepository) ListPublished(ctx context.Context, filter ports.JobF
 		(SELECT ` + feedCompanyName + ` FROM companies c WHERE c.id = job_postings.company_id),
 		title, description, language, currency, seniority_level, employment_type, location,
 		salary_min, salary_max, salary_visible, open_positions, application_opening, application_deadline,
-		max_applications, ` + full + `, status, last_autosaved_at, published_at, archived_at, created_at, updated_at, deleted_at
+		max_applications, minimum_years_of_experience, ` + full + `, status, last_autosaved_at, published_at, archived_at, created_at, updated_at, deleted_at
 	FROM job_postings WHERE ` + strings.Join(where, " AND ") + fmt.Sprintf(" ORDER BY published_at DESC, id DESC LIMIT $%d", len(args))
 	rows, err := r.pool.Query(ctx, query, args...)
 	if err != nil {
@@ -115,7 +115,7 @@ func (r *JobFeedRepository) ListPublished(ctx context.Context, filter ports.JobF
 			&posting.Language, &posting.Currency, &posting.SeniorityLevel, &posting.EmploymentType,
 			&posting.Location, &posting.SalaryMin, &posting.SalaryMax, &posting.SalaryVisible,
 			&posting.OpenPositions, &posting.ApplicationOpening, &posting.ApplicationDeadline,
-			&posting.MaxApplications, &posting.ApplicationsFull, &posting.Status, &posting.LastAutosavedAt, &posting.PublishedAt,
+			&posting.MaxApplications, &posting.MinimumYearsOfExperience, &posting.ApplicationsFull, &posting.Status, &posting.LastAutosavedAt, &posting.PublishedAt,
 			&posting.ArchivedAt, &posting.CreatedAt, &posting.UpdatedAt, &posting.DeletedAt,
 		); err != nil {
 			return ports.JobFeedResult{}, fmt.Errorf("scan candidate job feed row: %w", err)

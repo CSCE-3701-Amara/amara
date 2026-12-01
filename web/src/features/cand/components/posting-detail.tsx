@@ -114,11 +114,9 @@ export function PostingDetail({ id }: { id: string }) {
                 {job.description ||
                   "The hiring team hasn’t provided a role description."}
               </p>
-              <h2>What we are looking for</h2>
-              <p>
-                Review the role description before applying. Required skills are
-                checked when your application is submitted.
-              </p>
+              {(job.minimum_years_of_experience ?? 0) > 0 && (
+                <p>Minimum years of experience: {job.minimum_years_of_experience}</p>
+              )}
               <h2>Benefits and hiring process</h2>
               <p>Further details will be shared by the hiring team.</p>
             </section>
@@ -151,9 +149,9 @@ export function PostingDetail({ id }: { id: string }) {
                       : "Your application has been received."}{" "}
                     Reference: {application.reference_number}.
                   </p>
-                  {!!application.failed_amarat?.length && (
+                  {!!application.failed_screening_criteria?.length && (
                     <p>
-                      Required skills: {application.failed_amarat.join(", ")}
+                      {application.failed_screening_criteria.join(" ")}
                     </p>
                   )}
                   <Link href="/candidate/applications">

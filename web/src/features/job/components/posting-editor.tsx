@@ -86,14 +86,11 @@ function PostingForm({
       salary_visible: data.has("salary_visible"),
       open_positions: number("open_positions"),
       max_applications: number("max_applications"),
+      minimum_years_of_experience: number("minimum_years_of_experience"),
       finalist_target: initial?.finalist_target,
       application_opening: date("application_opening"),
       application_deadline: date("application_deadline"),
       requirements: [
-        ...lines("must_have").map((value) => ({
-          text: value,
-          requirement_type: "must_have" as const,
-        })),
         ...lines("nice_to_have").map((value) => ({
           text: value,
           requirement_type: "nice_to_have" as const,
@@ -134,10 +131,10 @@ function PostingForm({
       );
       return;
     }
-    if (!body.title || !body.seniority_level || !body.amarat.length) {
+    if (!body.title || !body.seniority_level) {
       setError(
         new Error(
-          "Enter a title, seniority level, and at least one required skill.",
+          "Enter a title and seniority level.",
         ),
       );
       return;
@@ -229,6 +226,7 @@ function PostingForm({
             ["salary_min", "Minimum salary", 0],
             ["salary_max", "Maximum salary", 0],
             ["open_positions", "Open positions", 1],
+            ["minimum_years_of_experience", "Minimum years of experience", 0],
             ["max_applications", "Application limit", 1],
           ] as const
         ).map(([name, label, min]) => (
@@ -266,6 +264,7 @@ function PostingForm({
           />
         </label>
       </div>
+      <p>The minimum years of experience is the automatic Must-have criterion. It locks after the first application.</p>
       <label className={s.check}>
         <input
           name="salary_visible"
@@ -275,31 +274,19 @@ function PostingForm({
         Show salary to candidates
       </label>
       <label className={e.field}>
-        Required skills (amarat), one per line
+        Amarat (optional), one per line
         <textarea
           name="amarat"
-          required
           defaultValue={initial?.amarat.map((item) => item.title).join("\n")}
           placeholder={"React\nTypeScript"}
         />
       </label>
       <div className={e.grid}>
         <label className={e.field}>
-          Must-have requirements, one per line
-          <textarea
-            name="must_have"
-            defaultValue={initial?.requirements
-              .filter((item) => item.requirement_type === "must_have")
-              .map((item) => item.text)
-              .join("\n")}
-          />
-        </label>
-        <label className={e.field}>
-          Nice-to-have requirements, one per line
+          Additional criteria for manual review, one per line
           <textarea
             name="nice_to_have"
             defaultValue={initial?.requirements
-              .filter((item) => item.requirement_type === "nice_to_have")
               .map((item) => item.text)
               .join("\n")}
           />

@@ -2,7 +2,7 @@ package domain
 
 import (
 	"errors"
-	"strings"
+	"fmt"
 	"time"
 )
 
@@ -18,32 +18,28 @@ var (
 	ErrCandidateUnavailable          = errors.New("candidate is not eligible to apply")
 )
 
-// Application is JOB's submission and initial Amarat screening result. Later pipeline state is owned by INVW.
+// Application is JOB's submission and initial experience screening result. Later pipeline state is owned by INVW.
 type Application struct {
-	ID                   string    `json:"id"`
-	ReferenceNumber      int32     `json:"reference_number"`
-	PostingID            string    `json:"posting_id"`
-	Status               string    `json:"status"`
-	SubmittedAt          time.Time `json:"submitted_at"`
-	ScreenedOut          bool      `json:"screened_out"`
-	ScreeningCompletedAt time.Time `json:"screening_completed_at"`
-	FailedAmarat         []string  `json:"failed_amarat"`
+	ID                      string    `json:"id"`
+	ReferenceNumber         int32     `json:"reference_number"`
+	PostingID               string    `json:"posting_id"`
+	Status                  string    `json:"status"`
+	SubmittedAt             time.Time `json:"submitted_at"`
+	ScreenedOut             bool      `json:"screened_out"`
+	ScreeningCompletedAt    time.Time `json:"screening_completed_at"`
+	FailedAmarat            []string  `json:"failed_amarat"`
+	FailedScreeningCriteria []string  `json:"failed_screening_criteria"`
 }
 
-// MissingAmarat returns every posting Amara that the candidate does not have.
-// Matching is case-insensitive and ignores surrounding whitespace.
-func MissingAmarat(required, candidate []string) []string {
-	have := make(map[string]struct{}, len(candidate))
-	for _, title := range candidate {
-		have[strings.ToLower(strings.TrimSpace(title))] = struct{}{}
+// FailedExperienceCriteria reports unmet experience requirements at submission.
+func FailedExperienceCriteria(minimum, years *int32) []string {
+	if minimum == nil || *minimum == 0 || (years != nil && *years >= *minimum) {
+		return []string{}
 	}
-	missing := make([]string, 0)
-	for _, title := range required {
-		if _, ok := have[strings.ToLower(strings.TrimSpace(title))]; !ok {
-			missing = append(missing, title)
-		}
+	if years == nil {
+		return []string{fmt.Sprintf("Enter your years of experience in your profile. This role requires at least %d.", *minimum)}
 	}
-	return missing
+	return []string{fmt.Sprintf("This role requires at least %d years of experience.", *minimum)}
 }
 
 // ApplicationCapReached reports whether accepted submissions filled the configured cap.

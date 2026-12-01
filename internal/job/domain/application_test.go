@@ -1,23 +1,32 @@
 package domain
 
 import (
-	"reflect"
 	"testing"
 	"time"
 )
 
-func TestMissingAmaratRequiresEveryTitleAndMatchesCaseInsensitively(t *testing.T) {
-	missing := MissingAmarat([]string{" Go ", "PostgreSQL", "Rust"}, []string{"go", " postgresql "})
-	if want := []string{"Rust"}; !reflect.DeepEqual(missing, want) {
-		t.Fatalf("MissingAmarat()=%v, want %v", missing, want)
+func TestFailedExperienceCriteria(t *testing.T) {
+	zero, two, three, four := int32(0), int32(2), int32(3), int32(4)
+	for _, tc := range []struct {
+		name           string
+		minimum, years *int32
+		wantFailed     bool
+	}{
+		{"no minimum", nil, nil, false},
+		{"zero minimum", &zero, nil, false},
+		{"missing experience", &three, nil, true},
+		{"below minimum", &three, &two, true},
+		{"at minimum", &three, &three, false},
+		{"above minimum", &three, &four, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if failed := FailedExperienceCriteria(tc.minimum, tc.years); (len(failed) != 0) != tc.wantFailed {
+				t.Fatalf("failed screening criteria = %v, want failure %t", failed, tc.wantFailed)
+			}
+		})
 	}
 }
-func TestMissingAmaratReportsAllWhenCandidateHasNone(t *testing.T) {
-	missing := MissingAmarat([]string{"Go", "SQL"}, nil)
-	if want := []string{"Go", "SQL"}; !reflect.DeepEqual(missing, want) {
-		t.Fatalf("MissingAmarat()=%v, want %v", missing, want)
-	}
-}
+
 func TestApplicationCapReached(t *testing.T) {
 	limit := int32(3)
 	for _, tc := range []struct {

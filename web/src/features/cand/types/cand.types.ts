@@ -31,6 +31,7 @@ export interface FeedJob {
   application_opening: string | null;
   application_deadline: string | null;
   max_applications: number | null;
+  minimum_years_of_experience?: number | null;
   status: string;
   published_at: string;
   application_url: string;

@@ -2114,7 +2114,7 @@ paths:
       - $ref: '#/components/parameters/JobPostingId'
     post:
       summary: Apply to a published job posting
-      description: Submits the authenticated candidate and screens them against every Amara configured on the posting. Passing candidates are admitted; candidates missing any required Amara are screened out, with missing Amarat recorded.
+      description: Submits the authenticated candidate and evaluates the posting’s minimum years of experience against the candidate profile. A positive minimum requires a populated profile value that meets it. A missing or zero minimum admits eligible submissions without an experience check. Amarat do not affect initial screening.
       operationId: applyToJobPosting
       tags: [Jobs]
       security:
@@ -3625,11 +3625,9 @@ paths:
       operationId: listJobApplications
       tags:
         - Applications
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain. Apply pipeline anonymity before identity reveal. Omit candidate
-        identity/contact/profile links until reveal; never include private interviewer notes or other candidates'
-        data in candidate responses.
-      x-implementation-status: planned
+      description: The owning company's hiring manager can review saved screening outcomes. The list uses
+        application reference numbers and omits candidate identity and profile data.
+      x-implementation-status: implemented
       x-erd-entities:
         - APPLICATIONS
         - PIPELINE_EXECUTIONS
@@ -8323,6 +8321,11 @@ components:
     JobPostingPreview:
       type: object
       properties:
+        minimum_years_of_experience:
+          type: [integer, 'null']
+          format: int32
+          minimum: 0
+          description: Minimum years of experience for admission. Null and zero disable the check. The screening rule locks after the first application.
         id:
           type: string
         company_id:
@@ -8368,6 +8371,11 @@ components:
       type: object
       additionalProperties: false
       properties:
+        minimum_years_of_experience:
+          type: [integer, 'null']
+          format: int32
+          minimum: 0
+          description: Minimum years of experience for admission. Null and zero disable the check. The screening rule locks after the first application.
         title:
           type: string
         description:
@@ -8463,8 +8471,13 @@ components:
     JobPostingRequest:
       type: object
       additionalProperties: false
-      required: [title, seniority_level, employment_type, amarat]
+      required: [title, seniority_level, employment_type]
       properties:
+        minimum_years_of_experience:
+          type: [integer, 'null']
+          format: int32
+          minimum: 0
+          description: Minimum years of experience for admission. Null and zero disable the check. The screening rule locks after the first application.
         title:
           type: string
           minLength: 1
@@ -8518,8 +8531,8 @@ components:
           items:
             $ref: '#/components/schemas/JobPostingRequirementInput'
         amarat:
+          description: Optional posting skill metadata. It does not affect initial screening.
           type: array
-          minItems: 1
           items:
             $ref: '#/components/schemas/JobPostingAmaraInput'
 
@@ -8534,6 +8547,7 @@ components:
         requirement_type:
           type: string
           enum: [must_have, nice_to_have]
+          description: Free text is for manual review. Legacy must_have input is saved as nice_to_have.
 
     JobPostingAmaraInput:
       type: object
@@ -8550,6 +8564,11 @@ components:
       type: object
       required: [id, company_id, title, seniority_level, employment_type, status, created_at, updated_at, requirements, amarat]
       properties:
+        minimum_years_of_experience:
+          type: [integer, 'null']
+          format: int32
+          minimum: 0
+          description: Minimum years of experience for admission. Null and zero disable the check. The screening rule locks after the first application.
         id:
           type: string
           format: uuid
@@ -8742,6 +8761,11 @@ components:
         - deleted_at
         - application_url
       properties:
+        minimum_years_of_experience:
+          type: [integer, 'null']
+          format: int32
+          minimum: 0
+          description: Minimum years of experience for admission. Null and zero disable the check. The screening rule locks after the first application.
         id:
           type: string
           format: uuid
@@ -8843,7 +8867,7 @@ components:
     # ApplicationView covers later runtime states; it does not replace that contract.
     JobApplication:
       type: object
-      required: [id, reference_number, posting_id, status, submitted_at, screened_out, screening_completed_at, failed_amarat]
+      required: [id, reference_number, posting_id, status, submitted_at, screened_out, screening_completed_at, failed_amarat, failed_screening_criteria]
       properties:
         id:
           type: string
@@ -8865,7 +8889,13 @@ components:
         screening_completed_at:
           type: string
           format: date-time
+        failed_screening_criteria:
+          type: array
+          items:
+            type: string
+          description: Experience requirements unmet at submission.
         failed_amarat:
+          deprecated: true
           type: array
           items:
             type: string

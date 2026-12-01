@@ -24,6 +24,7 @@ export interface PostingInput {
   application_opening?: string | null;
   application_deadline?: string | null;
   max_applications?: number | null;
+  minimum_years_of_experience?: number | null;
   finalist_target?: number | null;
   requirements: {
     id?: string;
@@ -59,4 +60,5 @@ export interface ApplicationSubmission {
   submitted_at: string;
   screened_out: boolean;
   failed_amarat: string[] | null;
+  failed_screening_criteria?: string[] | null;
 }

@@ -1,12 +1,48 @@
 package http
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"strconv"
+
 	"github.com/CSCE-3701-Amara/amara/internal/job/application"
 	"github.com/CSCE-3701-Amara/amara/internal/job/domain"
 	"github.com/gin-gonic/gin"
-	"net/http"
 )
+
+type postingApplicationReader interface {
+	ListForPosting(context.Context, string, string, string, *bool, int, int) (json.RawMessage, error)
+}
+
+// RegisterPostingApplicationRoutes exposes screening results to the posting's company.
+func RegisterPostingApplicationRoutes(group *gin.RouterGroup, reader postingApplicationReader, auth gin.HandlerFunc) {
+	group.GET("/jobs/:id/applications", auth, withPostingCompany(companyManager, func(c *gin.Context, companyID string) {
+		postingID := c.Param("id")
+		limit, limitErr := strconv.Atoi(c.DefaultQuery("limit", "20"))
+		offset, offsetErr := strconv.Atoi(c.DefaultQuery("offset", "0"))
+		if !validUUID(postingID) || limitErr != nil || offsetErr != nil || limit < 1 || limit > 100 || offset < 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": gin.H{"code": "invalid_application_query", "message": "Provide a valid posting ID, limit and offset."}})
+			return
+		}
+		var screenedOut *bool
+		if value, found := c.GetQuery("screenedOut"); found {
+			if value != "true" && value != "false" {
+				c.JSON(http.StatusBadRequest, gin.H{"error": gin.H{"code": "invalid_screening_filter", "message": "screenedOut must be true or false."}})
+				return
+			}
+			v := value == "true"
+			screenedOut = &v
+		}
+		page, err := reader.ListForPosting(c.Request.Context(), companyID, postingID, c.Query("status"), screenedOut, limit, offset)
+		if err != nil {
+			writePostingError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, page)
+	}))
+}
 
 // ApplicationHandler exposes candidate application submission and admission.
 type ApplicationHandler struct {
