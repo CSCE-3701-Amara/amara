@@ -1,16 +1,16 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { apiRequest, resourceId } from "@/shared/lib/api-client";
 import { toError } from "@/shared/lib/errors";
 import { useApiResource } from "@/shared/lib/use-api-resource";
 import type {
   AssessmentDeadlineExtensionResult,
-  AssessmentInstance,
   AssessmentInstancePage,
 } from "@/features/cand/types/product.types";
 import { ApiFeedback, BusyState } from "@/shared/ui/workspace";
+import { IntegrityReviewList } from "@/features/ana/components/integrity-review-list";
 import {
   ConfirmDialog,
   EmptyState,
@@ -53,13 +53,16 @@ export function AssessmentInstances() {
   const offset = Number.isSafeInteger(parsedOffset) && parsedOffset > 0
     ? parsedOffset
     : 0;
-  const [query, setQuery] = useState(application);
+  const [queryState, setQueryState] = useState({
+    application,
+    value: application,
+  });
+  const query =
+    queryState.application === application ? queryState.value : application;
   const [selected, setSelected] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [operationMessage, setOperationMessage] = useState("");
   const [actionError, setActionError] = useState<Error>();
-
-  useEffect(() => setQuery(application), [application]);
 
   const apiQuery = new URLSearchParams({
     limit: String(PAGE_SIZE),
@@ -143,7 +146,9 @@ export function AssessmentInstances() {
           <input
             type="search"
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) =>
+              setQueryState({ application, value: event.target.value })
+            }
             aria-describedby="assessment-filter-help"
           />
           <span id="assessment-filter-help">
@@ -155,7 +160,7 @@ export function AssessmentInstances() {
           <button
             type="button"
             onClick={() => {
-              setQuery("");
+              setQueryState({ application, value: "" });
               navigateToPage("", 0);
             }}
           >
@@ -321,7 +326,7 @@ export function AssessmentInstances() {
           ) : null}
         </section>
       </div>
-
+      <IntegrityReviewList />
       <WorkspaceFooter />
       {confirming && (
         <ConfirmDialog

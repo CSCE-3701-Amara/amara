@@ -14,6 +14,12 @@ func TestBehavioralPublicationRequiresNeitherScoreNorThreshold(t *testing.T) {
 	if err := module.ValidatePublication(nil); err != nil {
 		t.Fatal(err)
 	}
+	module.Amarat = []Amara{{
+		Name: "Communication", Crest: "speech", Domain: "Communication", Description: "Giving feedback",
+	}}
+	if err := module.ValidatePublication(nil); err != nil {
+		t.Fatalf("behavioral assessments can grant Amarat after manual review: %v", err)
+	}
 	threshold := 70
 	module.Threshold = &threshold
 	if err := module.ValidatePublication(nil); err == nil {

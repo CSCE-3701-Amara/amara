@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
-import { ApiError, apiRequest, resourceId } from "@/shared/lib/api-client";
+import { ApiError, apiRequest, queryString, resourceId } from "@/shared/lib/api-client";
 import { toError } from "@/shared/lib/errors";
 import { useApiResource } from "@/shared/lib/use-api-resource";
 import {
@@ -30,8 +30,9 @@ export function CandidateOffers({ id }: { id?: string }) {
   const params = useSearchParams();
   const requestedOffset = Number(params.get("offset"));
   const offset = Number.isSafeInteger(requestedOffset) && requestedOffset >= 0 ? requestedOffset : 0;
+  const applicationId = params.get("application");
   const list = useApiResource<OfferPage>(
-    id ? null : `/v1/offers?limit=20&offset=${offset}`,
+    id ? null : `/v1/offers${queryString({ limit: 20, offset, applicationId })}`,
   );
   const detail = useApiResource<Offer>(
     id ? `/v1/offers/${resourceId(id)}` : null,
@@ -185,6 +186,7 @@ export function CandidateOffers({ id }: { id?: string }) {
                     type="button"
                     disabled={responding}
                     onClick={() => {
+                      setSelected(offer);
                       setResponseNotice(undefined);
                       setDialog("decline");
                     }}
@@ -196,6 +198,7 @@ export function CandidateOffers({ id }: { id?: string }) {
                     className={s.primary}
                     disabled={responding}
                     onClick={() => {
+                      setSelected(offer);
                       setResponseNotice(undefined);
                       setDialog("accept");
                     }}
@@ -210,10 +213,11 @@ export function CandidateOffers({ id }: { id?: string }) {
                 <p>{responseStateCopy}</p>
               </>
             )}
+            <Link href="/candidate/offers">Back to offers</Link>
           </aside>
         </div>
       )}
-      {dialog && (
+      {dialog && selected && (
         <ConfirmDialog
           title={
             dialog === "decline" ? "Decline this offer?" : "Accept this offer?"
@@ -260,7 +264,10 @@ export function CandidateOffers({ id }: { id?: string }) {
               setResponding(false);
             }
           }}
-          onClose={() => setDialog(null)}
+          onClose={() => {
+            setSelected(undefined);
+            setDialog(null);
+          }}
         />
       )}
     </section>

@@ -10,18 +10,25 @@ import (
 	"strings"
 	"time"
 
-	"github.com/CSCE-3701-Amara/amara/internal/invw/domain"
+	anadomain "github.com/CSCE-3701-Amara/amara/internal/ana/domain"
+	invwdomain "github.com/CSCE-3701-Amara/amara/internal/invw/domain"
 	"github.com/jackc/pgx/v5"
 )
 
 type CodeRunner interface {
-	Run(ctx context.Context, language, source, input string) (stdout string, succeeded bool, err error)
+	RunGradingCase(ctx context.Context, language, source, input string) (invwdomain.CodeGradingResult, error)
+}
+
+type submittedCodeAnalytics struct {
+	Scorecard anadomain.TechnicalScorecard
+	Execution anadomain.ExecutionMetrics
+	Lease     time.Time
 }
 
 type codeGradingQuestion struct {
 	Legacy   bool
 	ID       string
-	Question domain.Question
+	Question invwdomain.Question
 	Response struct {
 		Code     string
 		Language string
@@ -146,6 +153,7 @@ func (r *AssessmentRepository) GradeNextCodeAttempt(ctx context.Context, runner 
 		return false, err
 	}
 
+	var analytics submittedCodeAnalytics
 	hasNonCodeEvidence := len(evidence) > 0
 	for _, q := range questions {
 		if q.Question.Format != "code" && hasNonCodeEvidence {
@@ -153,13 +161,19 @@ func (r *AssessmentRepository) GradeNextCodeAttempt(ctx context.Context, runner 
 		}
 		item := QuestionEvidence{QuestionID: q.ID}
 		if q.Question.Format == "code" {
+			metrics := anadomain.QuestionExecutionMetrics{
+				QuestionID:         q.ID,
+				ComplexityEstimate: "Unknown",
+				Cases:              []anadomain.CaseExecutionMetrics{},
+			}
 			passed, total := 0, len(q.Question.TestCases)
 			weighted, totalWeight := 0.0, 0.0
 			for _, test := range q.Question.TestCases {
 				totalWeight += float64(test.Weight)
 			}
 			if strings.TrimSpace(q.Response.Code) != "" {
-				for _, test := range q.Question.TestCases {
+				metrics.ComplexityEstimate = invwdomain.EstimateTimeComplexity(q.Response.Language, q.Response.Code)
+				for index, test := range q.Question.TestCases {
 					// Renew before starting a case if the lease may expire during it.
 					if time.Until(lease) < time.Minute {
 						err := r.pool.QueryRow(ctx, `
@@ -173,25 +187,42 @@ func (r *AssessmentRepository) GradeNextCodeAttempt(ctx context.Context, runner 
 							return true, fmt.Errorf("renew code grading lease for attempt %s: %w", attempt, err)
 						}
 					}
-					output, succeeded, err := runner.Run(ctx, q.Response.Language, q.Response.Code, test.Input)
+					result, err := runner.RunGradingCase(ctx, q.Response.Language, q.Response.Code, test.Input)
 					if err != nil {
 						return true, fmt.Errorf("grade attempt %s, question %s: %w", attempt, q.ID, err)
 					}
-					if succeeded && normalizeCodeOutput(output) == normalizeCodeOutput(test.ExpectedOutput) {
+					item.TestCaseRuntimesMs = append(item.TestCaseRuntimesMs, result.RuntimeMs)
+					metrics.Cases = append(metrics.Cases, anadomain.CaseExecutionMetrics{
+						RuntimeMs: result.RuntimeMs, PeakMemoryBytes: result.PeakMemoryBytes,
+						TimedOut: result.TimedOut, RuntimeErrorStatus: result.RuntimeErrorStatus,
+					})
+					if result.RuntimeErrorStatus != 0 {
+						analytics.Scorecard.RuntimeFailures = append(analytics.Scorecard.RuntimeFailures, anadomain.RuntimeFailure{
+							QuestionID: q.ID, CaseNumber: index + 1, SandboxStatus: result.RuntimeErrorStatus,
+						})
+					}
+					if result.Succeeded && normalizeCodeOutput(result.Output) == normalizeCodeOutput(test.ExpectedOutput) {
 						passed++
 						weighted += float64(test.Weight)
 					}
 				}
 			}
+			analytics.Execution = append(analytics.Execution, metrics)
 			item.PassedCases, item.TotalCases = &passed, &total
+			analytics.Scorecard.PassedCases += passed
+			analytics.Scorecard.TotalCases += total
 			if q.Legacy && totalWeight > 0 {
 				score := int(math.Round(100 * weighted / totalWeight))
+				item.Score = &score
+			} else if total > 0 {
+				score := int(math.Round(100 * float64(passed) / float64(total)))
 				item.Score = &score
 			}
 		}
 		evidence = append(evidence, item)
 	}
-	if err := r.FinalizeEvidence(ctx, attempt, "", evidence); err != nil {
+	analytics.Lease = lease
+	if err := r.finalizeEvidence(ctx, attempt, "", "", evidence, &analytics); err != nil {
 		return true, fmt.Errorf("finalize code grading for attempt %s: %w", attempt, err)
 	}
 	return true, nil

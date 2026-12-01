@@ -7,7 +7,11 @@ export type AuthState =
   | "rate-limited"
   | "expired"
   | "verification-pending"
-  | "review-pending";
+  | "review-pending"
+  | "forgot-password"
+  | "reset-requested"
+  | "reset-password"
+  | "reset-complete";
 export interface LoginRequest {
   email: string;
   password: string;
@@ -17,7 +21,7 @@ export interface LoginResponse {
   user: {
     id: string;
     email: string;
-    role: "candidate" | "interviewer" | "company_representative";
+    role: "candidate" | "interviewer" | "company_representative" | "system_admin";
   };
   session: { expiresAt: string };
 }
@@ -33,6 +37,7 @@ export interface RegistrationRequest {
   lastName?: string;
   companyName?: string;
   registrationNumber?: string;
+  requesterName?: string;
 }
 export interface RegistrationResponse {
   id: string;

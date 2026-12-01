@@ -19,6 +19,7 @@ import (
 	authports "github.com/CSCE-3701-Amara/amara/internal/auth/ports"
 	"github.com/CSCE-3701-Amara/amara/internal/invw/adapters/database"
 	"github.com/CSCE-3701-Amara/amara/internal/invw/adapters/judge0"
+	"github.com/CSCE-3701-Amara/amara/internal/invw/domain"
 	"github.com/CSCE-3701-Amara/amara/internal/testutil"
 )
 
@@ -307,7 +308,7 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 	<-handler.runs
 	<-handler.runs
 	runResult := request(http.MethodPost, codingPath+"/run", "candidate", runBody, http.StatusOK)
-	if !strings.Contains(string(runResult), `"stdout":"hello"`) {
+	if !strings.Contains(string(runResult), `"stdout":"hello"`) || !strings.Contains(string(runResult), `"runtimeMs":17`) {
 		t.Fatalf("execution output: %s", runResult)
 	}
 	request(http.MethodPost, codingPath+"/run", "candidate", strings.Replace(runBody, question, "00000000-0000-0000-0000-000000000099", 1), http.StatusNotFound)
@@ -357,13 +358,10 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 		ON a.stage_execution_id=se.id WHERE a.id=$1::uuid`, id).Scan(&codingStageStatus); err != nil || codingStageStatus != "pending_grading" {
 		t.Fatalf("pending coding outcome advanced: %s (%v)", codingStageStatus, err)
 	}
-	passed = 1
 	var secondQuestion string
 	if err := pool.QueryRow(ctx, `SELECT md5($1::text||':1:2')::uuid::text`, id).Scan(&secondQuestion); err != nil {
 		t.Fatal(err)
 	}
-	failed := 0
-	evidence = append(evidence, database.QuestionEvidence{QuestionID: secondQuestion, PassedCases: &failed, TotalCases: &total})
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/unavailable/") {
 			w.WriteHeader(http.StatusServiceUnavailable)
@@ -421,7 +419,7 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 	exec(`UPDATE assessment_attempts
 		SET selected_content = jsonb_set(selected_content, '{0,questions,1,format}', '"code"'),
 			status = 'pending_grading', code_grading_retry_at = NULL, non_code_evidence = NULL,
-			evaluated_at = NULL, final_evidence = NULL
+			final_score = NULL, evaluated_at = NULL, final_evidence = NULL
 		WHERE id = $1::uuid`, id)
 	if claimed, err := repo.GradeNextCodeAttempt(ctx, runner); !claimed || err != nil {
 		t.Fatalf("grade coding attempt: claimed=%v: %v", claimed, err)
@@ -429,16 +427,14 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 	if claimed, err := repo.GradeNextCodeAttempt(ctx, runner); claimed || err != nil {
 		t.Fatalf("repeat grading sweep: claimed=%v: %v", claimed, err)
 	}
-	if err := repo.FinalizeEvidence(ctx, id, "", evidence); err != nil {
-		t.Fatal(err)
-	}
 	_, _, status, _ = load(3)
 	if status != "scored" {
-		t.Fatalf("expected finalized coding evidence, got %s", status)
+		t.Fatalf("expected automatically scored coding evidence, got %s", status)
 	}
-	assertStage(3, "held", nil)
+	score := 50
+	assertStage(3, "held", &score)
 	review := request(http.MethodGet, codingPath+"/evaluation", "company", "", http.StatusOK)
-	for _, want := range []string{`"finalScore":null`, `"passedCases":1`, `"totalCases":1`, question} {
+	for _, want := range []string{`"finalScore":50`, `"passedCases":1`, `"totalCases":1`, question} {
 		if !strings.Contains(string(review), want) {
 			t.Fatalf("coding evidence missing %s: %s", want, review)
 		}
@@ -503,6 +499,10 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 	stageState(3, "passed")
 	stageState(5, "locked")
 	manualPath := "/stage-executions/" + stageState(2, "held") + "/decisions"
+	// An attempt keeps its award even if the stage configuration changes.
+	exec(`UPDATE test_configurations
+		SET configuration = configuration #- '{definition,amarat}'
+		WHERE stage_id = '00000000-0000-0000-0000-000000000012'`)
 	reject := `{"decision":"reject","decisionType":"manual","reason":"reviewed","expectedStatus":"held"}`
 	type response struct {
 		code int
@@ -530,7 +530,9 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 	request(http.MethodPost, manualPath, "company", reject, http.StatusConflict)
 	var awards int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM candidate_amarat
-		WHERE amara_title='Communication' AND score IS NULL`).Scan(&awards); err != nil || awards != 1 {
+		WHERE amara_title='Communication' AND score IS NULL
+		AND cand_id='00000000-0000-0000-0000-000000000001'
+		AND module_id='00000000-0000-0000-0000-000000000020'`).Scan(&awards); err != nil || awards != 1 {
 		t.Fatalf("scoreless award count = %d: %v", awards, err)
 	}
 	request(http.MethodPost, manualPath, "company",
@@ -668,7 +670,7 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 		case <-time.After(10 * time.Millisecond):
 		}
 	}
-	score := 80
+	score = 80
 	lateEvidence := []database.QuestionEvidence{{Score: &score}}
 	if err := pool.QueryRow(ctx, `SELECT md5($1::text||':1:1')::uuid::text`, finalAttempt).
 		Scan(&lateEvidence[0].QuestionID); err != nil {
@@ -721,9 +723,9 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 
 type codeRunStub struct{ fail bool }
 
-func (s codeRunStub) Run(_ context.Context, _, _, input string) (string, bool, error) {
+func (s codeRunStub) RunGradingCase(_ context.Context, _, _, input string) (domain.CodeGradingResult, error) {
 	if s.fail {
-		return "", false, errors.New("provider unavailable")
+		return domain.CodeGradingResult{}, errors.New("provider unavailable")
 	}
-	return input, true, nil
+	return domain.CodeGradingResult{Output: input, Succeeded: true, RuntimeMs: new(int64(17))}, nil
 }

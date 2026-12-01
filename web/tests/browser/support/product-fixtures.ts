@@ -145,6 +145,17 @@ const scorecard = {
   })),
   insightsAreSystemGenerated: false,
 };
+export async function mockAdminSession(page: Page) {
+  await page.route("**/v1/auth/sessions/current", (route) =>
+    route.fulfill({
+      json: {
+        user: { id: "admin-id", role: "system_admin" },
+        session: { expiresAt: new Date(Date.now() + 3600_000).toISOString() },
+      },
+    }),
+  );
+}
+
 /** Browser-only fixtures. No fixture data is shipped in product routes or written to the API. */
 export async function productFixtures(page: Page) {
   await page.route("**/v1/**", async (route) => {
@@ -170,6 +181,10 @@ export async function productFixtures(page: Page) {
         items: [{ ...posting, company_name: "Acme Corp", status: "published" }],
         next_cursor: "",
       };
+    else if (p === "/v1/job-posting-taxonomies/job-grades")
+      body = { values: [{ id: ids.job, code: "junior", label: "Junior" }] };
+    else if (p === "/v1/job-posting-taxonomies/job-types")
+      body = { values: [{ id: ids.module, code: "remote full-time", label: "Remote full-time" }] };
     else if (p === "/v1/jobs")
       body = {
         items:
@@ -484,6 +499,7 @@ export async function productFixtures(page: Page) {
             email: "company@example.com",
             accountStatus: "active",
             approved: true,
+            companyBanAvailable: true,
           },
         ],
         pagination,

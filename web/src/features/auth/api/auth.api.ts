@@ -7,6 +7,7 @@ import type {
   RegistrationRequest,
   RegistrationResponse,
 } from "../types/auth.types";
+import { sessionHome } from "../lib/session-home";
 export { ApiError as AuthError } from "@/shared/lib/api-client";
 
 export function createSession(input: LoginRequest, signal?: AbortSignal) {
@@ -42,6 +43,23 @@ export function verifyAccount(
     signal,
   });
 }
+export function requestPasswordReset(email: string, signal?: AbortSignal) {
+  return apiRequest<{ message: string }>("/v1/auth/password-reset-requests", {
+    method: "POST",
+    body: { email },
+    signal,
+  });
+}
+export function completePasswordReset(
+  input: { code: string; newPassword: string },
+  signal?: AbortSignal,
+) {
+  return apiRequest<void>("/v1/auth/credential-verifications", {
+    method: "POST",
+    body: input,
+    signal,
+  });
+}
 export function deleteCurrentSession() {
   return apiRequest<void>("/v1/auth/sessions/current", { method: "DELETE" });
 }
@@ -68,7 +86,7 @@ export async function getCurrentSession(
   }
   const expiry = Date.parse(current?.session?.expiresAt ?? "");
   if (
-    !["candidate", "company_representative", "interviewer"].includes(current?.user?.role) ||
+    !sessionHome(current?.user?.role) ||
     typeof current?.user?.id !== "string" ||
     !current.user.id ||
     !Number.isFinite(expiry)

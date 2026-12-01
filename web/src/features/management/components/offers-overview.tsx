@@ -104,7 +104,7 @@ export function OffersOverview() {
       {resource.data && !rows?.length && (
         <EmptyState
           title="No offers available"
-          description="Offers will appear here when a hiring team creates one for a finalist."
+          description="Finalist offers appear here after they are sent."
         />
       )}
       {resource.data && (

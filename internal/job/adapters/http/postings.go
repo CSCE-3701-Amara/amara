@@ -34,23 +34,24 @@ func NewPostingHandler(service *application.PostingManagement, auth gin.HandlerF
 }
 
 type postingRequest struct {
-	Title               string               `json:"title"`
-	Description         *string              `json:"description"`
-	Language            *string              `json:"language"`
-	Currency            *string              `json:"currency"`
-	SeniorityLevel      string               `json:"seniority_level"`
-	EmploymentType      string               `json:"employment_type"`
-	Location            *string              `json:"location"`
-	SalaryMin           *int32               `json:"salary_min"`
-	SalaryMax           *int32               `json:"salary_max"`
-	SalaryVisible       *bool                `json:"salary_visible"`
-	OpenPositions       *int32               `json:"open_positions"`
-	ApplicationOpening  *timeJSON            `json:"application_opening"`
-	ApplicationDeadline *timeJSON            `json:"application_deadline"`
-	MaxApplications     *int32               `json:"max_applications"`
-	FinalistTarget      *int32               `json:"finalist_target"`
-	Requirements        []domain.Requirement `json:"requirements"`
-	Amarat              []domain.Amara       `json:"amarat"`
+	Title                    string               `json:"title"`
+	Description              *string              `json:"description"`
+	Language                 *string              `json:"language"`
+	Currency                 *string              `json:"currency"`
+	SeniorityLevel           string               `json:"seniority_level"`
+	EmploymentType           string               `json:"employment_type"`
+	Location                 *string              `json:"location"`
+	SalaryMin                *int32               `json:"salary_min"`
+	SalaryMax                *int32               `json:"salary_max"`
+	SalaryVisible            *bool                `json:"salary_visible"`
+	OpenPositions            *int32               `json:"open_positions"`
+	ApplicationOpening       *timeJSON            `json:"application_opening"`
+	ApplicationDeadline      *timeJSON            `json:"application_deadline"`
+	MaxApplications          *int32               `json:"max_applications"`
+	MinimumYearsOfExperience *int32               `json:"minimum_years_of_experience"`
+	FinalistTarget           *int32               `json:"finalist_target"`
+	Requirements             []domain.Requirement `json:"requirements"`
+	Amarat                   []domain.Amara       `json:"amarat"`
 }
 
 // timeJSON parses nullable RFC3339 timestamp fields from the posting API body.
@@ -77,7 +78,8 @@ func (r postingRequest) posting() domain.Posting {
 		SeniorityLevel: r.SeniorityLevel, EmploymentType: r.EmploymentType, Location: r.Location,
 		SalaryMin: r.SalaryMin, SalaryMax: r.SalaryMax, SalaryVisible: r.SalaryVisible,
 		OpenPositions: r.OpenPositions, MaxApplications: r.MaxApplications, FinalistTarget: r.FinalistTarget,
-		Requirements: r.Requirements, Amarat: r.Amarat,
+		MinimumYearsOfExperience: r.MinimumYearsOfExperience,
+		Requirements:             r.Requirements, Amarat: r.Amarat,
 	}
 	if r.ApplicationOpening != nil {
 		p.ApplicationOpening = &r.ApplicationOpening.Time
@@ -105,21 +107,17 @@ func (h *PostingHandler) RegisterRoutes(group *gin.RouterGroup) {
 		return
 	}
 	route.Use(h.auth)
-	route.POST("", h.create)
-	route.GET("", h.list)
-	route.GET("/:id", h.get)
-	route.PUT("/:id", h.update)
+	route.POST("", withPostingCompany(companyManager, h.create))
+	route.GET("", withPostingCompany(companyManager, h.list))
+	route.GET("/:id", withPostingCompany(companyManager, h.get))
+	route.PUT("/:id", withPostingCompany(companyManager, h.update))
 	route.POST("/:id/publish", h.publish)
 	route.POST("/:id/republish", h.publish)
 	route.POST("/:id/archive", h.archive)
 	route.DELETE("/:id", h.delete)
 }
 
-func (h *PostingHandler) create(c *gin.Context) {
-	companyID, ok := companyManager(c)
-	if !ok {
-		return
-	}
+func (h *PostingHandler) create(c *gin.Context, companyID string) {
 	request, ok := decodePostingRequest(c)
 	if !ok {
 		return
@@ -132,11 +130,7 @@ func (h *PostingHandler) create(c *gin.Context) {
 	c.JSON(http.StatusCreated, posting)
 }
 
-func (h *PostingHandler) list(c *gin.Context) {
-	companyID, ok := companyManager(c)
-	if !ok {
-		return
-	}
+func (h *PostingHandler) list(c *gin.Context, companyID string) {
 	postings, err := h.service.List(c.Request.Context(), companyID)
 	if err != nil {
 		writePostingError(c, err)
@@ -145,11 +139,7 @@ func (h *PostingHandler) list(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"items": postings})
 }
 
-func (h *PostingHandler) get(c *gin.Context) {
-	companyID, ok := companyManager(c)
-	if !ok {
-		return
-	}
+func (h *PostingHandler) get(c *gin.Context, companyID string) {
 	if !validUUID(c.Param("id")) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": gin.H{"code": "invalid_posting_id", "message": "id must be a UUID."}})
 		return
@@ -162,11 +152,7 @@ func (h *PostingHandler) get(c *gin.Context) {
 	c.JSON(http.StatusOK, posting)
 }
 
-func (h *PostingHandler) update(c *gin.Context) {
-	companyID, ok := companyManager(c)
-	if !ok {
-		return
-	}
+func (h *PostingHandler) update(c *gin.Context, companyID string) {
 	if !validUUID(c.Param("id")) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": gin.H{"code": "invalid_posting_id", "message": "id must be a UUID."}})
 		return
@@ -307,8 +293,12 @@ func writePostingError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, domain.ErrInvalidPosting):
 		status, code, message = http.StatusBadRequest, "invalid_posting", err.Error()
+	case errors.Is(err, domain.ErrPostingCompanyNotFound):
+		status, code, message = http.StatusNotFound, "company_not_found", "The posting's company was not found."
 	case errors.Is(err, domain.ErrPostingNotFound):
 		status, code, message = http.StatusNotFound, "posting_not_found", "The job posting was not found."
+	case errors.Is(err, domain.ErrExperienceThresholdLocked):
+		status, code, message = http.StatusConflict, "experience_threshold_locked", err.Error()
 	case errors.Is(err, domain.ErrInvalidTransition):
 		status, code, message = http.StatusConflict, "invalid_posting_transition", err.Error()
 	}

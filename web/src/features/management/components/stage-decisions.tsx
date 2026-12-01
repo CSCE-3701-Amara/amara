@@ -142,7 +142,13 @@ export function StageDecisions({ id }: { id: string }) {
                     : `${row.score} / 100`}
                 </td>
                 <td>{row.status}</td>
-                <td>Decision history unavailable</td>
+                <td>
+                  {row.rejectionExecutionId ? (
+                    <Link href={`/employer/feedback/${resourceId(row.rejectionExecutionId)}?state=rejection`}>
+                      Review rejection feedback
+                    </Link>
+                  ) : "Decision history unavailable"}
+                </td>
               </tr>
             ))}
           </tbody>

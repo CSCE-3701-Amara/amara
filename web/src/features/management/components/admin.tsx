@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { apiRequest } from "@/shared/lib/api-client";
 import { useApiResource } from "@/shared/lib/use-api-resource";
 import type {
   CompanyRegistrationPage,
@@ -18,12 +19,15 @@ import e from "@/shared/ui/editor.module.css";
 export function Administration({ accounts = false }: { accounts?: boolean }) {
   const [dialog, setDialog] = useState<string | null>(null);
   const [selected, setSelected] = useState("");
-  const [reason, setReason] = useState("");
   const [offset, setOffset] = useState(0);
+  const [notice, setNotice] = useState("");
   const requests = useApiResource<CompanyRegistrationPage>(
     !accounts
       ? `/v1/admin/company-registration-requests?limit=20&offset=${offset}`
       : null,
+  );
+  const requestDetail = useApiResource<CompanyRegistrationPage["data"][number]>(
+    !accounts && selected ? `/v1/admin/company-registration-requests/${encodeURIComponent(selected)}` : null,
   );
   const managed = useApiResource<ManagedAccountPage>(
     accounts ? `/v1/admin/accounts?limit=20&offset=${offset}` : null,
@@ -52,6 +56,7 @@ export function Administration({ accounts = false }: { accounts?: boolean }) {
   const titles: Record<string, string> = {
     approve: "Approve company registration?",
     reject: "Reject company registration?",
+    request_more_info: "Request more information?",
     ban: "Ban this account?",
     unban: "Unban this account?",
     deactivate: "Deactivate this account?",
@@ -67,10 +72,9 @@ export function Administration({ accounts = false }: { accounts?: boolean }) {
         compact
         artwork={{ src: "/figma/admin.svg", width: 200.16, height: 138.96 }}
       />
-      <UnavailableNotice>
-        Administration is not available yet. Decisions and account changes
-        cannot be saved.
-      </UnavailableNotice>
+      {accounts && <UnavailableNotice>
+        Account changes are not available yet.
+      </UnavailableNotice>}
       <BusyState loading={requests.loading || managed.loading} />
       {error?.status !== 404 && (
         <ApiFeedback
@@ -111,24 +115,35 @@ export function Administration({ accounts = false }: { accounts?: boolean }) {
       {hasResponse && !rows?.length && !requests.loading && !managed.loading && (
         <EmptyState
           title="No records available"
-          description="Records will appear here when administration becomes available."
+          description={accounts
+            ? "Records will appear here when account administration becomes available."
+            : "Company registrations awaiting review will appear here."}
         />
       )}
+      {notice && <p role="status" aria-live="polite">{notice}</p>}
       <section className={e.section}>
         <h2>{accounts ? "Selected account" : "Selected request"}</h2>
-        <p>
-          {active
-            ? `${active.name} · ${active.status}`
-            : "Select a record to review its details."}
-        </p>
-        <label className={e.field}>
-          {accounts ? "Action reason" : "Decision reason"}
-          <textarea
-            value={reason}
-            onChange={(event) => setReason(event.target.value)}
-            maxLength={2000}
-          />
-        </label>
+        <p>{active ? `${active.name} · ${active.status}` : "Select a record to review its details."}</p>
+        {!accounts && requestDetail.data && (
+          <dl>
+            <dt>Company name</dt><dd>{requestDetail.data.companyName}</dd>
+            <dt>Registration number</dt><dd>{requestDetail.data.registrationNumber}</dd>
+            {requestDetail.data.requesterName && <><dt>Requester name</dt><dd>{requestDetail.data.requesterName}</dd></>}
+            <dt>Requester email</dt><dd>{requestDetail.data.email}</dd>
+            <dt>Submitted</dt><dd>{new Date(requestDetail.data.createdAt).toLocaleString()}</dd>
+            {requestDetail.data.reviewedAt && <><dt>Reviewed</dt><dd>{new Date(requestDetail.data.reviewedAt).toLocaleString()}</dd></>}
+            {requestDetail.data.reviewReason && <><dt>Review reason</dt><dd>{requestDetail.data.reviewReason}</dd></>}
+          </dl>
+        )}
+        {!accounts && requestDetail.error?.status === 404 && (
+          <div role="status">
+            <p>This registration request was not found. Return to the queue to choose another request.</p>
+            <button onClick={() => { setSelected(""); requests.reload(); }}>Return to queue</button>
+          </div>
+        )}
+        {!accounts && requestDetail.error && requestDetail.error.status !== 404 && (
+          <ApiFeedback error={requestDetail.error} retry={requestDetail.reload} />
+        )}
         {accounts && (
           <>
             <h3>Ban effect</h3>
@@ -138,14 +153,14 @@ export function Administration({ accounts = false }: { accounts?: boolean }) {
         <div className={e.actions}>
           {(accounts
             ? ["ban", "unban", "deactivate", "reactivate"]
-            : ["reject", "approve"]
+            : ["request_more_info", "reject", "approve"]
           ).map((action) => (
             <button
               key={action}
-              disabled={!active}
-              onClick={() => setDialog(action)}
+              disabled={!active || (!accounts && (requestDetail.loading || requestDetail.data?.status !== "pending_review"))}
+              onClick={() => { setNotice(""); setDialog(action); }}
             >
-              {action[0].toUpperCase() + action.slice(1)}{" "}
+              {action === "request_more_info" ? "Request more information" : action[0].toUpperCase() + action.slice(1)}{" "}
               {accounts ? "account" : "request"}
             </button>
           ))}
@@ -179,12 +194,28 @@ export function Administration({ accounts = false }: { accounts?: boolean }) {
               ? `This changes the status of ${active.name}. Review the reason before continuing.`
               : "Select and review a record before making this decision."
           }
-          confirmLabel={dialog[0].toUpperCase() + dialog.slice(1)}
+          confirmLabel={dialog === "request_more_info" ? "Request more information" : dialog[0].toUpperCase() + dialog.slice(1)}
           intent={
             ["reject", "ban", "delete"].includes(dialog) ? "danger" : "success"
           }
           reason
-          unavailable="This administration action is not available yet."
+          reasonMaxLength={2000}
+          unavailable={accounts ? "This account action is not available yet." : undefined}
+          onConfirm={accounts ? undefined : async (decisionReason) => {
+            if (!active) throw new Error("Select a registration request first.");
+            await apiRequest(`/v1/admin/company-registration-requests/${encodeURIComponent(active.id)}/review`, {
+              method: "POST",
+              body: { decision: dialog, reason: decisionReason },
+            });
+            requests.reload();
+            requestDetail.reload();
+            setSelected("");
+            setNotice(dialog === "approve"
+              ? "Company registration approved. An approval email has been queued; the requester can now sign in with MFA."
+              : dialog === "reject"
+                ? "Company registration rejected. A notification email has been queued."
+                : "More information requested. The request remains pending.");
+          }}
           onClose={() => setDialog(null)}
         />
       )}

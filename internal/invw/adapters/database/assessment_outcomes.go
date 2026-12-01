@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	anadatabase "github.com/CSCE-3701-Amara/amara/internal/ana/adapters/database"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -68,7 +69,7 @@ func (r *AssessmentRepository) CandidateAttempt(ctx context.Context, candidate, 
 		JOIN pipeline_executions pe ON pe.id = se.pipeline_execution_id
 		WHERE a.candidate_id = $1::uuid AND
 			(CASE WHEN $3 THEN a.instance_id ELSE a.id END) = $2::uuid
-			AND (NOT ($3 OR $4) OR pe.status = 'active')
+			AND (NOT ($3 OR $4) OR (pe.status = 'active' AND a.company_ban_paused_at IS NULL))
 			AND (NOT ($3 OR $4) OR a.submitted_at IS NOT NULL
 				OR se.status IN ('available', 'in_progress'))
 		FOR UPDATE OF a`, candidate, id, start, submit).Scan(&attemptID)
@@ -139,7 +140,7 @@ func (r *AssessmentRepository) SaveAnswer(ctx context.Context, candidate, attemp
 		UPDATE assessment_attempts a
 		SET saved_responses = jsonb_set(a.saved_responses, ARRAY[$3::uuid::text], $4::jsonb)
 		WHERE a.id = $2::uuid AND a.candidate_id = $1::uuid
-			AND a.status = 'in_progress' AND a.deadline > clock_timestamp()
+			AND a.status = 'in_progress' AND a.company_ban_paused_at IS NULL AND a.deadline > clock_timestamp()
 			AND EXISTS (
 				SELECT 1 FROM stage_executions se JOIN pipeline_executions pe ON pe.id = se.pipeline_execution_id
 				WHERE se.id = a.stage_execution_id AND pe.status = 'active'
@@ -178,15 +179,16 @@ func (r *AssessmentRepository) SaveAnswer(ctx context.Context, candidate, attemp
 // Evaluator integrations call FinalizeEvidence directly. Human callers are scoped
 // to their posting and can only provide evidence for human-evaluated questions.
 type QuestionEvidence struct {
-	QuestionID  string `json:"questionId"`
-	PassedCases *int   `json:"passedCases,omitempty"`
-	TotalCases  *int   `json:"totalCases,omitempty"`
-	Score       *int   `json:"score,omitempty"`
-	Notes       string `json:"notes,omitempty"`
+	QuestionID         string   `json:"questionId"`
+	PassedCases        *int     `json:"passedCases,omitempty"`
+	TotalCases         *int     `json:"totalCases,omitempty"`
+	TestCaseRuntimesMs []*int64 `json:"testCaseRuntimesMs,omitempty"`
+	Score              *int     `json:"score,omitempty"`
+	Notes              string   `json:"notes,omitempty"`
 }
 
 func (r *AssessmentRepository) FinalizeEvidence(ctx context.Context, attemptID, company string, evidence []QuestionEvidence) error {
-	return r.finalizeEvidence(ctx, attemptID, company, "", evidence)
+	return r.finalizeEvidence(ctx, attemptID, company, "", evidence, nil)
 }
 
 // FinalizeAssignedEvidence limits human evaluation to the reviewer assigned to
@@ -195,10 +197,10 @@ func (r *AssessmentRepository) FinalizeAssignedEvidence(ctx context.Context, att
 	if company == "" || reviewer == "" {
 		return ErrAssessmentConflict
 	}
-	return r.finalizeEvidence(ctx, attemptID, company, reviewer, evidence)
+	return r.finalizeEvidence(ctx, attemptID, company, reviewer, evidence, nil)
 }
 
-func (r *AssessmentRepository) finalizeEvidence(ctx context.Context, attemptID, company, reviewer string, evidence []QuestionEvidence) error {
+func (r *AssessmentRepository) finalizeEvidence(ctx context.Context, attemptID, company, reviewer string, evidence []QuestionEvidence, analytics *submittedCodeAnalytics) error {
 	if len(evidence) == 0 {
 		return ErrAssessmentConflict
 	}
@@ -231,9 +233,13 @@ func (r *AssessmentRepository) finalizeEvidence(ctx context.Context, attemptID, 
 		return err
 	}
 	var lockedID string
-	if err := tx.QueryRow(ctx, `SELECT id::text FROM assessment_attempts WHERE id = $1::uuid FOR UPDATE`,
-		attemptID).Scan(&lockedID); err != nil {
+	var currentLease *time.Time
+	if err := tx.QueryRow(ctx, `SELECT id::text, code_grading_retry_at FROM assessment_attempts WHERE id = $1::uuid FOR UPDATE`,
+		attemptID).Scan(&lockedID, &currentLease); err != nil {
 		return err
+	}
+	if analytics != nil && (currentLease == nil || !currentLease.Equal(analytics.Lease)) {
+		return ErrAssessmentConflict
 	}
 	var finalized bool
 	err = tx.QueryRow(ctx, `
@@ -272,7 +278,7 @@ func (r *AssessmentRepository) finalizeEvidence(ctx context.Context, attemptID, 
 							OR (e.item->>'totalCases')::int IS DISTINCT FROM jsonb_array_length(q.question->'test_cases')
 							OR NOT coalesce((e.item->>'passedCases')::int BETWEEN 0 AND (e.item->>'totalCases')::int, false)
 						ELSE
-							e.item ? 'passedCases' OR e.item ? 'totalCases'
+							e.item ? 'passedCases' OR e.item ? 'totalCases' OR e.item ? 'testCaseRuntimesMs'
 							OR ((`+behavioralQuestion+`) = (e.item ? 'score'))
 							OR ((`+behavioralQuestion+`) AND nullif(btrim(e.item->>'notes'), '') IS NULL)
 						END
@@ -301,6 +307,14 @@ func (r *AssessmentRepository) finalizeEvidence(ctx context.Context, attemptID, 
 	}
 	if err := persistAssessmentResult(ctx, tx, attemptID); err != nil {
 		return fmt.Errorf("persist finalized assessment result: %w", err)
+	}
+	if analytics != nil {
+		if err := anadatabase.SaveTechnicalScorecard(ctx, tx, attemptID, analytics.Scorecard); err != nil {
+			return fmt.Errorf("persist technical scorecard: %w", err)
+		}
+		if err := anadatabase.SaveExecutionMetrics(ctx, tx, attemptID, analytics.Execution); err != nil {
+			return fmt.Errorf("persist execution metrics: %w", err)
+		}
 	}
 	return tx.Commit(ctx)
 }
@@ -425,6 +439,6 @@ func (r *AssessmentRepository) ReviewEvaluation(ctx context.Context, attempt, co
 
 func (r *AssessmentRepository) CanRunCode(ctx context.Context, candidate, attempt string) (bool, error) {
 	var allowed bool
-	err := r.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM assessment_attempts a JOIN stage_executions se ON se.id=a.stage_execution_id JOIN pipeline_executions pe ON pe.id=se.pipeline_execution_id WHERE a.id=$1::uuid AND a.candidate_id=$2::uuid AND a.status='in_progress' AND a.deadline>clock_timestamp() AND pe.status='active' AND se.status IN ('available','in_progress'))`, attempt, candidate).Scan(&allowed)
+	err := r.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM assessment_attempts a JOIN stage_executions se ON se.id=a.stage_execution_id JOIN pipeline_executions pe ON pe.id=se.pipeline_execution_id WHERE a.id=$1::uuid AND a.candidate_id=$2::uuid AND a.status='in_progress' AND a.company_ban_paused_at IS NULL AND a.deadline>clock_timestamp() AND pe.status='active' AND se.status IN ('available','in_progress'))`, attempt, candidate).Scan(&allowed)
 	return allowed, err
 }

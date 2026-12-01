@@ -41,6 +41,8 @@ const destinations: Record<
     ["/candidate/notifications", "Notifications"],
     ["/candidate/profile", "Profile"],
     ["/candidate/dashboard", "Feed"],
+    ["/candidate/jobs/saved", "Saved jobs"],
+    ["/candidate/jobs/following", "Followed companies"],
   ],
   company: [
     ["/employer/jobs", "Job postings"],
@@ -64,6 +66,9 @@ const destinations: Record<
   admin: [
     ["/admin/dashboard", "Company registrations"],
     ["/admin/accounts", "Accounts"],
+    ["/admin/entities", "Company entities"],
+    ["/admin/taxonomies", "Taxonomies"],
+    ["/admin/reports", "Posting report"],
   ],
 };
 
@@ -160,6 +165,9 @@ export function Workspace({
     getUnsavedChangesSnapshot,
     getUnsavedChangesServerSnapshot,
   );
+  const home = sessionHome(
+    role === "admin" ? "system_admin" : role === "company" ? "company_representative" : role,
+  )!;
   const workspaceLabel =
     role === "company"
       ? "Hiring workspace"
@@ -255,7 +263,7 @@ export function Workspace({
         aria-label={`${role === "company" ? "Hiring" : role} workspace`}
       >
         <div className={styles.brandRow}>
-          <Brand variant="workspace" href={sessionHome(role)} />
+          <Brand variant="workspace" href={home} />
           <button
             className={styles.mobileToggle}
             type="button"
@@ -323,7 +331,7 @@ export function Workspace({
         <div className={styles.contextBar}>
           <div className={styles.contextNavigation}>
             <Suspense fallback={null}>
-              <WorkspaceBack home={sessionHome(role)!} />
+              <WorkspaceBack home={home} />
             </Suspense>
             <span>{workspaceLabel}</span>
           </div>

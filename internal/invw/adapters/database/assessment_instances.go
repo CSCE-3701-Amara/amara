@@ -31,8 +31,9 @@ func SpawnAssessmentInstances(ctx context.Context, pool *pgxpool.Pool) error {
 			JOIN job_postings j ON j.id = a.posting_id AND j.deleted_at IS NULL
 			JOIN pipelines p ON p.posting_id = a.posting_id
 			JOIN pipeline_versions v ON v.id = p.published_version_id AND v.pipeline_id = p.id
-			WHERE a.status = 'admitted' AND a.screened_out IS FALSE
+			WHERE a.status = 'admitted' AND a.screened_out IS FALSE AND a.company_ban_suspended_at IS NULL
 				AND EXISTS (SELECT 1 FROM entry_stages s WHERE s.version_id = v.id)
+			FOR NO KEY UPDATE OF a
 			ON CONFLICT (application_id) DO NOTHING
 			RETURNING id, pipeline_version_id, started_at
 		)
@@ -47,20 +48,20 @@ func SpawnAssessmentInstances(ctx context.Context, pool *pgxpool.Pool) error {
 	if _, err := tx.Exec(ctx, `
 		WITH eligible AS MATERIALIZED (
 			SELECT se.id AS stage_execution_id, pe.application_id, a.cand_id, se.stage_id,
-				least(se.deadline, s.scheduled_end_at, se.available_at + (
+				least(coalesce(se.deadline, s.scheduled_end_at), se.available_at + (
 					SELECT min(tc.completion_window) FROM test_configurations tc WHERE tc.stage_id = s.id
 				)) AS deadline
 			FROM stage_executions se
 			JOIN pipeline_executions pe ON pe.id = se.pipeline_execution_id AND pe.status = 'active'
 			JOIN pipeline_stages s ON s.id = se.stage_id AND s.version_id = pe.pipeline_version_id
-			JOIN applications a ON a.id = pe.application_id AND a.status = 'admitted'
+			JOIN applications a ON a.id = pe.application_id AND a.status = 'admitted' AND a.company_ban_suspended_at IS NULL
 			WHERE se.status = 'available' AND s.module_type = 'assessment'
 				AND s.scheduled_start_at IS NOT NULL AND s.scheduled_end_at IS NOT NULL
 				AND se.available_at IS NOT NULL
 				AND greatest(se.available_at, s.scheduled_start_at) <= CURRENT_TIMESTAMP
 				AND EXISTS (SELECT 1 FROM test_configurations tc WHERE tc.stage_id = s.id)
 				AND NOT EXISTS (SELECT 1 FROM assessment_attempts t WHERE t.stage_execution_id = se.id)
-			FOR UPDATE OF se SKIP LOCKED
+			FOR NO KEY UPDATE OF a, se SKIP LOCKED
 		), created AS (
 			INSERT INTO assessment_instances (id, application_id, stage_id, status, deadline)
 			SELECT gen_random_uuid(), application_id, stage_id,
@@ -117,7 +118,7 @@ func SpawnAssessmentInstances(ctx context.Context, pool *pgxpool.Pool) error {
 				WHEN `+behavioralOnly+` THEN 'submitted' ELSE 'pending_grading' END,
 				submitted_at = CASE WHEN started_at IS NOT NULL THEN deadline END,
 				auto_submitted = started_at IS NOT NULL
-			WHERE a.status IN ('available', 'in_progress') AND a.deadline <= statement_timestamp()
+			WHERE a.status IN ('available', 'in_progress') AND a.company_ban_paused_at IS NULL AND a.deadline <= statement_timestamp()
 				AND EXISTS (
 					SELECT 1 FROM stage_executions se
 					JOIN pipeline_executions pe ON pe.id = se.pipeline_execution_id

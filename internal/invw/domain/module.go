@@ -16,6 +16,7 @@ const (
 )
 
 var ErrModuleNotFound = errors.New("test module not found")
+var ErrModuleInUse = errors.New("test module is in use")
 var ErrModuleLocked = errors.New("published and copied test modules are locked")
 
 type InvalidModuleError struct {
@@ -187,6 +188,10 @@ func (d Definition) ValidatePublication(problems []LibraryProblem) error {
 		if *d.MinimumTestsPassed > testCount {
 			return errors.New("minimum tests passed exceeds the module test count")
 		}
+	}
+	if d.Type == Behavioral {
+		// These awards are earned by passing manual review of the assessment.
+		return nil
 	}
 	return mappings.validateUsed(d.Amarat)
 }

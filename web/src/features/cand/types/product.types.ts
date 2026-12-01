@@ -1,3 +1,4 @@
+/** Candidate offer and assessment API projections. */
 export interface Offer {
   id: string;
   applicationId: string;

@@ -3,6 +3,7 @@ package database
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -20,8 +21,9 @@ import (
 )
 
 type RegistrationRepository struct {
-	queries *sqlc.Queries
-	pool    *pgxpool.Pool
+	queries                  *sqlc.Queries
+	pool                     *pgxpool.Pool
+	companyBanPostingEffects func(context.Context, pgx.Tx, string, bool) error
 }
 
 func (r *RegistrationRepository) FindCredentials(ctx context.Context, email string) (ports.Credentials, error) {
@@ -56,11 +58,6 @@ func (r *RegistrationRepository) CreateSession(ctx context.Context, session port
 	if err != nil {
 		return fmt.Errorf("parse session account id: %w", err)
 	}
-	_, sessionType := accountActionTable(session.AccountType)
-	if sessionType == "" {
-		return domain.ErrInvalidSession
-	}
-
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin session creation: %w", err)
@@ -68,14 +65,19 @@ func (r *RegistrationRepository) CreateSession(ctx context.Context, session port
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	queries := r.queries.WithTx(tx)
+	var currentHash []byte
 	var lockErr error
 	switch session.AccountType {
 	case domain.AccountTypeCandidate:
-		_, lockErr = queries.LockCandidateForSession(ctx, accountID)
+		currentHash, lockErr = queries.LockCandidateForSession(ctx, accountID)
 	case domain.AccountTypeInterviewer:
-		_, lockErr = queries.LockInterviewerForSession(ctx, accountID)
+		currentHash, lockErr = queries.LockInterviewerForSession(ctx, accountID)
 	case domain.AccountTypeCompany:
-		_, lockErr = queries.LockCompanyForSession(ctx, accountID)
+		currentHash, lockErr = queries.LockCompanyForSession(ctx, accountID)
+	case domain.AccountTypeSystemAdmin:
+		currentHash, lockErr = queries.LockSystemAdminForSession(ctx, accountID)
+	default:
+		return domain.ErrInvalidSession
 	}
 	if lockErr != nil {
 		if errors.Is(lockErr, pgx.ErrNoRows) {
@@ -83,8 +85,11 @@ func (r *RegistrationRepository) CreateSession(ctx context.Context, session port
 		}
 		return fmt.Errorf("lock session account: %w", lockErr)
 	}
+	if session.AuthenticatedPasswordHash != nil && subtle.ConstantTimeCompare(currentHash, session.AuthenticatedPasswordHash) != 1 {
+		return domain.ErrInvalidCredentials
+	}
 	if err := queries.CreateSession(ctx, sqlc.CreateSessionParams{
-		Token: sessionDigest(session.Token), Column2: accountID, AccountType: sessionType,
+		Token: sessionDigest(session.Token), Column2: accountID, AccountType: string(session.AccountType),
 		ExpiresAt: pgtype.Timestamp{Time: session.ExpiresAt, Valid: true},
 	}); err != nil {
 		return fmt.Errorf("insert session: %w", err)
@@ -419,8 +424,9 @@ func (r *RegistrationRepository) CreateCompanyRegistration(ctx context.Context, 
 	defer tx.Rollback(ctx)
 	row, err := queries.CreateCompanyRegistration(ctx, sqlc.CreateCompanyRegistrationParams{
 		CompanyName: record.CompanyName, RegistrationNumber: record.RegistrationNumber,
-		AutoApprove: record.AutoApprove,
-		Email:       record.Email, PasswordHash: record.PasswordHash, Salt: record.Salt,
+		AutoApprove:   record.AutoApprove,
+		RequesterName: pgtype.Text{String: record.RequesterName, Valid: record.RequesterName != ""},
+		Email:         record.Email, PasswordHash: record.PasswordHash, Salt: record.Salt,
 		CreatedAt: pgtype.Timestamp{Time: record.CreatedAt, Valid: true},
 	})
 	if err != nil {

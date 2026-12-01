@@ -48,7 +48,11 @@ export function PipelineModulePicker({
     onCopyingChange?.(true);
     setError(undefined);
     try {
-      onCopy(await copyModule(id));
+      const copied = await copyModule(id);
+      onCopy({
+        ...copied,
+        amaratTitles: copied.amarat?.map((award) => award.name),
+      });
       setSource("company");
     } catch (cause) {
       setError(cause as Error);
@@ -106,6 +110,7 @@ export function PipelineModulePicker({
               onChange={(event) => onToggle(module.id, event.target.checked)}
             />
             {module.name} · {moduleTypes[module.type]}
+            {!!module.amaratTitles?.length && <> · Awards {module.amaratTitles.join(", ")}</>}
           </label>
         ),
       )}

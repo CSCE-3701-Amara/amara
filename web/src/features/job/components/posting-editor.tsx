@@ -17,12 +17,25 @@ import {
 import { ConfirmDialog, ProductHeading } from "@/shared/ui/product-ui";
 import e from "@/shared/ui/editor.module.css";
 import {
+  activeTaxonomyPath,
   createPosting,
   updatePosting,
   transitionPosting,
   deletePosting,
 } from "../api/job.api";
-import type { EmploymentType, Posting, PostingInput } from "../types/job.types";
+import type { Posting, PostingInput, TaxonomyList, TaxonomyValue } from "../types/job.types";
+
+function TaxonomyOptions({ values, current }: { values: TaxonomyValue[]; current?: string }) {
+  return (
+    <>
+      <option value="" disabled>Select an option</option>
+      {current && !values.some(({ code }) => current === code) && (
+        <option value={current}>{current} (current)</option>
+      )}
+      {values.map(({ code, label }) => <option key={code} value={code}>{label}</option>)}
+    </>
+  );
+}
 
 function PostingForm({
   initial,
@@ -34,6 +47,12 @@ function PostingForm({
   onDirtyChange?: (dirty: boolean) => void;
 }) {
   const router = useRouter();
+  const grades = useApiResource<TaxonomyList>(activeTaxonomyPath("job-grades"));
+  const types = useApiResource<TaxonomyList>(activeTaxonomyPath("job-types"));
+  const [grade, setGrade] = useState(initial?.seniority_level ?? "");
+  const [employmentType, setEmploymentType] = useState(initial?.employment_type ?? "");
+  const taxonomyLoading = grades.loading || types.loading;
+  const taxonomyReady = !!grades.data && !!types.data;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error>();
   const [message, setMessage] = useState("");
@@ -43,7 +62,7 @@ function PostingForm({
   const [invalidField, setInvalidField] = useState("");
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending.current) return;
+    if (pending.current || !taxonomyReady) return;
     const data = new FormData(event.currentTarget);
     const text = (name: string) => String(data.get(name) || "").trim();
     const number = (name: string) =>
@@ -59,7 +78,7 @@ function PostingForm({
       title: text("title"),
       description: text("description") || null,
       seniority_level: text("seniority_level"),
-      employment_type: text("employment_type") as EmploymentType,
+      employment_type: text("employment_type"),
       language: text("language") || null,
       location: text("location") || null,
       currency: text("currency") || null,
@@ -68,14 +87,11 @@ function PostingForm({
       salary_visible: data.has("salary_visible"),
       open_positions: number("open_positions"),
       max_applications: number("max_applications"),
+      minimum_years_of_experience: number("minimum_years_of_experience"),
       finalist_target: initial?.finalist_target,
       application_opening: date("application_opening"),
       application_deadline: date("application_deadline"),
       requirements: [
-        ...lines("must_have").map((value) => ({
-          text: value,
-          requirement_type: "must_have" as const,
-        })),
         ...lines("nice_to_have").map((value) => ({
           text: value,
           requirement_type: "nice_to_have" as const,
@@ -116,10 +132,10 @@ function PostingForm({
       );
       return;
     }
-    if (!body.title || !body.seniority_level || !body.amarat.length) {
+    if (!body.title || !body.seniority_level) {
       setError(
         new Error(
-          "Enter a title, seniority level, and at least one required skill.",
+          "Enter a title and seniority level.",
         ),
       );
       return;
@@ -172,26 +188,26 @@ function PostingForm({
       <div className={e.grid}>
         <label className={e.field}>
           Seniority level
-          <input
+          <select
             name="seniority_level"
             required
-            defaultValue={initial?.seniority_level}
-          />
+            disabled={!grades.data}
+            value={grade}
+            onChange={(event) => setGrade(event.target.value)}
+          >
+            <TaxonomyOptions values={grades.data?.values ?? []} current={initial?.seniority_level} />
+          </select>
         </label>
         <label className={e.field}>
           Employment type
           <select
             name="employment_type"
-            defaultValue={initial?.employment_type || "on-site full-time"}
+            required
+            disabled={!types.data}
+            value={employmentType}
+            onChange={(event) => setEmploymentType(event.target.value)}
           >
-            {[
-              "on-site full-time",
-              "on-site part-time",
-              "remote full-time",
-              "remote part-time",
-            ].map((value) => (
-              <option key={value}>{value}</option>
-            ))}
+            <TaxonomyOptions values={types.data?.values ?? []} current={initial?.employment_type} />
           </select>
         </label>
         <label className={e.field}>
@@ -211,6 +227,7 @@ function PostingForm({
             ["salary_min", "Minimum salary", 0],
             ["salary_max", "Maximum salary", 0],
             ["open_positions", "Open positions", 1],
+            ["minimum_years_of_experience", "Minimum years of experience", 0],
             ["max_applications", "Application limit", 1],
           ] as const
         ).map(([name, label, min]) => (
@@ -248,6 +265,7 @@ function PostingForm({
           />
         </label>
       </div>
+      <p>The minimum years of experience is the automatic Must-have criterion. It locks after the first application.</p>
       <label className={s.check}>
         <input
           name="salary_visible"
@@ -257,10 +275,9 @@ function PostingForm({
         Show salary to candidates
       </label>
       <label className={e.field}>
-        Required skills (amarat), one per line
+        Amarat (optional), one per line
         <textarea
           name="amarat"
-          required
           aria-describedby={skillsHelpId}
           defaultValue={initial?.amarat.map((item) => item.title).join("\n")}
           placeholder={"React\nTypeScript"}
@@ -272,21 +289,10 @@ function PostingForm({
       </label>
       <div className={e.grid}>
         <label className={e.field}>
-          Must-have requirements, one per line
-          <textarea
-            name="must_have"
-            defaultValue={initial?.requirements
-              .filter((item) => item.requirement_type === "must_have")
-              .map((item) => item.text)
-              .join("\n")}
-          />
-        </label>
-        <label className={e.field}>
-          Nice-to-have requirements, one per line
+          Additional criteria for manual review, one per line
           <textarea
             name="nice_to_have"
             defaultValue={initial?.requirements
-              .filter((item) => item.requirement_type === "nice_to_have")
               .map((item) => item.text)
               .join("\n")}
           />
@@ -304,7 +310,10 @@ function PostingForm({
           {message}
         </p>
       )}
-      <button type="submit" className={s.primary} disabled={busy}>
+      <BusyState loading={taxonomyLoading} />
+      <ApiFeedback error={grades.error} retry={grades.reload} />
+      <ApiFeedback error={types.error} retry={types.reload} />
+      <button type="submit" className={s.primary} disabled={busy || !taxonomyReady}>
         {busy ? "Saving…" : initial ? "Save posting" : "Create draft"}
       </button>
     </form>

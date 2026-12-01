@@ -72,6 +72,7 @@ export function QuestionInput({
           question.responseFormat === "code" ? styles.codeArea : undefined
         }
         name={questionId}
+        data-ide-telemetry={question.responseFormat === "code" ? "" : undefined}
         autoComplete="off"
         spellCheck={question.responseFormat !== "code"}
         value={typeof value === "string" ? value : ""}

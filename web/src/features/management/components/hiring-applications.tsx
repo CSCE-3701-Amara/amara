@@ -1,8 +1,9 @@
 "use client";
+import { EvaluationReportDownload } from "@/features/ana/components/evaluation-report-download";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
-import { resourceId } from "@/shared/lib/api-client";
+import { apiRequest, resourceId } from "@/shared/lib/api-client";
 import { useApiResource } from "@/shared/lib/use-api-resource";
 import type {
   ApplicationScorecard,
@@ -12,6 +13,7 @@ import type {
 import type { RuntimePipelineDashboard } from "@/features/invw/types/runtime.types";
 import type { PipelineDraft } from "@/features/invw/types/invw.types";
 import {
+  ConfirmDialog,
   EmptyState,
   ProductHeading,
   Stats,
@@ -59,6 +61,9 @@ export function HiringApplications({
     selectionState.key === selectionKey
       ? selectionState.ids
       : selectionFromUrl;
+  const [showRejected, setShowRejected] = useState(false);
+  const [screenedOutOnly, setScreenedOutOnly] = useState(false);
+  const [dialog, setDialog] = useState<string | null>(null);
   // The comparison page is its own route, so the finalists chosen elsewhere
   // arrive in its URL (at most four, matching the comparison layout).
   const compared = view === "comparison" ? params.getAll("applicationId") : [];
@@ -85,12 +90,12 @@ export function HiringApplications({
   );
   const list = useApiResource<ManagedApplicationPage>(
     view === "applications"
-      ? `/v1/jobs/${resourceId(id)}/applications?limit=20&offset=${offset}`
+      ? `/v1/jobs/${resourceId(id)}/applications?limit=20&offset=${offset}${screenedOutOnly ? "&screenedOut=true" : ""}`
       : null,
   );
   const finalists = useApiResource<FinalistPage>(
     view === "finalists"
-      ? `/v1/jobs/${resourceId(id)}/finalists?limit=20&offset=${offset}`
+      ? `/v1/jobs/${resourceId(id)}/finalists?limit=20&offset=${offset}${showRejected ? "&rejected=true" : ""}`
       : null,
   );
   const scorecard = useApiResource<ApplicationScorecard>(
@@ -194,8 +199,24 @@ export function HiringApplications({
         error={error}
         retry={() => resources.forEach((r) => r.reload())}
       />
+      {view === "scorecard" && (
+        <EvaluationReportDownload key={id} applicationId={id} />
+      )}
+      {view === "applications" && (
+        <label className={e.check}>
+          <input
+            type="checkbox"
+            checked={screenedOutOnly}
+            onChange={(event) => {
+              setOffset(0);
+              setScreenedOutOnly(event.target.checked);
+            }}
+          />
+          Screened-out applications only
+        </label>
+      )}
       <div className={`${e.tableWrap} ${s.tableWrap}`}>
-        {view === "applications" && list.data?.data.length ? (
+        {view === "applications" && (
           <table className={`${e.table} ${s.mobileCards}`}>
             <thead>
               <tr>
@@ -216,6 +237,7 @@ export function HiringApplications({
                     </Link>
                   </td>
                   <td data-label="Screening">
+                    {row.application.screenedOut && <strong>Screened out. </strong>}
                     {row.screeningSummary || stageStatus(row.application.status)}
                   </td>
                   <td data-label="Pipeline">
@@ -229,16 +251,24 @@ export function HiringApplications({
               ))}
             </tbody>
           </table>
-        ) : null}
+        )}
+        {view === "finalists" && finalists.data && (
+          <button type="button" onClick={() => {
+            setSelectionState({ key: selectionKey, ids: [] });
+            setOffset(0);
+            setShowRejected(!showRejected);
+          }}>
+            {showRejected ? "Show finalists" : "Show rejected finalists"}
+          </button>
+        )}
         {view === "finalists" && cards?.length ? (
           <table className={`${e.table} ${s.mobileCards}`}>
             <thead>
               <tr>
                 {ranking && <th scope="col">Display order</th>}
-                <th scope="col">Finalist</th>
+                <th scope="col">{showRejected ? "Rejected finalist" : "Finalist"}</th>
                 <th scope="col">Mean score</th>
-                <th scope="col">Selection</th>
-                <th scope="col">Offer</th>
+                {showRejected ? <th scope="col">Feedback</th> : <><th scope="col">Selection</th><th scope="col">Offer</th></>}
               </tr>
             </thead>
             <tbody>
@@ -253,6 +283,13 @@ export function HiringApplications({
                       ? "Pending"
                       : `${row.meanScore} / 100`}
                   </td>
+                  {showRejected ? (
+                    <td>{row.rejectionExecutionId && (
+                      <Link href={`/employer/feedback/${resourceId(row.rejectionExecutionId)}?state=rejection`}>
+                        Review rejection feedback
+                      </Link>
+                    )}</td>
+                  ) : <>
                   <td data-label="Selection">
                     <label className={e.check}>
                       <input
@@ -277,6 +314,7 @@ export function HiringApplications({
                       Create offer
                     </Link>
                   </td>
+                  </>}
                 </tr>
               ))}
             </tbody>
@@ -518,7 +556,7 @@ export function HiringApplications({
           </button>
         </nav>
       )}
-      {view === "finalists" && finalists.data?.data.length ? (
+      {view === "finalists" && !showRejected && finalists.data?.data.length ? (
         <>
           <p className={s.selectionStatus} role="status">
             {selected.length === 0
@@ -529,12 +567,6 @@ export function HiringApplications({
                   ? `${MAX_COMPARISON_SIZE} finalists selected. Remove one to select another.`
                   : `${selected.length} finalists selected. You can select up to ${MAX_COMPARISON_SIZE}.`}
           </p>
-          {selected.length > 0 && (
-            <p className={s.actionNote} role="note">
-              Finalist rejection is not available yet. Selections are used to
-              compare candidates.
-            </p>
-          )}
         </>
       ) : null}
       {view === "finalists" && ranking && (
@@ -586,8 +618,47 @@ export function HiringApplications({
             </Link>
           </>
         )}
+        {view === "finalists" && !showRejected && (
+          <button
+            disabled={!selected.length}
+            onClick={() => setDialog(selected.length === 1 ? "reject" : "bulk-reject")}
+          >
+            Review rejection
+          </button>
+        )}
+        {ranking && <button disabled>Save ranking</button>}
       </div>
       <WorkspaceFooter />
+      {dialog && (
+        <ConfirmDialog
+          title={
+            dialog === "bulk-reject"
+              ? "Reject selected finalists?"
+              : "Reject this finalist?"
+          }
+          description={`Rejection closes ${selected.length} selected application(s): ${cards?.filter((row) => selected.includes(row.applicationId)).map(identity).join(", ")}.`}
+          confirmLabel="Reject finalist"
+          intent="danger"
+          reason
+          onConfirm={async (reason) => {
+            if (selected.length === 1) {
+              await apiRequest(
+                `/v1/applications/${resourceId(selected[0])}/rejection`,
+                { method: "POST", body: { reason } },
+              );
+            } else {
+              await apiRequest(
+                `/v1/jobs/${resourceId(id)}/finalist-rejections`,
+                { method: "POST", body: { applicationIds: selected, reason } },
+              );
+            }
+            setSelectionState({ key: selectionKey, ids: [] });
+            setOffset(0);
+            setShowRejected(true);
+          }}
+          onClose={() => setDialog(null)}
+        />
+      )}
     </>
   );
 }

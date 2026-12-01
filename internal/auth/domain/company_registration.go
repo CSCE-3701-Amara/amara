@@ -12,6 +12,7 @@ const PendingReview = "pending_review"
 type CompanyRegistration struct {
 	CompanyName        string
 	RegistrationNumber string
+	RequesterName      string
 	Email              string
 	Password           string
 }
@@ -22,6 +23,9 @@ func (r CompanyRegistration) Validate() error {
 	}
 	if strings.TrimSpace(r.RegistrationNumber) == "" || utf8.RuneCountInString(r.RegistrationNumber) > 100 {
 		return fmt.Errorf("%w: registrationNumber is invalid", ErrInvalidRegistration)
+	}
+	if utf8.RuneCountInString(r.RequesterName) > 200 {
+		return fmt.Errorf("%w: requesterName is invalid", ErrInvalidRegistration)
 	}
 	address, err := mail.ParseAddress(r.Email)
 	if err != nil || address.Address != r.Email || strings.ContainsAny(r.Email, " \r\n") {
@@ -36,6 +40,7 @@ func (r CompanyRegistration) Validate() error {
 func (r CompanyRegistration) Normalized() CompanyRegistration {
 	r.CompanyName = strings.TrimSpace(r.CompanyName)
 	r.RegistrationNumber = strings.TrimSpace(r.RegistrationNumber)
+	r.RequesterName = strings.TrimSpace(r.RequesterName)
 	r.Email = strings.ToLower(strings.TrimSpace(r.Email))
 	return r
 }

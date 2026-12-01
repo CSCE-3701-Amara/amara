@@ -1,4 +1,5 @@
 "use client";
+import { AssessmentTelemetry } from "@/features/ana/components/assessment-telemetry";
 import { CodeRunner } from "./code-runner";
 import { AttemptClock } from "./attempt-clock";
 import { QuestionInput } from "./assessment-input";
@@ -17,6 +18,7 @@ import {
 import {
   ConfirmDialog,
   ProductHeading,
+  StatusBadge,
   WorkspaceFooter,
 } from "@/shared/ui/product-ui";
 import type {
@@ -44,6 +46,225 @@ import {
   AssessmentResultView,
 } from "./assessment-state-views";
 
+export function AdvancedAssessment({
+  questions,
+  attempt,
+  variant,
+  answer,
+  onAnswer,
+  onSubmit,
+  prefix,
+  savedLanguage,
+  onSave,
+  busy,
+  canEdit,
+  onLanguageChange,
+}: {
+  questions: CandidateQuestion[];
+  attempt?: AssessmentAttempt;
+  variant: "coding" | "video";
+  answer: (question: CandidateQuestion) => string | number[];
+  onAnswer: (id: string, value: string | number[]) => void;
+  onSubmit: () => void;
+  prefix: string;
+  savedLanguage: (question: CandidateQuestion) => string;
+  onSave: (question: CandidateQuestion, language: string) => Promise<void>;
+  busy: boolean;
+  canEdit: boolean;
+  onLanguageChange: (id: string, language: string) => void;
+}) {
+  const [index, setIndex] = useState(0);
+  const [languages, setLanguages] = useState<Record<string, string>>({});
+  const availableLanguages = useApiResource<string[]>(
+    "/v1/execution-languages",
+  );
+  const defaultLanguage = availableLanguages.data?.[0] || "typescript";
+  const question = questions[index];
+  const questionInput = question && (
+    <QuestionInput
+      question={question}
+      value={answer(question)}
+      onChange={(value) => onAnswer(question.id, value)}
+      disabled={busy || !canEdit}
+      questionId={`${prefix}-${question.id}`}
+    />
+  );
+  return (
+    <div className={styles.advancedAssessment}>
+      <aside>
+        <section className={styles.panel}>
+          <h2>
+            {variant === "coding" ? "Problems" : "Your prompts"} ·{" "}
+            {questions.length} {variant === "coding" ? "questions" : "prompts"}
+          </h2>
+          <div className={styles.problemList}>
+            {questions.map((item, i) => (
+              <button
+                type="button"
+                key={item.id}
+                aria-pressed={index === i}
+                onClick={() => setIndex(i)}
+              >
+                {i + 1} · {item.prompt}
+              </button>
+            ))}
+          </div>
+          <p>
+            Your assigned questions stay the same across opens of this attempt.
+          </p>
+        </section>
+        <section className={styles.panel}>
+          <h2>Attempt timing</h2>
+          <AttemptClock
+            deadline={attempt?.deadline}
+            active={attempt?.status === "in_progress"}
+          />
+          <p>
+            The deadline is controlled by the assessment service. Local drafts
+            are not automatically submitted.
+          </p>
+        </section>
+      </aside>
+      <section className={styles.panel}>
+        <h2>
+          {variant === "coding" ? "Problem" : "Prompt"} {index + 1}
+        </h2>
+        {question ? (
+          <>
+            <StatusBadge>
+              {variant === "coding" ? "Code response" : "Video response"}
+            </StatusBadge>
+            <p className={styles.publicPrompt}>{question.prompt}</p>
+            <h3>Requirements</h3>
+            <p>
+              Follow the instructions in this public prompt. Private evaluation
+              details are not available here.
+            </p>
+            <div className={s.actions}>
+              <button
+                type="button"
+                disabled={index === 0}
+                onClick={() => setIndex((i) => i - 1)}
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                disabled={index >= questions.length - 1}
+                onClick={() => setIndex((i) => i + 1)}
+              >
+                Next {variant === "coding" ? "problem" : "prompt"}
+              </button>
+            </div>
+          </>
+        ) : (
+          <p>
+            Your assigned {variant === "coding" ? "problems" : "prompts"} aren’t
+            available yet.
+          </p>
+        )}
+      </section>
+      <div>
+        <section className={styles.panel}>
+          <h2>Your answer</h2>
+          {question && (
+            <>
+              {variant === "coding" && (
+                <label className={s.field}>
+                  Language
+                  <select
+                    disabled={busy || !canEdit}
+                    value={
+                      languages[question.id] ||
+                      savedLanguage(question) ||
+                      defaultLanguage
+                    }
+                    onChange={(event) => {
+                      onLanguageChange(question.id, event.target.value);
+                      setLanguages((values) => ({
+                        ...values,
+                        [question.id]: event.target.value,
+                      }));
+                    }}
+                  >
+                    {(
+                      availableLanguages.data ?? FALLBACK_EXECUTION_LANGUAGES
+                    ).map((language) => (
+                      <option key={language}>{language}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {variant === "coding" && attempt && (
+                <CodeRunner
+                  attemptId={attempt.id}
+                  questionId={question.id}
+                  source={
+                    typeof answer(question) === "string"
+                      ? (answer(question) as string)
+                      : ""
+                  }
+                  language={
+                    languages[question.id] ||
+                    savedLanguage(question) ||
+                    defaultLanguage
+                  }
+                  disabled={busy || !canEdit}
+                />
+              )}
+              {variant === "coding" &&
+              question.responseFormat === "code" &&
+              attempt &&
+              canEdit ? (
+                <AssessmentTelemetry key={attempt.id} attemptId={attempt.id}>
+                  {questionInput}
+                </AssessmentTelemetry>
+              ) : (
+                questionInput
+              )}
+            </>
+          )}
+          <p className={s.muted}>
+            Save your answer before leaving this assessment.
+          </p>
+          <button
+            type="button"
+            disabled={busy || !canEdit || !question || variant === "video"}
+            onClick={() =>
+              question &&
+              void onSave(
+                question,
+                languages[question.id] ||
+                  savedLanguage(question) ||
+                  defaultLanguage,
+              )
+            }
+          >
+            {busy
+              ? "Saving…"
+              : `Save ${variant === "coding" ? "answer" : "recording"}`}
+          </button>
+        </section>
+        <section className={styles.panel}>
+          <h2>Submit assessment?</h2>
+          <p>
+            Submission applies to this instance only. Saved responses would be
+            locked for evaluation. This is separate from a hiring decision.
+          </p>
+          <button
+            type="button"
+            className={s.primary}
+            disabled={busy || !canEdit}
+            onClick={onSubmit}
+          >
+            Review submission
+          </button>
+        </section>
+      </div>
+    </div>
+  );
+}
+/** Candidate-safe question projections only; unreleased grading evidence is never shown. */
 export function CandidateAssessment({
   id,
   variant = "questions",
@@ -277,7 +498,6 @@ export function CandidateAssessment({
               : "Review the questions and your saved responses for this assessment instance."
         }
       />
-
       <ApiFeedback error={actionError} />
       {message && <p role="status">{message}</p>}
       <BusyState
@@ -368,7 +588,14 @@ export function CandidateAssessment({
               active={attemptData?.status === "in_progress"}
             />
           </aside>
-          <div>
+          <AssessmentTelemetry
+            key={attemptData?.id}
+            attemptId={
+              canEdit && questions.some((question) => question.responseFormat === "code")
+                ? attemptData?.id
+                : undefined
+            }
+          >
             {questions.length === 0 ? (
               <section className={styles.panel}>
                 <h2>No questions are attached to this attempt</h2>
@@ -525,7 +752,7 @@ export function CandidateAssessment({
               Responses save after you pause typing. You can also save progress
               at any time. Review all questions before submitting.
             </p>
-          </div>
+          </AssessmentTelemetry>
         </div>
         ))}
       <div className={s.actions}>

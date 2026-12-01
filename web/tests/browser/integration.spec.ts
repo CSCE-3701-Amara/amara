@@ -115,6 +115,7 @@ test("feed filters use handler query names and cursor pagination preserves filte
   await page
     .getByRole("searchbox", { name: "Search job titles" })
     .fill("C++ & React");
+  await page.getByLabel("Company", { exact: true }).fill("Cairo Labs");
   await page.getByLabel("Employment type").selectOption("remote full-time");
   await page.getByRole("button", { name: "Search jobs", exact: true }).click();
   await expect.poll(() => queries.at(-1)?.get("title")).toBe("C++ & React");
@@ -125,7 +126,11 @@ test("feed filters use handler query names and cursor pagination preserves filte
     .getByRole("button", { name: "Load more opportunities", exact: true })
     .click();
   await expect.poll(() => queries.at(-1)?.get("cursor")).toBe(cursor);
+  expect(queries.at(-1)?.get("company")).toBe("Cairo Labs");
   expect(queries.at(-1)?.get("employment_type")).toBe("remote full-time");
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await expect.poll(() => queries.at(-1)?.toString()).toBe("limit=20");
+  await expect(page.getByLabel("Company", { exact: true })).toHaveValue("");
 });
 
 test("apply displays backend rejection and only reports submission after success", async ({
@@ -133,6 +138,9 @@ test("apply displays backend rejection and only reports submission after success
 }) => {
   await page.route("**/v1/jobs/feed*", (route) =>
     route.fulfill({ json: { items: [job] } }),
+  );
+  await page.route("**/v1/candidate/job-interests", (route) =>
+    route.fulfill({ json: { saved_posting_ids: [], followed_company_ids: [] } }),
   );
   let calls = 0;
   await page.route(`**/v1/jobs/${jobId}/apply`, (route) => {
@@ -156,7 +164,8 @@ test("apply displays backend rejection and only reports submission after success
             posting_id: jobId,
             status: "screened_out",
             screened_out: true,
-            failed_amarat: ["React"],
+            failed_amarat: [],
+            failed_screening_criteria: ["This role requires at least 3 years of experience."],
           },
         });
   });
@@ -173,6 +182,7 @@ test("apply displays backend rejection and only reports submission after success
   await expect(page.getByRole("status")).toContainText(
     "did not pass initial screening",
   );
+  await expect(page.getByText("This role requires at least 3 years of experience.")).toBeVisible();
 });
 
 test("application history reads the camelCase data envelope and private details", async ({
@@ -215,6 +225,26 @@ test("application history reads the camelCase data envelope and private details"
   await expect(page.getByText("Thank you for applying.")).toBeVisible();
 });
 
+test("hiring managers can filter posting applications and read failed screening criteria", async ({ page }) => {
+  await page.route(`**/v1/jobs/${jobId}/applications?*`, (route) => {
+    const filtered = new URL(route.request().url()).searchParams.get("screenedOut") === "true";
+    return route.fulfill({
+      json: {
+        data: filtered ? [{
+          application: { id: applicationId, referenceNumber: 41, status: "screened_out", screenedOut: true, identityHidden: true },
+          screeningSummary: "This role requires at least 3 years of experience.",
+        }] : [],
+        pagination: { limit: 20, offset: 0, total: filtered ? 1 : 0 },
+      },
+    });
+  });
+  await page.goto(`/employer/jobs/${jobId}/applications`);
+  await page.getByRole("checkbox", { name: "Screened-out applications only" }).check();
+  await expect(page.getByRole("row", { name: /Candidate 41/ })).toContainText(
+    "This role requires at least 3 years of experience.",
+  );
+});
+
 test("posting writes use backend field names and lifecycle deletion accepts 204", async ({
   page,
 }) => {
@@ -236,19 +266,24 @@ test("posting writes use backend field names and lifecycle deletion accepts 204"
       json: { detail: "No pipeline", code: "pipeline_not_found" },
     }),
   );
+  await page.route("**/v1/job-posting-taxonomies/job-grades", (route) =>
+    route.fulfill({ json: { values: [{ id: jobId, code: "junior", label: "Junior" }] } }),
+  );
+  await page.route("**/v1/job-posting-taxonomies/job-types", (route) =>
+    route.fulfill({ json: { values: [{ id: moduleId, code: "remote full-time", label: "Remote full-time" }] } }),
+  );
   await page.goto("/employer/jobs/new");
   await page.getByLabel("Job title", { exact: true }).fill("Frontend Engineer");
-  await page.getByLabel("Seniority level").fill("junior");
+  await page.getByLabel("Seniority level").selectOption({ label: "Junior" });
   await page.getByLabel("Employment type").selectOption("remote full-time");
-  await page
-    .getByLabel("Required skills (amarat), one per line")
-    .fill("React\nTypeScript");
+  await page.getByLabel("Minimum years of experience").fill("3");
   await page.getByRole("button", { name: "Create draft", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/employer/jobs/${jobId}$`));
   expect(saved).toMatchObject({
     seniority_level: "junior",
     employment_type: "remote full-time",
-    amarat: [{ title: "React" }, { title: "TypeScript" }],
+    minimum_years_of_experience: 3,
+    amarat: [],
   });
   expect(saved).not.toHaveProperty("company_id");
   expect(saved).not.toHaveProperty("seniorityLevel");

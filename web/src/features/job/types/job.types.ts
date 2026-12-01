@@ -1,8 +1,14 @@
-export type EmploymentType =
-  | "on-site full-time"
-  | "on-site part-time"
-  | "remote full-time"
-  | "remote part-time";
+export type EmploymentType = string;
+export type TaxonomyKind = "job-grades" | "job-types";
+export interface TaxonomyValue {
+  id: string;
+  code: string;
+  label: string;
+  retiredAt?: string;
+}
+export interface TaxonomyList {
+  values: TaxonomyValue[];
+}
 export interface PostingInput {
   title: string;
   description?: string | null;
@@ -18,6 +24,7 @@ export interface PostingInput {
   application_opening?: string | null;
   application_deadline?: string | null;
   max_applications?: number | null;
+  minimum_years_of_experience?: number | null;
   finalist_target?: number | null;
   requirements: {
     id?: string;
@@ -53,4 +60,5 @@ export interface ApplicationSubmission {
   submitted_at: string;
   screened_out: boolean;
   failed_amarat: string[] | null;
+  failed_screening_criteria?: string[] | null;
 }
