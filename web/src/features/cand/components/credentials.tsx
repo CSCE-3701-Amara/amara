@@ -12,13 +12,9 @@ interface Credential {
   awardedAt: string;
 }
 
-export function CandidateCredentials({ showSkills = false }: { showSkills?: boolean }) {
+export function CandidateCredentials({ showAmaraHeading = false }: { showAmaraHeading?: boolean }) {
   const { data, loading, error, reload } = useApiResource<{ data: Credential[] }>("/v1/candidates/me/credentials");
   const credentials = data?.data ?? [];
-  const skills = new Map<string, string>();
-  for (const { skill } of credentials) {
-    if (!skills.has(skill.toLowerCase())) skills.set(skill.toLowerCase(), skill);
-  }
 
   return (
     <>
@@ -26,15 +22,7 @@ export function CandidateCredentials({ showSkills = false }: { showSkills?: bool
       <ApiFeedback error={error} retry={reload} />
       {data && (
         <>
-          {showSkills && (
-            <section>
-              <h3>Verified skills</h3>
-              {skills.size ? (
-                <ul>{Array.from(skills.values(), (skill) => <li key={skill}>{skill}</li>)}</ul>
-              ) : <p>No verified skills yet.</p>}
-            </section>
-          )}
-          {showSkills && <h3>Earned Amarat</h3>}
+          {showAmaraHeading && <h3>Earned Amarat</h3>}
           {credentials.length ? (
             <ul>
               {credentials.map((credential) => (

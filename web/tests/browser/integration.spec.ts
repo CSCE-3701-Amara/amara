@@ -194,6 +194,31 @@ test("apply displays backend rejection and only reports submission after success
   await expect(page.getByText("This role requires at least 3 years of experience.")).toBeVisible();
 });
 
+test("dynamic resume represents skills through earned Amarat without verification labels", async ({
+  page,
+}) => {
+  await page.route("**/v1/candidates/me", (route) =>
+    route.fulfill({ json: { id: applicationId, name: "Candidate Example" } }),
+  );
+  await page.route("**/v1/candidates/me/credentials", (route) =>
+    route.fulfill({
+      json: {
+        data: [{
+          id: moduleId,
+          name: "Go fundamentals",
+          skill: "Go",
+          crest: "gold",
+          awardedAt: "2026-11-01T09:00:00Z",
+        }],
+      },
+    }),
+  );
+  await page.goto("/candidate/profile/resume");
+  await expect(page.getByRole("heading", { name: "Earned Amarat" })).toBeVisible();
+  await expect(page.getByText("Verified skills", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Go · Crest gold", { exact: true })).toBeVisible();
+});
+
 test("application history reads the camelCase data envelope and private details", async ({
   page,
 }) => {
@@ -285,6 +310,8 @@ test("posting writes use backend field names and lifecycle deletion accepts 204"
   await page.getByLabel("Job title", { exact: true }).fill("Frontend Engineer");
   await page.getByLabel("Seniority level").selectOption({ label: "Junior" });
   await page.getByLabel("Employment type").selectOption("remote full-time");
+  await expect(page.getByLabel("Application start date")).toHaveAttribute("required", "");
+  await page.getByLabel("Application start date").fill("2026-12-02T09:00");
   await page.getByLabel("Minimum years of experience").fill("3");
   await page.getByRole("button", { name: "Create draft", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/employer/jobs/${jobId}$`));
@@ -294,6 +321,7 @@ test("posting writes use backend field names and lifecycle deletion accepts 204"
     minimum_years_of_experience: 3,
     amarat: [],
   });
+  expect(saved).toHaveProperty("application_opening");
   expect(saved).not.toHaveProperty("company_id");
   expect(saved).not.toHaveProperty("seniorityLevel");
   page.on("dialog", (dialog) => dialog.accept());

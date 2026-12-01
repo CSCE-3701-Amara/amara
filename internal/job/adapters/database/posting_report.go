@@ -17,28 +17,62 @@ func NewPostingReportRepository(pool *pgxpool.Pool) *PostingReportRepository {
 	return &PostingReportRepository{pool: pool}
 }
 
-func (r *PostingReportRepository) CountByStatus(ctx context.Context) (map[string]int64, error) {
+func (r *PostingReportRepository) Load(ctx context.Context) (domain.AdminReport, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT COALESCE(status, $1), COUNT(*)
+		SELECT 'postings' AS category, COALESCE(status, $1) AS status, COUNT(*)
 		FROM job_postings
 		WHERE deleted_at IS NULL
-		GROUP BY 1`, domain.PostingDraft)
+		GROUP BY 2
+		UNION ALL
+		SELECT 'applications', COALESCE(status, 'unknown'), COUNT(*)
+		FROM applications
+		GROUP BY 2
+		UNION ALL
+		SELECT 'companyRegistrations', status, COUNT(*)
+		FROM auth_company_registration_requests
+		GROUP BY status
+		UNION ALL
+		SELECT 'accounts', 'companies', COUNT(*)
+		FROM companies
+		WHERE deleted_at IS NULL
+		UNION ALL
+		SELECT 'accounts', 'candidates', COUNT(*)
+		FROM candidates
+		WHERE deleted_at IS NULL
+		UNION ALL
+		SELECT 'accounts', 'interviewers', COUNT(*)
+		FROM interviewers
+		WHERE deleted_at IS NULL`, domain.PostingDraft)
 	if err != nil {
-		return nil, fmt.Errorf("query posting status counts: %w", err)
+		return domain.AdminReport{}, fmt.Errorf("query administrative report: %w", err)
 	}
 	defer rows.Close()
 
-	counts := make(map[string]int64)
+	report := domain.AdminReport{
+		CountsByStatus:                    make(map[string]int64),
+		ApplicationCountsByStatus:         make(map[string]int64),
+		CompanyRegistrationCountsByStatus: make(map[string]int64),
+		AccountCounts:                     make(map[string]int64),
+	}
 	for rows.Next() {
-		var status string
+		var category, status string
 		var count int64
-		if err := rows.Scan(&status, &count); err != nil {
-			return nil, fmt.Errorf("scan posting status count: %w", err)
+		if err := rows.Scan(&category, &status, &count); err != nil {
+			return domain.AdminReport{}, fmt.Errorf("scan administrative report: %w", err)
 		}
-		counts[status] = count
+		switch category {
+		case "postings":
+			report.CountsByStatus[status] = count
+		case "applications":
+			report.ApplicationCountsByStatus[status] = count
+		case "companyRegistrations":
+			report.CompanyRegistrationCountsByStatus[status] = count
+		case "accounts":
+			report.AccountCounts[status] = count
+		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("read posting status counts: %w", err)
+		return domain.AdminReport{}, fmt.Errorf("read administrative report: %w", err)
 	}
-	return counts, nil
+	return report, nil
 }

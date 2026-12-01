@@ -116,8 +116,7 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("create verification handler: %w", err)
 	}
-	companyRegistration, err := authapplication.NewCompanyRegistrationService(authRepo, passwordChecker,
-		cfg.Environment == "development" && os.Getenv("AUTH_AUTO_APPROVE_COMPANIES") == "true")
+	companyRegistration, err := authapplication.NewCompanyRegistrationService(authRepo, passwordChecker)
 	if err != nil {
 		return fmt.Errorf("create company registration service: %w", err)
 	}

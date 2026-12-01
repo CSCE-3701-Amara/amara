@@ -424,7 +424,6 @@ func (r *RegistrationRepository) CreateCompanyRegistration(ctx context.Context, 
 	defer tx.Rollback(ctx)
 	row, err := queries.CreateCompanyRegistration(ctx, sqlc.CreateCompanyRegistrationParams{
 		CompanyName: record.CompanyName, RegistrationNumber: record.RegistrationNumber,
-		AutoApprove:   record.AutoApprove,
 		RequesterName: pgtype.Text{String: record.RequesterName, Valid: record.RequesterName != ""},
 		Email:         record.Email, PasswordHash: record.PasswordHash, Salt: record.Salt,
 		CreatedAt: pgtype.Timestamp{Time: record.CreatedAt, Valid: true},

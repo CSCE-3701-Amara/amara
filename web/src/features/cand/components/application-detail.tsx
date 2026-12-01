@@ -25,6 +25,18 @@ import type { ApplicationDetail as ApplicationDetailData } from "../types/cand.t
 import type { Interview } from "@/shared/lib/contract.types";
 import { assessmentNavigation } from "../lib/assessment-navigation";
 import styles from "./candidate.module.css";
+
+function assessmentSummary(instance: AssessmentInstance, results?: AssessmentResult[]) {
+  const result = results?.find((item) => item.assessment_id === instance.id);
+  if (result?.outcome) {
+    return `${result.outcome.passed ? "Passed" : "Failed"}${result.score != null ? ` · ${result.score}/100` : ""}`;
+  }
+  if (result?.status === "evaluated") {
+    return "Evaluation complete · result not released";
+  }
+  return instance.status.replaceAll("_", " ");
+}
+
 /** Application detail uses the existing ownership-checked candidate read handler. */
 export function ApplicationDetail({
   id,
@@ -243,6 +255,7 @@ export function ApplicationDetail({
               )}
               <h3>Assessments</h3>
               <BusyState loading={assessments.loading} />
+              <BusyState loading={results.loading} />
               <ApiFeedback
                 error={assessments.error}
                 retry={assessments.reload}
@@ -251,7 +264,7 @@ export function ApplicationDetail({
               {assessments.data?.map((instance) => (
                 <p key={instance.id}>
                   {assessmentLink(instance)} ·{" "}
-                  {instance.status.replaceAll("_", " ")}
+                  {assessmentSummary(instance, results.data?.items)}
                 </p>
               ))}
               {legacyResults.map((result, index) => (
@@ -261,7 +274,10 @@ export function ApplicationDetail({
                   </Link>
                 </p>
               ))}
-              {assessments.data?.length === 0 && results.data?.items.length === 0 && (
+              {assessments.data?.length === 0 &&
+                results.data?.items.length === 0 &&
+                !assessments.loading &&
+                !results.loading && (
                 <p>No assessments assigned.</p>
               )}
               <h3>Interviews</h3>

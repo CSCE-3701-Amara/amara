@@ -132,6 +132,14 @@ function PostingForm({
       );
       return;
     }
+    if (!initial && !body.application_opening) {
+      setInvalidField("application_opening");
+      event.currentTarget
+        .querySelector<HTMLInputElement>('[name="application_opening"]')
+        ?.focus();
+      setError(new Error("Choose an application start date."));
+      return;
+    }
     if (!body.title || !body.seniority_level) {
       setError(
         new Error(
@@ -170,7 +178,7 @@ function PostingForm({
       aria-busy={busy}
     >
       <p>
-        Title, seniority level, employment type, and required skills are
+        Title, seniority level, employment type, and application start date are
         required.
       </p>
       <h2>Role details</h2>
@@ -245,10 +253,15 @@ function PostingForm({
           </label>
         ))}
         <label className={e.field}>
-          Applications open
+          Application start date
           <input
             name="application_opening"
             type="datetime-local"
+            required={!initial}
+            aria-invalid={invalidField === "application_opening" || undefined}
+            aria-describedby={
+              invalidField === "application_opening" ? errorId : undefined
+            }
             defaultValue={toDateTimeLocal(initial?.application_opening)}
           />
         </label>

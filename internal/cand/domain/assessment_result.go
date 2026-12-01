@@ -12,6 +12,7 @@ const (
 type AssessmentResult struct {
 	AssessmentID string
 	Status       AssessmentEvaluationStatus
+	Score        *int32
 	Outcome      *AssessmentOutcome
 	Feedback     *AssessmentFeedback
 	SubmittedAt  *time.Time
