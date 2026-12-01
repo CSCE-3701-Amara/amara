@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { PostingPreview } from "./posting-preview";
 import { useRouter } from "next/navigation";
-import { useId, useRef, useState, type FormEvent } from "react";
+import { useCallback, useId, useRef, useState, type FormEvent } from "react";
 import { resourceId } from "@/shared/lib/api-client";
 import { useApiResource } from "@/shared/lib/use-api-resource";
 import { useUnsavedChanges } from "@/shared/lib/use-unsaved-changes";
@@ -39,6 +39,7 @@ function PostingForm({
   const [message, setMessage] = useState("");
   const pending = useRef(false);
   const errorId = useId();
+  const skillsHelpId = useId();
   const [invalidField, setInvalidField] = useState("");
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -260,9 +261,14 @@ function PostingForm({
         <textarea
           name="amarat"
           required
+          aria-describedby={skillsHelpId}
           defaultValue={initial?.amarat.map((item) => item.title).join("\n")}
           placeholder={"React\nTypeScript"}
         />
+        <span id={skillsHelpId} className={s.muted}>
+          Matched by skill name against each candidate’s profile when they
+          apply.
+        </span>
       </label>
       <div className={e.grid}>
         <label className={e.field}>
@@ -402,7 +408,12 @@ export function PostingEditor({ id }: { id?: string }) {
     id ? `/v1/jobs/${resourceId(id)}` : null,
   );
   const [unsaved, setUnsaved] = useState(false);
-  useUnsavedChanges(unsaved);
+  const [formRevision, setFormRevision] = useState(0);
+  const discardEdits = useCallback(() => {
+    setUnsaved(false);
+    setFormRevision((revision) => revision + 1);
+  }, []);
+  useUnsavedChanges(unsaved, discardEdits);
   // Keep showing the last loaded posting while it reloads after a save or a
   // status change; unmounting the form would discard what the user typed.
   const [lastPosting, setLastPosting] = useState<Posting>();
@@ -414,7 +425,6 @@ export function PostingEditor({ id }: { id?: string }) {
     return <PostingPreview id={id} review />;
   return (
     <>
-      <Link href="/employer/jobs">Back to postings</Link>
       <ProductHeading
         title={id ? "Edit job posting" : "Create job posting"}
         description={
@@ -428,7 +438,7 @@ export function PostingEditor({ id }: { id?: string }) {
       <ApiFeedback error={posting.error} retry={posting.reload} />
       {(!id || current) && (
         <PostingForm
-          key={current?.id || "new"}
+          key={`${current?.id || "new"}:${formRevision}`}
           initial={current}
           onSaved={posting.reload}
           onDirtyChange={setUnsaved}
