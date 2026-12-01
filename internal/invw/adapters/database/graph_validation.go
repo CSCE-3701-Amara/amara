@@ -196,8 +196,8 @@ func firstAssessmentStages(graph domain.Graph) map[string]bool {
 			}
 		}
 	}
-	queue := make([]state, 0, len(graph.Stages)*2)
-	visited := make(map[state]bool, len(graph.Stages)*2)
+	queue := make([]state, 0, len(graph.Stages))
+	visited := make(map[state]bool, len(graph.Stages))
 	for _, stage := range graph.Stages {
 		if indegree[stage.ID] == 0 {
 			root := state{id: stage.ID}
