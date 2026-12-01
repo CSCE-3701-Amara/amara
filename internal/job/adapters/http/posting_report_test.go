@@ -15,6 +15,7 @@ import (
 	authdomain "github.com/CSCE-3701-Amara/amara/internal/auth/domain"
 	authports "github.com/CSCE-3701-Amara/amara/internal/auth/ports"
 	"github.com/CSCE-3701-Amara/amara/internal/job/application"
+	jobdomain "github.com/CSCE-3701-Amara/amara/internal/job/domain"
 )
 
 type postingReportSessionValidator struct{}
@@ -32,13 +33,13 @@ func (postingReportSessionValidator) ValidateSession(_ context.Context, token st
 
 type postingReportStore struct {
 	calls  int
-	counts map[string]int64
+	report jobdomain.AdminReport
 	err    error
 }
 
-func (s *postingReportStore) CountByStatus(context.Context) (map[string]int64, error) {
+func (s *postingReportStore) Load(context.Context) (jobdomain.AdminReport, error) {
 	s.calls++
-	return s.counts, s.err
+	return s.report, s.err
 }
 
 func TestPostingReportHTTP(t *testing.T) {
@@ -54,7 +55,12 @@ func TestPostingReportHTTP(t *testing.T) {
 		{name: "aggregate failed", session: "admin", wantStatus: http.StatusInternalServerError, wantCalls: 1, reportError: errors.New("database unavailable"), wantError: "posting_report_unavailable"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			store := &postingReportStore{counts: map[string]int64{"published": 3}, err: tc.reportError}
+			store := &postingReportStore{report: jobdomain.AdminReport{
+				CountsByStatus:                    map[string]int64{"published": 3},
+				ApplicationCountsByStatus:         map[string]int64{"admitted": 2},
+				CompanyRegistrationCountsByStatus: map[string]int64{"pending_review": 1},
+				AccountCounts:                     map[string]int64{"companies": 4},
+			}, err: tc.reportError}
 			router := gin.New()
 			handler := NewPostingReportHandler(application.NewPostingReport(store), authhttp.SystemAdminAuth(postingReportSessionValidator{}))
 			handler.RegisterRoutes(router.Group("/v1"))
@@ -71,9 +77,12 @@ func TestPostingReportHTTP(t *testing.T) {
 			}
 
 			var body struct {
-				CountsByStatus map[string]int64 `json:"countsByStatus"`
-				Code           string           `json:"code"`
-				Error          struct {
+				CountsByStatus                    map[string]int64 `json:"countsByStatus"`
+				ApplicationCountsByStatus         map[string]int64 `json:"applicationCountsByStatus"`
+				CompanyRegistrationCountsByStatus map[string]int64 `json:"companyRegistrationCountsByStatus"`
+				AccountCounts                     map[string]int64 `json:"accountCounts"`
+				Code                              string           `json:"code"`
+				Error                             struct {
 					Code string `json:"code"`
 				} `json:"error"`
 			}
@@ -87,7 +96,11 @@ func TestPostingReportHTTP(t *testing.T) {
 				return
 			}
 			want := map[string]int64{"draft": 0, "published": 3, "archived": 0}
-			if !maps.Equal(body.CountsByStatus, want) || response.Header().Get("Cache-Control") != "no-store" {
+			if !maps.Equal(body.CountsByStatus, want) ||
+				body.ApplicationCountsByStatus["admitted"] != 2 || body.ApplicationCountsByStatus["screened_out"] != 0 ||
+				body.CompanyRegistrationCountsByStatus["pending_review"] != 1 || body.CompanyRegistrationCountsByStatus["approved"] != 0 ||
+				body.AccountCounts["companies"] != 4 || body.AccountCounts["candidates"] != 0 ||
+				response.Header().Get("Cache-Control") != "no-store" {
 				t.Fatalf("unexpected report response: %v, %s", response.Header(), response.Body)
 			}
 		})

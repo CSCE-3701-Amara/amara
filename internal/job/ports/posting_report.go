@@ -1,8 +1,12 @@
 package ports
 
-import "context"
+import (
+	"context"
 
-// PostingReportRepository counts non-deleted postings by their stored status.
+	"github.com/CSCE-3701-Amara/amara/internal/job/domain"
+)
+
+// PostingReportRepository loads cross-company administrative metrics.
 type PostingReportRepository interface {
-	CountByStatus(context.Context) (map[string]int64, error)
+	Load(context.Context) (domain.AdminReport, error)
 }

@@ -9,59 +9,96 @@ import {
 } from "@/shared/ui/product-ui";
 import styles from "./posting-report.module.css";
 
-type PostingReport = { countsByStatus: Record<string, number> };
+type AdminReport = {
+  countsByStatus: Record<string, number>;
+  applicationCountsByStatus: Record<string, number>;
+  companyRegistrationCountsByStatus: Record<string, number>;
+  accountCounts: Record<string, number>;
+};
 
-const requiredStatuses = ["draft", "published", "archived"];
+const requiredPostings = ["draft", "published", "archived"];
+const requiredApplications = ["admitted", "screened_out"];
+const requiredRegistrations = ["pending_review", "approved", "rejected"];
+const requiredAccounts = ["companies", "candidates", "interviewers"];
 
 function statusLabel(status: string) {
   return status.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
-function isPostingReport(value: PostingReport | undefined): value is PostingReport {
-  if (!value || !value.countsByStatus || typeof value.countsByStatus !== "object") return false;
-  return requiredStatuses.every((status) => Number.isSafeInteger(value.countsByStatus[status]) && value.countsByStatus[status] >= 0)
-    && Object.values(value.countsByStatus).every((count) => Number.isSafeInteger(count) && count >= 0);
+function isCountMap(value: unknown): value is Record<string, number> {
+  return !!value
+    && typeof value === "object"
+    && Object.values(value).every((count) => Number.isSafeInteger(count) && count >= 0);
+}
+
+function isAdminReport(value: AdminReport | undefined): value is AdminReport {
+  return !!value
+    && isCountMap(value.countsByStatus)
+    && isCountMap(value.applicationCountsByStatus)
+    && isCountMap(value.companyRegistrationCountsByStatus)
+    && isCountMap(value.accountCounts)
+    && requiredPostings.every((status) => status in value.countsByStatus)
+    && requiredApplications.every((status) => status in value.applicationCountsByStatus)
+    && requiredRegistrations.every((status) => status in value.companyRegistrationCountsByStatus)
+    && requiredAccounts.every((account) => account in value.accountCounts);
 }
 
 export function PostingReport() {
-  const report = useApiResource<PostingReport>("/v1/admin/reports/job-postings");
-  const counts = isPostingReport(report.data) ? report.data.countsByStatus : undefined;
-  const statuses = counts
-    ? [...new Set([...requiredStatuses, ...Object.keys(counts)])]
+  const report = useApiResource<AdminReport>("/v1/admin/reports/job-postings");
+  const data = isAdminReport(report.data) ? report.data : undefined;
+  const statusSections = data
+    ? [
+        { id: "posting-counts", title: "Postings by status", counts: data.countsByStatus },
+        { id: "application-counts", title: "Applications by status", counts: data.applicationCountsByStatus },
+        { id: "registration-counts", title: "Company registrations by status", counts: data.companyRegistrationCountsByStatus },
+      ]
     : [];
 
   return (
     <>
       <ProductHeading
-        title="Job posting report"
-        description="System administration · All companies"
+        title="Admin report"
+        description="System administration · Platform-wide analytics"
         gradient
         compact
         artwork={{ src: "/figma/admin.svg", width: 200.16, height: 138.96 }}
       />
       <p className={styles.description}>
-        Counts include non-deleted postings across every company. Draft, published,
-        and archived statuses are shown even when their count is zero.
+        Metrics summarize non-deleted accounts and postings, application outcomes,
+        and company registration decisions across the platform.
       </p>
       <BusyState loading={report.loading} />
       <ApiFeedback error={report.error} retry={report.reload} />
-      {counts && (
-        <section className={styles.section} aria-labelledby="posting-counts-heading">
-          <h2 id="posting-counts-heading">Postings by status</h2>
+      {data && (
+        <section className={styles.section} aria-labelledby="account-counts-heading">
+          <h2 id="account-counts-heading">Accounts</h2>
           <dl className={styles.metrics}>
-            {statuses.map((status) => (
-              <div key={status}>
-                <dt>{statusLabel(status)}</dt>
-                <dd>{counts[status] ?? 0}</dd>
+            {requiredAccounts.map((account) => (
+              <div key={account}>
+                <dt>{statusLabel(account)}</dt>
+                <dd>{data.accountCounts[account]}</dd>
               </div>
             ))}
           </dl>
         </section>
       )}
-      {!report.loading && !report.error && report.data && !counts && (
+      {statusSections.map((section) => (
+        <section className={styles.section} key={section.id} aria-labelledby={`${section.id}-heading`}>
+          <h2 id={`${section.id}-heading`}>{section.title}</h2>
+          <dl className={styles.metrics}>
+            {Object.keys(section.counts).map((status) => (
+              <div key={status}>
+                <dt>{statusLabel(status)}</dt>
+                <dd>{section.counts[status]}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      ))}
+      {!report.loading && !report.error && report.data && !data && (
         <EmptyState
           title="Report data unavailable"
-          description="The server returned counts in an unexpected format. Try loading the report again."
+          description="The server returned analytics in an unexpected format. Try loading the report again."
         />
       )}
       <WorkspaceFooter />
