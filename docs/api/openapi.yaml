@@ -4790,6 +4790,39 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /v1/applications/{applicationId}/assessments/results:
+    parameters:
+      - $ref: '#/components/parameters/ApplicationId'
+    get:
+      summary: List assessment results for an application
+      operationId: listApplicationAssessmentResults
+      tags:
+        - Assessments
+      description: Candidate-owned results. Evaluation status is available when grading finishes, but score,
+        PASS/FAIL outcome, and feedback are returned only after the result is disclosed under its release policy.
+      x-implementation-status: implemented
+      x-erd-entities:
+        - ASSESSMENT_RESULTS
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Assessment results associated with the application.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CandidateAssessmentResultPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /v1/assessment-instances/{instanceId}:
     parameters:
       - $ref: '#/components/parameters/InstanceId'
@@ -8658,6 +8691,7 @@ components:
         application_opening:
           type: [string, 'null']
           format: date-time
+          description: Required when creating a posting. Legacy posting updates may retain a null value.
         application_deadline:
           type: [string, 'null']
           format: date-time
@@ -8768,6 +8802,7 @@ components:
         application_opening:
           type: [string, 'null']
           format: date-time
+          description: Required when creating a posting. Legacy posting updates may retain a null value.
         application_deadline:
           type: [string, 'null']
           format: date-time
@@ -11204,6 +11239,57 @@ components:
         - reason
       description: At least one timing change is required. Only a started, unsubmitted assessment may be extended;
         newDeadline must move forward. Record actor, old/new timing and reason.
+
+    CandidateAssessmentResultPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CandidateAssessmentResult'
+
+    CandidateAssessmentResult:
+      type: object
+      additionalProperties: false
+      required: [assessment_id, status]
+      properties:
+        assessment_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [pending, evaluated]
+        score:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 100
+          description: Present only after result disclosure.
+        outcome:
+          type: object
+          additionalProperties: false
+          required: [passed]
+          properties:
+            passed:
+              type: boolean
+          description: Present only after result disclosure.
+        feedback:
+          type: object
+          description: Present only when feedback disclosure is approved.
+          properties:
+            text:
+              type: string
+            strengths:
+              type: array
+              items:
+                type: string
+            areas_for_improvement:
+              type: array
+              items:
+                type: string
+            ai_generated:
+              type: boolean
 
     AssessmentResult:
       type: object

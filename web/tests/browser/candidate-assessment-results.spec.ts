@@ -23,6 +23,7 @@ for (const released of [false, true]) {
                 status: "evaluated",
                 ...(released
                   ? {
+                      score: 62,
                       outcome: { passed: false },
                       feedback: {
                         text: "Explain the tradeoffs in your solution.",
@@ -40,6 +41,14 @@ for (const released of [false, true]) {
 
     const resultPath = `/candidate/assessments/${instance}?state=result&application=${ids.application}`;
     await page.goto(`/candidate/applications/${ids.application}`);
+    if (released) {
+      await expect(page.getByText(/Failed · 62\/100/)).toBeVisible();
+    } else {
+      await expect(
+        page.getByText(/Evaluation complete · result not released/),
+      ).toBeVisible();
+      await expect(page.getByText("62/100", { exact: true })).toHaveCount(0);
+    }
     await page
       .getByRole("link", { name: "View assessment result" })
       .and(page.locator(`a[href="${resultPath}"]`))
@@ -47,6 +56,7 @@ for (const released of [false, true]) {
     await expect(page).toHaveURL(resultPath);
     if (released) {
       await expect(page.getByText("Failed", { exact: true })).toBeVisible();
+      await expect(page.getByText("Score: 62/100", { exact: true })).toBeVisible();
       await expect(page.getByRole("heading", { name: "AI-generated feedback" })).toBeVisible();
       await expect(page.getByText("Explain the tradeoffs in your solution.")).toBeVisible();
     } else {

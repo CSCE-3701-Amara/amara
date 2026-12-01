@@ -92,7 +92,7 @@ func TestJobPostingTaxonomyAdministrationPostgres(t *testing.T) {
 		t.Fatalf("renamed public label missing: %s", body)
 	}
 
-	const postingBody = `{"title":"Role","seniority_level":"INTERIM","employment_type":"contract","amarat":[{"title":"Go"}]}`
+	const postingBody = `{"title":"Role","seniority_level":"INTERIM","employment_type":"contract","application_opening":"2026-12-01T10:00:00Z","amarat":[{"title":"Go"}]}`
 	var posting jobdomain.Posting
 	if err := json.Unmarshal(request(http.MethodPost, "/jobs", "company", postingBody, 201), &posting); err != nil || posting.ID == "" || posting.SeniorityLevel != "interim" || posting.EmploymentType != "contract" {
 		t.Fatalf("unexpected posting %+v (%v)", posting, err)

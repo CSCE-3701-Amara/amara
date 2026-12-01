@@ -37,7 +37,7 @@ export function DynamicResume() {
               ))}
             </ul>
           )}
-          <CandidateCredentials showSkills />
+          <CandidateCredentials showAmaraHeading />
         </article>
       )}
     </section>

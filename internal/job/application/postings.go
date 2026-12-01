@@ -18,7 +18,7 @@ func NewPostingManagement(repository ports.PostingManagementRepository) *Posting
 
 func (s *PostingManagement) Create(ctx context.Context, companyID string, posting domain.Posting) (domain.Posting, error) {
 	posting = posting.Normalized()
-	if err := posting.ValidateForSave(); err != nil {
+	if err := posting.ValidateForCreate(); err != nil {
 		return domain.Posting{}, err
 	}
 	return s.repository.Create(ctx, companyID, posting)
@@ -45,7 +45,7 @@ func (s *PostingManagement) Publish(ctx context.Context, companyID, id string) (
 	if err != nil {
 		return domain.Posting{}, err
 	}
-	if err := posting.ValidateForSave(); err != nil {
+	if err := posting.ValidateForCreate(); err != nil {
 		return domain.Posting{}, err
 	}
 	canPublish, err := s.repository.CompanyCanPublish(ctx, companyID)

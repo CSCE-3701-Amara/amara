@@ -27,6 +27,7 @@ export function AssessmentResultView({ result }: { result?: AssessmentResult }) 
           {result.outcome.passed ? "Passed" : "Failed"}
         </StatusBadge>
       )}
+      {result?.score != null && <p>Score: {result.score}/100</p>}
       {feedback && hasFeedback ? (
         <>
           <h3>{feedback.ai_generated ? "AI-generated feedback" : "Reviewer feedback"}</h3>
