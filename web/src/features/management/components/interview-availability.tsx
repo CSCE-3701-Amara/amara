@@ -4,11 +4,14 @@ import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { resourceId } from "@/shared/lib/api-client";
 import { useApiResource } from "@/shared/lib/use-api-resource";
+import { useUnsavedChanges } from "@/shared/lib/use-unsaved-changes";
 import type { InterviewPage } from "@/shared/lib/contract.types";
 import type { TimeSlot } from "@/features/cand/types/product.types";
 import { apiRequest } from "@/shared/lib/api-client";
 import { ApiFeedback, BusyState } from "@/shared/ui/workspace";
 import {
+  ConfirmDialog,
+  EmptyState,
   ProductHeading,
   WorkspaceFooter,
 } from "@/shared/ui/product-ui";
@@ -27,9 +30,13 @@ function toLocalInput(value: string): string {
 export function InterviewAvailability() {
   const params = useSearchParams();
   const [id, setId] = useState(params.get("interview") || "");
+  const [pendingInterview, setPendingInterview] = useState<string | null>(null);
   const interviews = useApiResource<InterviewPage>(
     "/v1/interviews?limit=100&offset=0",
   );
+  const pendingInterviews = interviews.data?.data.filter(
+    (row) => row.status === "pending_confirmation",
+  ) ?? [];
   const slots = useApiResource<TimeSlot[]>(
     id ? `/v1/interviews/${resourceId(id)}/availability` : null,
   );
@@ -41,12 +48,78 @@ export function InterviewAvailability() {
     startAt: toLocalInput(slot.startAt),
     endAt: toLocalInput(slot.endAt),
   }));
+  const savedDrafts = serverRows?.length ? serverRows : [emptySlot()];
   const drafts =
     draftState?.interviewId === id
       ? draftState.rows.length ? draftState.rows : [emptySlot()]
-      : serverRows?.length ? serverRows : [emptySlot()];
+      : savedDrafts;
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
+  const [saveMessage, setSaveMessage] = useState("");
+  const dirty = Boolean(
+    slots.data &&
+      draftState?.interviewId === id &&
+      JSON.stringify(drafts) !== JSON.stringify(savedDrafts),
+  );
+  useUnsavedChanges(dirty);
+
+  function selectInterview(nextId: string) {
+    setId(nextId);
+    setSaveError("");
+    setSaveMessage("");
+    setDraftState(null);
+  }
+
+  async function saveAvailability() {
+    if (!id) return;
+    setSaving(true);
+    setSaveError("");
+    setSaveMessage("");
+    try {
+      if (drafts.some((slot) => Boolean(slot.startAt) !== Boolean(slot.endAt))) {
+        throw new Error("Complete both the start and end time for every availability window.");
+      }
+      const completedSlots = drafts.filter((slot) => slot.startAt && slot.endAt);
+      for (const slot of completedSlots) {
+        const start = Date.parse(slot.startAt);
+        const end = Date.parse(slot.endAt);
+        if (!Number.isFinite(start) || !Number.isFinite(end)) {
+          throw new Error("Enter a valid start and end time for each availability window.");
+        }
+        if (end <= start) {
+          throw new Error("Each availability window must end after it starts.");
+        }
+      }
+      const availabilityRows = completedSlots.map((slot) => ({
+        startAt: new Date(slot.startAt).toISOString(),
+        endAt: new Date(slot.endAt).toISOString(),
+      }));
+      await apiRequest<TimeSlot[]>(
+        `/v1/interviews/${resourceId(id)}/availability`,
+        { method: "PUT", body: { slots: availabilityRows } },
+      );
+      setDraftState({
+        interviewId: id,
+        rows: availabilityRows.length
+          ? availabilityRows.map((slot) => ({
+              startAt: toLocalInput(slot.startAt),
+              endAt: toLocalInput(slot.endAt),
+            }))
+          : [emptySlot()],
+      });
+      setSaveMessage("Availability saved.");
+      slots.reload();
+    } catch (cause) {
+      setSaveError(
+        cause instanceof Error
+          ? cause.message
+          : "Availability could not be saved.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
     <>
       <ProductHeading
@@ -59,107 +132,143 @@ export function InterviewAvailability() {
         Interview
         <select
           value={id}
-          disabled={saving}
+          disabled={saving || interviews.loading}
           onChange={(event) => {
             const nextId = event.target.value;
-            setId(nextId);
-            setSaveError("");
-            if (!nextId) {
-              setDraftState(null);
-              return;
+            if (dirty) {
+              setPendingInterview(nextId);
+            } else {
+              selectInterview(nextId);
             }
-            setDraftState({ interviewId: nextId, rows: [emptySlot()] });
-            void apiRequest<TimeSlot[]>(`/v1/interviews/${resourceId(nextId)}/availability`)
-              .then((saved) => setDraftState((current) => current?.interviewId === nextId ? {
-                  interviewId: nextId,
-                  rows: saved.length ? saved.map((slot) => ({
-                    startAt: toLocalInput(slot.startAt),
-                    endAt: toLocalInput(slot.endAt),
-                  })) : [emptySlot()],
-                } : current))
-              .catch((cause) => setSaveError(cause instanceof Error ? cause.message : "Availability could not be loaded."));
           }}
         >
           <option value="">Choose an interview</option>
-          {interviews.data?.data.filter((row) => row.status === "pending_confirmation").map((row) => (
+          {pendingInterviews.map((row) => (
             <option key={row.id} value={row.id}>
               {row.anonymousIdentifier ? `Candidate ${row.anonymousIdentifier.slice(0, 8)}` : "Candidate"} · {row.stageName || "Interview"} · {row.id.slice(0, 8)}
             </option>
           ))}
         </select>
       </label>
+      <BusyState
+        loading={interviews.loading}
+        message="Loading interviews awaiting availability…"
+      />
       <ApiFeedback error={interviews.error} retry={interviews.reload} />
+      {!interviews.loading && !interviews.error && !pendingInterviews.length && (
+        <EmptyState
+          title="No interviews awaiting availability"
+          description="Assigned interviews appear here when the hiring team requests times from you."
+        >
+          <Link href="/interviewer/interviews">View your interviews</Link>
+        </EmptyState>
+      )}
       <GoogleCalendarConnection />
-      <BusyState loading={slots.loading} />
+      <BusyState loading={slots.loading} message="Loading saved availability…" />
       <ApiFeedback error={slots.error} retry={slots.reload} />
-      <section className={e.section}>
-        <h2>Your available times</h2>
-        {drafts.map((draft, index) => (
-          <fieldset className={e.grid} key={index}>
-            <legend>Availability window {index + 1}</legend>
-            {(["startAt", "endAt"] as const).map((key, i) => (
-              <label className={e.field} key={key}>
-                {i ? "Ends" : "Starts"}
-                <input
-                  type="datetime-local"
-                  value={draft[key]}
-                  onChange={(event) => setDraftState({
-                    interviewId: id,
-                    rows: drafts.map((row, j) => j === index
-                      ? { ...row, [key]: event.target.value }
-                      : row),
-                  })}
-                />
-              </label>
+      {!id && pendingInterviews.length > 0 && (
+        <EmptyState
+          title="Choose an interview"
+          description="Select an assigned interview to add or update the times you can meet."
+        />
+      )}
+      {id && !slots.loading && !slots.error && (
+        <>
+          <section className={e.section}>
+            <h2>Your available times</h2>
+            {!serverRows?.length && !draftState && (
+              <p>No times have been shared yet. Add the windows when you can meet.</p>
+            )}
+            {drafts.map((draft, index) => (
+              <fieldset className={e.grid} key={index} disabled={saving}>
+                <legend>Availability window {index + 1}</legend>
+                {(["startAt", "endAt"] as const).map((key, i) => (
+                  <label className={e.field} key={key}>
+                    {i ? "Ends" : "Starts"}
+                    <input
+                      type="datetime-local"
+                      value={draft[key]}
+                      onChange={(event) => {
+                        setSaveError("");
+                        setSaveMessage("");
+                        setDraftState({
+                          interviewId: id,
+                          rows: drafts.map((row, j) =>
+                            j === index
+                              ? { ...row, [key]: event.target.value }
+                              : row,
+                          ),
+                        });
+                      }}
+                    />
+                  </label>
+                ))}
+                {drafts.length > 1 && (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => {
+                      setSaveError("");
+                      setSaveMessage("");
+                      setDraftState({
+                        interviewId: id,
+                        rows: drafts.filter((_, j) => j !== index),
+                      });
+                    }}
+                  >
+                    Remove window
+                  </button>
+                )}
+              </fieldset>
             ))}
-            {drafts.length > 1 && <button type="button" onClick={() => setDraftState({ interviewId: id, rows: drafts.filter((_, j) => j !== index) })}>Remove window</button>}
-          </fieldset>
-        ))}
-        <div className={e.actions}>
-          <button
-            type="button"
-            onClick={() => setDraftState({ interviewId: id, rows: [...drafts, emptySlot()] })}
-          >
-            Add time interval
-          </button>
-        </div>
-      </section>
-      <section className={e.section}>
-        <h2>Scheduling</h2>
-        <p>
-          Candidates can choose a slot that matches the assigned interviewers’
-          common availability.
-        </p>
-      </section>
+            <div className={e.actions}>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => {
+                  setSaveError("");
+                  setSaveMessage("");
+                  setDraftState({ interviewId: id, rows: [...drafts, emptySlot()] });
+                }}
+              >
+                Add time interval
+              </button>
+            </div>
+          </section>
+          <section className={e.section}>
+            <h2>Scheduling</h2>
+            <p>
+              Candidates can choose a slot that matches the assigned interviewers’
+              common availability.
+            </p>
+          </section>
+        </>
+      )}
       <div className={e.actions}>
         <Link href="/interviewer/interviews">Cancel</Link>
-        <button className={e.primary} disabled={!id || saving || slots.loading} onClick={async () => {
-          setSaving(true); setSaveError("");
-          try {
-            if (drafts.some((slot) => Boolean(slot.startAt) !== Boolean(slot.endAt))) {
-              throw new Error("Complete both the start and end time for every availability window.");
-            }
-            const incomplete = drafts.filter((slot) => slot.startAt && slot.endAt).some((slot) => Date.parse(slot.endAt) <= Date.parse(slot.startAt));
-            if (incomplete) throw new Error("Each availability window must end after it starts.");
-            const availabilityRows = drafts.filter((slot) => slot.startAt && slot.endAt).map((slot) => ({ startAt: new Date(slot.startAt).toISOString(), endAt: new Date(slot.endAt).toISOString() }));
-            await apiRequest<TimeSlot[]>(`/v1/interviews/${resourceId(id)}/availability`, { method: "PUT", body: { slots: availabilityRows } });
-            setDraftState({
-              interviewId: id,
-              rows: availabilityRows.length ? availabilityRows.map((slot) => ({
-                startAt: toLocalInput(slot.startAt),
-                endAt: toLocalInput(slot.endAt),
-              })) : [emptySlot()],
-            });
-            slots.reload();
-          } catch (cause) {
-            setSaveError(cause instanceof Error ? cause.message : "Availability could not be saved.");
-          } finally { setSaving(false); }
-        }}>
-          {saving ? "Saving…" : "Save availability"}
-        </button>
+        {id && (
+          <button
+            className={e.primary}
+            disabled={saving || slots.loading || !!slots.error || !slots.data}
+            onClick={saveAvailability}
+          >
+            {saving ? "Saving…" : "Save availability"}
+          </button>
+        )}
       </div>
       {saveError && <p role="alert" className={e.error}>{saveError}</p>}
+      {saveMessage && <p role="status">{saveMessage}</p>}
       <WorkspaceFooter />
+      {pendingInterview !== null && (
+        <ConfirmDialog
+          title="Discard unsaved availability?"
+          description="Your changes to this interview have not been saved. Switching interviews will discard them."
+          confirmLabel="Discard changes"
+          intent="warning"
+          onConfirm={async () => selectInterview(pendingInterview)}
+          onClose={() => setPendingInterview(null)}
+        />
+      )}
     </>
   );
 }
