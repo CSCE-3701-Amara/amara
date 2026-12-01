@@ -22,9 +22,6 @@ func (r *PipelineRepository) ListingContext(ctx context.Context, company, postin
 	if err != nil {
 		return PipelineListingContext{}, pipelineError(err)
 	}
-	if result.Description == "" {
-		return PipelineListingContext{}, &domain.InvalidPipelineError{Reason: "Add a job description before drafting a pipeline from this listing."}
-	}
 	return result, nil
 }
 
@@ -36,7 +33,7 @@ func (r *PipelineRepository) ValidateDraftInterviewers(ctx context.Context, comp
 	err := r.pool.QueryRow(ctx, `
 		SELECT count(*) FROM interviewers
 		WHERE company_id=$1::uuid AND id::text=ANY($2::text[])
-			AND deleted_at IS NULL AND deactivated_at IS NULL`, company, interviewerIDs).Scan(&count)
+			AND account_status='active' AND deleted_at IS NULL AND deactivated_at IS NULL`, company, interviewerIDs).Scan(&count)
 	if err != nil {
 		return err
 	}

@@ -75,14 +75,13 @@ func (h *PipelineHandler) draftGraphWithAI(c *gin.Context) {
 		return
 	}
 	if len(modules) == 0 && len(input.InterviewerIDs) == 0 {
-		writeError(c, http.StatusUnprocessableEntity, "pipeline_components_required", "Create an assessment module or choose an active interviewer before generating a complete graph.")
+		writeError(c, http.StatusServiceUnavailable, "module_catalog_unavailable", "The starter assessment catalog is unavailable. Please try again after the catalog has been restored.")
 		return
 	}
 	if len(input.SeniorityLevels) == 0 {
 		postingLevel := strings.TrimSpace(listing.SeniorityLevel)
 		if postingLevel == "" || !validSeniorityLevels([]string{postingLevel}) {
-			writeError(c, http.StatusUnprocessableEntity, "seniority_levels_required", "Enter at least one seniority level or add a seniority level to the job listing.")
-			return
+			postingLevel = "Appropriate for the role described in the listing"
 		}
 		input.SeniorityLevels = []string{postingLevel}
 	}
@@ -180,6 +179,7 @@ func buildAIPipelineGraph(proposal ports.PipelineGraphProposal, available map[st
 				seenModules[moduleID] = struct{}{}
 			}
 			stage.ModuleIDs = append([]string(nil), draft.ModuleIDs...)
+			stage.GraderIDs = append([]string(nil), interviewerIDs...)
 		case domain.LiveInterviewStage:
 			if len(interviewerIDs) == 0 || len(draft.ModuleIDs) != 0 || len(draft.Competencies) == 0 || len(draft.Competencies) > 6 {
 				return domain.Graph{}, errors.New("AI interview stage is incomplete")

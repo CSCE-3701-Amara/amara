@@ -66,9 +66,16 @@ development OAuth callback and real booking checks, see
 AI assistance is disabled by default and only starts when `APP_ENV=development`.
 It uses Gemini 3.8 Flash for behavioral question drafts, coding-question
 recommendations, response-review suggestions, and complete pipeline graph
-drafts. Generated content remains a proposal until a person reviews it; graph
-drafting returns the whole connected graph to the editor without saving or
-publishing it.
+drafts. The pipeline editor’s “Create pipeline with AI” button creates and saves
+an unpublished graph using the job listing and shared starter assessments.
+Company modules, interviewers, and seniority overrides are optional. Review the
+generated graph and assign any required human graders before publishing.
+
+Apply `20261202000002_shared_assessment_catalog.sql` with the other migrations
+before deploying the API and frontend. It exposes the 24 seeded coding problems
+and 18 behavioral starters as shared, read-only assessment modules. Companies can
+use these modules directly or copy them into their workspace; company-private
+modules remain isolated. The shared catalog also supplies the coding problem library.
 
 Google's unpaid Gemini tier may use submitted prompts and responses to improve
 its products. Because this project requires a no-training processor, enable this

@@ -71,7 +71,7 @@ func (g *Gemini) DraftBehavioralQuestions(ctx context.Context, request ports.Beh
 
 func (g *Gemini) DraftPipeline(ctx context.Context, request ports.PipelineDraftRequest) (ports.PipelineGraphProposal, error) {
 	var result ports.PipelineGraphProposal
-	if err := g.generate(ctx, "Design a complete assessment pipeline graph from the job listing, seniority levels, and optional designer instructions. Use only the supplied company module IDs. Include live interview stages only when live_interview_available is true. Return 2 to 8 distinct stages and valid directed connections. Do not set scores, thresholds, rejection rules, pass/fail decisions, or interviewer identities; the application applies human-controlled manual advancement.", request, pipelineGraphSchema, &result); err != nil {
+	if err := g.generate(ctx, "Design a complete assessment pipeline graph from the job listing, seniority levels, and optional designer instructions. Use only the supplied module IDs, which include ready-to-use starter assessments and company modules. When the description or seniority is unspecified, use the job title to design a suitable initial draft. Include live interview stages only when live_interview_available is true. Return 2 to 8 distinct stages and valid directed connections. Choose assessments relevant to the role; do not add coding to nontechnical roles unless requested. Do not set scores, thresholds, rejection rules, pass/fail decisions, or interviewer identities; the application applies human-controlled manual advancement.", request, pipelineGraphSchema, &result); err != nil {
 		return ports.PipelineGraphProposal{}, err
 	}
 	return result, nil

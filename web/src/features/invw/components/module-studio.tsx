@@ -106,12 +106,12 @@ export function ModuleLibrary({
             ? "Coding problem library"
             : library
               ? "Copy module to company"
-              : "Company assessment modules"
+            : "Assessment modules"
         }
         description={
           problems
             ? "Browse approved problems and reuse them in company modules"
-            : "Assessment module library"
+            : "Ready-to-use assessments and your company modules"
         }
         compact
         artwork={
@@ -202,7 +202,7 @@ export function ModuleLibrary({
                         onClick={() => setSelected(module.id)}
                         aria-pressed={selected === module.id}
                       >
-                        {module.name}
+                        {module.name}{module.shared ? " · Starter" : ""}
                       </button>
                     </td>
                     <td>{kinds[module.type]}</td>

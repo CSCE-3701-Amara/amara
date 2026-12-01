@@ -31,6 +31,7 @@ type Module struct {
 	CompanyID  string  `json:"company_id"`
 	CopiedFrom *string `json:"copied_from_module_id,omitempty"`
 	Published  bool    `json:"published"`
+	Shared     bool    `json:"shared"`
 	Definition
 }
 

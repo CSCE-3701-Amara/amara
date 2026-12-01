@@ -1,17 +1,96 @@
 package http
 
 import (
+	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	authdomain "github.com/CSCE-3701-Amara/amara/internal/auth/domain"
+	authports "github.com/CSCE-3701-Amara/amara/internal/auth/ports"
 	"github.com/CSCE-3701-Amara/amara/internal/invw/adapters/database"
 	"github.com/CSCE-3701-Amara/amara/internal/invw/domain"
 	"github.com/CSCE-3701-Amara/amara/internal/invw/ports"
+	"github.com/CSCE-3701-Amara/amara/internal/testutil"
 	"github.com/gin-gonic/gin"
 )
+
+type starterPipelineAssistance struct {
+	ports.DisabledAssistance
+	request ports.PipelineDraftRequest
+}
+
+func (s *starterPipelineAssistance) DraftPipeline(_ context.Context, request ports.PipelineDraftRequest) (ports.PipelineGraphProposal, error) {
+	s.request = request
+	return ports.PipelineGraphProposal{
+		Summary: "Starter assessment pipeline",
+		Stages: []ports.PipelineStageProposal{
+			{Name: "Initial assessment", Type: domain.AssessmentStage, ModuleIDs: []string{request.AvailableModules[0].ID}},
+			{Name: "Follow-up assessment", Type: domain.AssessmentStage, ModuleIDs: []string{request.AvailableModules[1].ID}},
+		}, Links: []ports.PipelineLinkProposal{{FromIndex: 0, ToIndex: 1}},
+	}, nil
+}
+
+type starterPipelineSession string
+
+func (s starterPipelineSession) ValidateSession(context.Context, string) (authports.Identity, error) {
+	return authports.Identity{CompanyID: string(s), AccountType: authdomain.AccountTypeCompany}, nil
+}
+
+func TestPipelineAIDraftWorksWithoutCompanyModulesInterviewersOrSeniority(t *testing.T) {
+	pool := testutil.Postgres(t)
+	ctx := t.Context()
+	const company = "00000000-0000-0000-0000-000000000010"
+	const job = "00000000-0000-0000-0000-000000000020"
+	if _, err := pool.Exec(ctx, `INSERT INTO companies(id,email,password_hash,salt,legal_name)
+		VALUES($1::uuid,'ai-starter@example.test','','','AI Starter')`, company); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO job_postings(id,company_id,title) VALUES($1::uuid,$2::uuid,'Engineer')`, job, company); err != nil {
+		t.Fatal(err)
+	}
+	repository := database.NewPipelineRepository(pool)
+	draft, err := repository.Create(ctx, company, job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider := &starterPipelineAssistance{}
+	router := gin.New()
+	NewPipelineHandlerWithAssistance(repository, database.NewModuleRepository(pool), starterPipelineSession(company), provider).RegisterRoutes(router.Group("/v1"))
+	request := httptest.NewRequest(http.MethodPost, "/v1/jobs/"+job+"/pipeline/ai-draft", strings.NewReader(`{"confirmThirdPartyUse":true}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.AddCookie(&http.Cookie{Name: "amara_session", Value: "test-session"})
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
+	}
+	if len(provider.request.AvailableModules) != 42 || len(provider.request.SeniorityLevels) == 0 || provider.request.LiveInterviewAvailable {
+		t.Fatalf("incomplete automatic context: %+v", provider.request)
+	}
+	encoded, err := json.Marshal(provider.request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), "test_cases") || strings.Contains(string(encoded), "expected_output") {
+		t.Fatal("private test data was sent to AI")
+	}
+	var result struct {
+		Graph domain.Graph `json:"graph"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Graph.Stages) != 2 || len(result.Graph.Links) != 1 {
+		t.Fatalf("incomplete graph: %+v", result.Graph)
+	}
+	if saved, err := repository.GraphDraft(ctx, company, draft.VersionID); err != nil || saved != nil {
+		t.Fatalf("generation unexpectedly overwrote graph: %s, %v", saved, err)
+	}
+}
 
 func TestBuildAIPipelineGraphCreatesCompleteHumanControlledDraft(t *testing.T) {
 	moduleID := "00000000-0000-0000-0000-000000000010"

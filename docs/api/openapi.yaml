@@ -2877,7 +2877,7 @@ paths:
       operationId: listAssessmentModules
       tags:
         - Modules
-      description: Returns private drafts, published definitions, and locked copies owned by the authenticated company.
+      description: Returns the company’s private drafts, published definitions, locked copies, and shared read-only starter assessments.
       x-erd-entities:
         - MODULES
       security:
@@ -2942,7 +2942,7 @@ paths:
       operationId: listPublishedAssessmentModules
       tags:
         - Modules
-      description: Returns summaries of published modules available for copying across companies.
+      description: Returns published company modules and shared read-only starter assessments available for copying or direct use. Other companies’ private modules are excluded.
       x-erd-entities:
         - MODULES
       security:
@@ -3717,7 +3717,7 @@ paths:
       tags: [Pipelines]
       security:
         - SessionCookie: []
-      description: Uses the owned posting description, requested seniority levels, optional natural-language instructions, and company module summaries. The complete connected graph is validated and returned synchronously as an editor draft; this operation never saves or publishes it. Hiring advancement stays manual.
+      description: Uses the owned posting title and description, optional seniority levels and instructions, and company and shared starter module summaries. Missing seniority is inferred from the listing. No company modules or interviewers need to be created first. The complete connected graph is validated and returned synchronously; the editor saves it as an unpublished draft. This endpoint itself never saves or publishes it. Hiring advancement stays manual.
       requestBody:
         required: true
         content:
@@ -3725,7 +3725,7 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [seniorityLevels, interviewerIds, confirmThirdPartyUse]
+              required: [confirmThirdPartyUse]
               properties:
                 instructions: {type: string, maxLength: 1500}
                 seniorityLevels: {type: array, maxItems: 8, uniqueItems: true, items: {type: string, minLength: 1, maxLength: 80}}
@@ -9407,6 +9407,7 @@ components:
           type: string
           enum: [coding, programming_language, behavioral, recorded_video, english, aptitude]
         published: {type: boolean}
+        shared: {type: boolean, description: Read-only platform starter available to all companies.}
     ModuleAuthoringInput:
       type: object
       required: [name, type]
@@ -9527,9 +9528,10 @@ components:
           required: [id, company_id, published]
           properties:
             id: {type: string, format: uuid}
-            company_id: {type: string, format: uuid}
+            company_id: {type: string, description: Owning company UUID, or an empty string for a shared platform starter.}
             copied_from_module_id: {type: string, format: uuid}
             published: {type: boolean}
+            shared: {type: boolean}
     ModuleProblemReference:
       type: object
       required: [module_id, position]

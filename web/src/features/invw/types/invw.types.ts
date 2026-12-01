@@ -64,6 +64,7 @@ export interface AssessmentModule extends ModuleDefinition {
   company_id: string;
   copied_from_module_id?: string;
   published: boolean;
+  shared?: boolean;
 }
 export interface LibraryProblem extends ProblemReference {
   difficulty: string;
@@ -113,4 +114,4 @@ export interface PipelineStage {
 export type ModuleSummary = Pick<
   AssessmentModule,
   "id" | "name" | "description" | "type" | "published"
-> & { amaratTitles?: string[] };
+> & { amaratTitles?: string[]; shared?: boolean };

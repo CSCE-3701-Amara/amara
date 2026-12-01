@@ -35,6 +35,24 @@ function retainReferencedAmaras(
   };
 }
 
+async function generateAndSaveAIGraph(
+  pipeline: PipelineDraft,
+  revision = 0,
+  options = { seniorityLevels: [] as string[], instructions: "", interviewerIds: [] as string[] },
+) {
+  const result = await apiRequest<{ summary: string; graph: PipelineGraph }>(
+    `/v1/jobs/${resourceId(pipeline.postingId)}/pipeline/ai-draft`,
+    { method: "POST", body: { ...options, confirmThirdPartyUse: true } },
+  );
+  if (!Array.isArray(result.graph?.stages) || !Array.isArray(result.graph?.links))
+    throw new Error("Gemini returned an incomplete graph.");
+  const saved = await apiRequest<PipelineGraph>(
+    `/v1/pipeline-versions/${resourceId(pipeline.versionId)}/graph`,
+    { method: "PUT", body: { ...result.graph, revision } },
+  );
+  return { summary: result.summary, graph: saved };
+}
+
 export function DagEditor({
   postingId,
   onChanged,
@@ -48,17 +66,21 @@ export function DagEditor({
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error>();
-  async function create() {
+  const assistance = useApiResource<{ pipelineGraphDrafting: boolean }>(
+    pipeline.error?.status === 404 ? "/v1/modules/bank/assistance-capabilities" : null,
+  );
+  async function create(withAI = false) {
     setBusy(true);
     setError(undefined);
     try {
-      await apiRequest(`/v1/jobs/${resourceId(postingId)}/pipeline`, {
+      const draft = await apiRequest<PipelineDraft>(`/v1/jobs/${resourceId(postingId)}/pipeline`, {
         method: "POST",
       });
-      pipeline.reload();
+      if (withAI) await generateAndSaveAIGraph(draft);
     } catch (e) {
       setError(e as Error);
     } finally {
+      pipeline.reload();
       setBusy(false);
     }
   }
@@ -67,6 +89,14 @@ export function DagEditor({
       {pipeline.error?.status === 404 && (
         <section aria-label="Create pipeline graph">
           <h2>Design the pipeline</h2>
+          {assistance.data?.pipelineGraphDrafting && (
+            <>
+              <p>Create a saved draft from your job listing and ready-to-use assessments. This sends the listing and assessment descriptions to Google Gemini.</p>
+              <button disabled={busy} onClick={() => void create(true)}>
+                {busy ? "Creating pipeline…" : "Create pipeline with AI"}
+              </button>
+            </>
+          )}
           <button disabled={busy} onClick={() => void create()}>
             {busy ? "Creating…" : "Create graph pipeline"}
           </button>
@@ -148,7 +178,6 @@ function Canvas({
   const [seniorityLevels, setSeniorityLevels] = useState("");
   const [aiInstructions, setAIInstructions] = useState("");
   const [interviewerIDs, setInterviewerIDs] = useState<string[]>([]);
-  const [thirdPartyConfirmed, setThirdPartyConfirmed] = useState(false);
   const [confirmAIGeneration, setConfirmAIGeneration] = useState(false);
   const [aiSummary, setAISummary] = useState("");
   useEffect(() => {
@@ -371,39 +400,30 @@ function Canvas({
   }
 
   async function generateAIGraph() {
-    if (busy || locked || !thirdPartyConfirmed) return;
+    if (busy || locked) return;
     setBusy(true);
     setError(undefined);
     setMessage("Gemini is reading the listing and assembling a complete pipeline graph…");
     try {
-      const result = await apiRequest<{ summary: string; graph: PipelineGraph }>(
-        `/v1/jobs/${resourceId(pipeline.postingId)}/pipeline/ai-draft`,
-        {
-          method: "POST",
-          body: {
-            seniorityLevels: seniorityLevels
-              .split(",")
-              .map((level) => level.trim())
-              .filter(Boolean),
-            instructions: aiInstructions.trim(),
-            interviewerIds: interviewerIDs,
-            confirmThirdPartyUse: true,
-          },
-        },
-      );
-      if (!Array.isArray(result.graph?.stages) || !Array.isArray(result.graph?.links))
-        throw new Error("Gemini returned an incomplete graph.");
-      setGraph((current) => ({ ...result.graph, revision: current.revision }));
+      const result = await generateAndSaveAIGraph(pipeline, graph.revision, {
+        seniorityLevels: seniorityLevels
+          .split(",")
+          .map((level) => level.trim())
+          .filter(Boolean),
+        instructions: aiInstructions.trim(),
+        interviewerIds: interviewerIDs,
+      });
+      resetGraph(result.graph);
       select(result.graph.stages[0]?.id ?? "");
       setAISummary(result.summary);
-      setMessage(`Drafted ${result.graph.stages.length} stages. Review the graph, then save it when it is ready.`);
+      setMessage(`Created and saved ${result.graph.stages.length} stages. Review the graph before publishing.`);
+      onChanged?.();
       setConfirmAIGeneration(false);
     } catch (cause) {
       setError(cause as Error);
       setMessage("");
     } finally {
       setBusy(false);
-      setThirdPartyConfirmed(false);
     }
   }
   return (
@@ -455,76 +475,75 @@ function Canvas({
             <div>
               <h3 id="pipeline-ai-title">Build a first draft with AI</h3>
               <p>
-                Gemini uses the job listing and your company assessment modules to design the full stage graph.
-                Every stage starts with manual advancement so your team keeps control of candidate decisions.
+                Create a complete graph from your job listing using ready-to-use assessments.
+                Your graph is saved as a draft. Review and adjust the stages before publishing.
               </p>
             </div>
-            <span>{modules.data?.length ?? 0} assessment modules</span>
+            <span>{modules.data?.length ?? 0} available assessments</span>
           </div>
-          <div className={styles.aiBuilderFields}>
-            <label>
-              Seniority levels
-              <input
-                value={seniorityLevels}
-                onChange={(event) => setSeniorityLevels(event.target.value)}
-                placeholder="Entry, mid, senior"
-                disabled={busy}
-                aria-describedby="pipeline-ai-level-hint"
-              />
-              <small id="pipeline-ai-level-hint">Separate levels with commas. Leave blank to use the level on the job listing.</small>
-            </label>
-            <label className={styles.aiInstructions}>
-              What should this pipeline focus on? <span>(optional)</span>
-              <textarea
-                value={aiInstructions}
-                onChange={(event) => setAIInstructions(event.target.value)}
-                placeholder="For example: include a practical coding screen, then a collaboration interview. Keep the process to four stages."
-                maxLength={1500}
-                disabled={busy}
-              />
-              <small>Gemini also reads the job description and seniority levels. You can adjust every generated stage before saving.</small>
-            </label>
-            <fieldset>
-              <legend>Interviewers for any live interview stages</legend>
-              {team.data?.data.filter((person) => person.accountStatus === "active").map((person) => (
-                <label key={person.id}>
-                  <input
-                    type="checkbox"
-                    checked={interviewerIDs.includes(person.id)}
-                    disabled={busy || team.loading}
-                    onChange={(event) => setInterviewerIDs((current) => event.target.checked
-                      ? [...current, person.id]
-                      : current.filter((id) => id !== person.id))}
-                  />
-                  {person.name}
-                </label>
-              ))}
-              {!team.loading && !team.data?.data.some((person) => person.accountStatus === "active") && (
-                <small>No active interviewers are available. AI will draft assessment stages only.</small>
-              )}
-            </fieldset>
-          </div>
-          <label className={styles.aiConsent}>
-            <input
-              type="checkbox"
-              checked={thirdPartyConfirmed}
-              disabled={busy}
-              onChange={(event) => setThirdPartyConfirmed(event.target.checked)}
-            />
-            Send the job description, seniority levels, assessment module details, and your instructions to Google Gemini for this draft. The local integration requires billing-enabled data processing.
-          </label>
+          <details>
+            <summary>Customize your pipeline (optional)</summary>
+            <div className={styles.aiBuilderFields}>
+              <label>
+                Seniority levels
+                <input
+                  value={seniorityLevels}
+                  onChange={(event) => setSeniorityLevels(event.target.value)}
+                  placeholder="Entry, mid, senior"
+                  disabled={busy}
+                  aria-describedby="pipeline-ai-level-hint"
+                />
+                <small id="pipeline-ai-level-hint">Separate levels with commas. Leave blank to use the listing or let AI suggest an appropriate level.</small>
+              </label>
+              <label className={styles.aiInstructions}>
+                What should this pipeline focus on? <span>(optional)</span>
+                <textarea
+                  value={aiInstructions}
+                  onChange={(event) => setAIInstructions(event.target.value)}
+                  placeholder="For example: include a practical coding screen, then a collaboration interview. Keep the process to four stages."
+                  maxLength={1500}
+                  disabled={busy}
+                />
+                <small>Gemini also reads the job description and seniority levels. You can adjust every generated stage before saving.</small>
+              </label>
+              <fieldset>
+                <legend>Interviewers for any live interview stages</legend>
+                {team.data?.data.filter((person) => person.accountStatus === "active").map((person) => (
+                  <label key={person.id}>
+                    <input
+                      type="checkbox"
+                      checked={interviewerIDs.includes(person.id)}
+                      disabled={busy || team.loading}
+                      onChange={(event) => setInterviewerIDs((current) => event.target.checked
+                        ? [...current, person.id]
+                        : current.filter((id) => id !== person.id))}
+                    />
+                    {person.name}
+                  </label>
+                ))}
+                {!team.loading && !team.data?.data.some((person) => person.accountStatus === "active") && (
+                  <small>You can create assessment stages now and add live interviews later.</small>
+                )}
+              </fieldset>
+            </div>
+          </details>
+          <p className={styles.aiConsent}>
+            Creating a pipeline sends the job listing, assessment descriptions, and any optional instructions to Google Gemini.
+            Candidate advancement stays under your team’s control. Assign reviewers before publishing assessments that need human grading.
+          </p>
           <div className={styles.aiBuilderActions}>
             <button
               type="button"
               className={styles.aiButton}
-              disabled={busy || !thirdPartyConfirmed || modules.loading || team.loading}
+              disabled={busy || modules.loading || team.loading || !!modules.error}
               onClick={() => graph.stages.length ? setConfirmAIGeneration(true) : void generateAIGraph()}
             >
-              {busy ? "Building graph…" : "Generate complete graph"}
+              {busy ? "Creating pipeline…" : "Create pipeline with AI"}
             </button>
             {busy && <span role="status">The graph will appear here as soon as Gemini returns a validated draft.</span>}
           </div>
           {aiSummary && <p className={styles.aiSummary}>{aiSummary}</p>}
+          <ApiFeedback error={modules.error} retry={modules.reload} />
           <ApiFeedback error={assistanceCapabilities.error} retry={assistanceCapabilities.reload} />
         </section>
       )}
@@ -1462,13 +1481,12 @@ function Canvas({
       {confirmAIGeneration && (
         <ConfirmDialog
           title="Replace the graph in this editor?"
-          description="Gemini will draft a new graph and replace the current graph here. The result will stay unpublished and unsaved until you choose to save it."
+          description="Gemini will create and save a new draft graph, replacing the current graph. Review it before publishing."
           confirmLabel="Generate new graph"
           intent="warning"
           onConfirm={generateAIGraph}
           onClose={() => {
             setConfirmAIGeneration(false);
-            setThirdPartyConfirmed(false);
           }}
         />
       )}
