@@ -61,12 +61,12 @@ func (r *InterviewRepository) ConfirmWithGoogle(ctx context.Context, id, candida
 	}
 	defer tx.Rollback(ctx)
 	var current InterviewSlot
-	var status, candidateID, candidateEmail, title, companyID string
+	var status, pipelineStatus, stageStatus, candidateID, candidateEmail, title, companyID string
 	var stageStart, stageEnd time.Time
 	var duration int
-	err = tx.QueryRow(ctx, `SELECT i.status,i.scheduled_start_at,i.scheduled_end_at,a.cand_id::text,c.email,coalesce(s.name,'Interview'),coalesce((s.interview_configuration->>'durationMinutes')::int,0),s.scheduled_start_at,s.scheduled_end_at,j.company_id::text
+	err = tx.QueryRow(ctx, `SELECT i.status,pe.status,se.status,i.scheduled_start_at,i.scheduled_end_at,a.cand_id::text,c.email,coalesce(s.name,'Interview'),coalesce((s.interview_configuration->>'durationMinutes')::int,0),s.scheduled_start_at,s.scheduled_end_at,j.company_id::text
 	FROM interviews i JOIN stage_executions se ON se.id=i.stage_execution_id JOIN pipeline_executions pe ON pe.id=se.pipeline_execution_id JOIN applications a ON a.id=pe.application_id JOIN candidates c ON c.id=a.cand_id JOIN pipeline_stages s ON s.id=se.stage_id JOIN job_postings j ON j.id=a.posting_id
-	WHERE i.id=$1::uuid FOR UPDATE OF i`, id).Scan(&status, &current.StartAt, &current.EndAt, &candidateID, &candidateEmail, &title, &duration, &stageStart, &stageEnd, &companyID)
+	WHERE i.id=$1::uuid FOR UPDATE OF i,pe,se`, id).Scan(&status, &pipelineStatus, &stageStatus, &current.StartAt, &current.EndAt, &candidateID, &candidateEmail, &title, &duration, &stageStart, &stageEnd, &companyID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrInterviewNotFound
 	}
@@ -75,6 +75,9 @@ func (r *InterviewRepository) ConfirmWithGoogle(ctx context.Context, id, candida
 	}
 	if candidateID != candidate {
 		return nil, ErrInterviewNotFound
+	}
+	if !activeInterviewExecution(pipelineStatus, stageStatus) {
+		return nil, ErrInterviewConflict
 	}
 	if status == "confirmed" && slot.StartAt.Equal(current.StartAt) && slot.EndAt.Equal(current.EndAt) {
 		var existing json.RawMessage
@@ -182,10 +185,10 @@ func (r *InterviewRepository) RescheduleWithGoogle(ctx context.Context, id, cand
 	}
 	defer tx.Rollback(ctx)
 	var currentStart, currentEnd, stageStart, stageEnd time.Time
-	var status, candidateID, eventID, organizerID, kind string
+	var status, pipelineStatus, stageStatus, candidateID, eventID, organizerID, kind string
 	var duration, count int
-	err = tx.QueryRow(ctx, `SELECT i.status,i.scheduled_start_at,i.scheduled_end_at,i.reschedule_count,coalesce(i.google_event_id,''),coalesce(i.organizer_account_id::text,''),coalesce(i.organizer_account_type,''),a.cand_id::text,coalesce((s.interview_configuration->>'durationMinutes')::int,0),s.scheduled_start_at,s.scheduled_end_at
-	FROM interviews i JOIN stage_executions se ON se.id=i.stage_execution_id JOIN pipeline_executions pe ON pe.id=se.pipeline_execution_id JOIN applications a ON a.id=pe.application_id JOIN pipeline_stages s ON s.id=se.stage_id WHERE i.id=$1::uuid FOR UPDATE OF i`, id).Scan(&status, &currentStart, &currentEnd, &count, &eventID, &organizerID, &kind, &candidateID, &duration, &stageStart, &stageEnd)
+	err = tx.QueryRow(ctx, `SELECT i.status,pe.status,se.status,i.scheduled_start_at,i.scheduled_end_at,i.reschedule_count,coalesce(i.google_event_id,''),coalesce(i.organizer_account_id::text,''),coalesce(i.organizer_account_type,''),a.cand_id::text,coalesce((s.interview_configuration->>'durationMinutes')::int,0),s.scheduled_start_at,s.scheduled_end_at
+	FROM interviews i JOIN stage_executions se ON se.id=i.stage_execution_id JOIN pipeline_executions pe ON pe.id=se.pipeline_execution_id JOIN applications a ON a.id=pe.application_id JOIN pipeline_stages s ON s.id=se.stage_id WHERE i.id=$1::uuid FOR UPDATE OF i,pe,se`, id).Scan(&status, &pipelineStatus, &stageStatus, &currentStart, &currentEnd, &count, &eventID, &organizerID, &kind, &candidateID, &duration, &stageStart, &stageEnd)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrInterviewNotFound
 	}
@@ -194,6 +197,9 @@ func (r *InterviewRepository) RescheduleWithGoogle(ctx context.Context, id, cand
 	}
 	if candidateID != candidate {
 		return nil, ErrInterviewNotFound
+	}
+	if !activeInterviewExecution(pipelineStatus, stageStatus) {
+		return nil, ErrInterviewConflict
 	}
 	if status == "confirmed" && slot.StartAt.Equal(currentStart) && slot.EndAt.Equal(currentEnd) {
 		var existing json.RawMessage
@@ -272,6 +278,10 @@ func (r *InterviewRepository) RescheduleWithGoogle(ctx context.Context, id, cand
 		return nil, err
 	}
 	return result, nil
+}
+
+func activeInterviewExecution(pipelineStatus, stageStatus string) bool {
+	return pipelineStatus == "active" && (stageStatus == "available" || stageStatus == "in_progress")
 }
 
 // Serialize AMARA bookings that use the same Google calendar. Without this

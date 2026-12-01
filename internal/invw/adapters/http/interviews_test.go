@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -169,6 +170,56 @@ func TestInterviewAvailabilityUsesOwnWindowsAndOffersConcreteCommonSlots(t *test
 		})
 	if err != nil || updateCalls != 1 || !strings.Contains(string(rescheduled), `"rescheduleCount": 1`) {
 		t.Fatalf("reschedule booking: %s calls=%d err=%v", rescheduled, updateCalls, err)
+	}
+
+	// A stale interview must not create or update a Google event after its
+	// execution has stopped or its stage is no longer active.
+	staleStates := []struct {
+		name           string
+		pipelineStatus string
+		stageStatus    string
+	}{
+		{name: "rejected pipeline", pipelineStatus: "rejected", stageStatus: "available"},
+		{name: "cancelled pipeline", pipelineStatus: "cancelled", stageStatus: "available"},
+		{name: "suspended pipeline", pipelineStatus: "suspended", stageStatus: "available"},
+		{name: "completed pipeline", pipelineStatus: "completed", stageStatus: "available"},
+		{name: "locked stage", pipelineStatus: "active", stageStatus: "locked"},
+		{name: "held stage", pipelineStatus: "active", stageStatus: "held"},
+		{name: "pending grading stage", pipelineStatus: "active", stageStatus: "pending_grading"},
+		{name: "passed stage", pipelineStatus: "active", stageStatus: "passed"},
+		{name: "rejected stage", pipelineStatus: "active", stageStatus: "rejected"},
+		{name: "cancelled stage", pipelineStatus: "active", stageStatus: "cancelled"},
+	}
+	for _, state := range staleStates {
+		t.Run("stale confirmation: "+state.name, func(t *testing.T) {
+			exec(`UPDATE pipeline_executions SET status=$1 WHERE id='00000000-0000-0000-0000-000000000008'`, state.pipelineStatus)
+			exec(`UPDATE stage_executions SET status=$1 WHERE id='00000000-0000-0000-0000-000000000009'`, state.stageStatus)
+			exec(`UPDATE interviews SET status='pending_confirmation' WHERE id='00000000-0000-0000-0000-000000000010'`)
+			calls := 0
+			_, err := repo.ConfirmWithGoogle(ctx, "00000000-0000-0000-0000-000000000010", "00000000-0000-0000-0000-000000000001", common[0],
+				func(database.GoogleConnection, []string, string, time.Time, time.Time) (string, string, error) {
+					calls++
+					return "unexpected-event", "https://meet.google.com/unexpected", nil
+				})
+			if !errors.Is(err, database.ErrInterviewConflict) || calls != 0 {
+				t.Fatalf("stale confirmation should conflict before Google API call: calls=%d err=%v", calls, err)
+			}
+		})
+
+		t.Run("stale reschedule: "+state.name, func(t *testing.T) {
+			exec(`UPDATE pipeline_executions SET status=$1 WHERE id='00000000-0000-0000-0000-000000000008'`, state.pipelineStatus)
+			exec(`UPDATE stage_executions SET status=$1 WHERE id='00000000-0000-0000-0000-000000000009'`, state.stageStatus)
+			exec(`UPDATE interviews SET status='confirmed' WHERE id='00000000-0000-0000-0000-000000000010'`)
+			calls := 0
+			_, err := repo.RescheduleWithGoogle(ctx, "00000000-0000-0000-0000-000000000010", "00000000-0000-0000-0000-000000000001", common[0],
+				func(database.GoogleConnection, string, time.Time, time.Time) error {
+					calls++
+					return nil
+				})
+			if !errors.Is(err, database.ErrInterviewConflict) || calls != 0 {
+				t.Fatalf("stale reschedule should conflict before Google API call: calls=%d err=%v", calls, err)
+			}
+		})
 	}
 }
 
