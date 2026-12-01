@@ -197,6 +197,7 @@ test("employer assigns and completes a qualitative review without adding a numer
           reviewerGuidance: "Listen for a specific action and outcome.",
           evaluationCriteria: ["Specific context and role", "Outcome supported by evidence"],
           rubric: [{ description: "Explains their contribution", amara: "Collaboration" }],
+          stageGraders: [{ id: reviewerId, name: "Reviewer" }],
           qualitative: true,
           response: "I paired with a new teammate and helped them ship their first change.",
           maxPoints: 100,
@@ -206,7 +207,7 @@ test("employer assigns and completes a qualitative review without adding a numer
       },
     }),
   );
-  await page.route(`**/v1/assessment-attempts/${ids.application}/reviewer-assignment`, (route) => {
+  await page.route(`**/v1/assessment-attempts/${ids.application}/questions/${ids.module}/reviewer-assignment`, (route) => {
     assignment = route.request().postDataJSON();
     return route.fulfill({ status: 204 });
   });
@@ -217,8 +218,8 @@ test("employer assigns and completes a qualitative review without adding a numer
   await page.goto("/employer/grading");
   await expect(page.getByText("Listen for a specific action and outcome.")).toBeVisible();
   await expect(page.getByText("Outcome supported by evidence")).toBeVisible();
-  await page.getByRole("combobox", { name: "Assigned reviewer", exact: true }).selectOption(reviewerId);
-  await page.getByRole("button", { name: "Assign review", exact: true }).click();
+  await page.getByLabel("Grader for this answer").selectOption(reviewerId);
+  await page.getByRole("button", { name: "Assign answer", exact: true }).click();
   await expect.poll(() => assignment).toEqual({ reviewerId });
   const finalize = page.getByRole("button", { name: "Finalize review", exact: true });
   await expect(finalize).toBeDisabled();

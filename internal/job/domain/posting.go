@@ -19,6 +19,7 @@ var ErrExperienceThresholdLocked = errors.New("minimum years of experience canno
 
 var ErrInvalidPosting = errors.New("invalid job posting")
 var ErrInvalidTransition = errors.New("invalid job posting state transition")
+var ErrDeadlineExtensionClosed = errors.New("application deadline has passed and cannot be extended")
 
 // Posting is the JOB-owned management view of a posting and its screening data.
 type Posting struct {
@@ -30,7 +31,9 @@ type Posting struct {
 	Currency                 *string       `json:"currency"`
 	SeniorityLevel           string        `json:"seniority_level"`
 	EmploymentType           string        `json:"employment_type"`
+	WorkMode                 *string       `json:"work_mode"`
 	Location                 *string       `json:"location"`
+	Tags                     []string      `json:"tags"`
 	SalaryMin                *int32        `json:"salary_min"`
 	SalaryMax                *int32        `json:"salary_max"`
 	SalaryVisible            *bool         `json:"salary_visible"`
@@ -66,6 +69,29 @@ func (p Posting) Normalized() Posting {
 	p.Title = strings.TrimSpace(p.Title)
 	p.SeniorityLevel = strings.TrimSpace(p.SeniorityLevel)
 	p.EmploymentType = strings.ToLower(strings.TrimSpace(p.EmploymentType))
+	if p.WorkMode != nil {
+		workMode := strings.ToLower(strings.TrimSpace(*p.WorkMode))
+		if workMode == "" {
+			p.WorkMode = nil
+		} else {
+			p.WorkMode = &workMode
+		}
+	}
+	tags := make([]string, 0, len(p.Tags))
+	seenTags := make(map[string]struct{}, len(p.Tags))
+	for _, tag := range p.Tags {
+		tag = strings.TrimSpace(tag)
+		if tag == "" {
+			continue
+		}
+		key := strings.ToLower(tag)
+		if _, exists := seenTags[key]; exists {
+			continue
+		}
+		seenTags[key] = struct{}{}
+		tags = append(tags, tag)
+	}
+	p.Tags = tags
 
 	for i := range p.Requirements {
 		p.Requirements[i].Text = strings.TrimSpace(p.Requirements[i].Text)
@@ -93,6 +119,12 @@ func (p Posting) ValidateForSave() error {
 	}
 	if p.EmploymentType == "" {
 		return fmt.Errorf("%w: employment_type is required", ErrInvalidPosting)
+	}
+	if p.WorkMode != nil && *p.WorkMode != "onsite" && *p.WorkMode != "hybrid" && *p.WorkMode != "remote" {
+		return fmt.Errorf("%w: work_mode must be onsite, hybrid, or remote", ErrInvalidPosting)
+	}
+	if len(p.Tags) > 10 {
+		return fmt.Errorf("%w: at most 10 tags are allowed", ErrInvalidPosting)
 	}
 	if p.MinimumYearsOfExperience != nil && *p.MinimumYearsOfExperience < 0 {
 		return fmt.Errorf("%w: minimum_years_of_experience cannot be negative", ErrInvalidPosting)

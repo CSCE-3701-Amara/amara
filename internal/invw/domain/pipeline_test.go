@@ -10,10 +10,11 @@ func TestValidateOrderedStages(t *testing.T) {
 	threshold := 70
 	assessment := Stage{
 		Name: "Assessment", Type: AssessmentStage, OpensAt: opens, Deadline: opens.Add(time.Hour),
-		ModuleIDs: []string{"coding", "behavioral"},
+		Rule: "completion", ModuleIDs: []string{"coding", "behavioral"},
 	}
 	interview := Stage{
 		Name: "Interview", Type: LiveInterviewStage, OpensAt: opens, Deadline: opens.Add(time.Hour),
+		Rule: "threshold",
 		Interview: &LiveInterview{
 			DurationMinutes: 30, InterviewerIDs: []string{"interviewer"}, Threshold: &threshold,
 			Rubric: []Criterion{{Description: "Explains choices", Amara: "Communication"}},
@@ -25,15 +26,18 @@ func TestValidateOrderedStages(t *testing.T) {
 	if err := ValidateStages([]Stage{assessment, interview, secondInterview}); err != nil {
 		t.Fatal(err)
 	}
+	missingRule := assessment
+	missingRule.Rule = ""
 
 	for _, tc := range []struct {
 		name   string
 		stages []Stage
 	}{
 		{"duplicate stage names", []Stage{assessment, assessment}},
-		{"duplicate modules", []Stage{{Name: "Assessment", Type: AssessmentStage, OpensAt: opens, Deadline: opens.Add(time.Hour), ModuleIDs: []string{"coding", "coding"}}}},
-		{"no assessment modules", []Stage{{Name: "Assessment", Type: AssessmentStage, OpensAt: opens, Deadline: opens.Add(time.Hour)}}},
-		{"deadline at opening", []Stage{{Name: "Assessment", Type: AssessmentStage, OpensAt: opens, Deadline: opens, ModuleIDs: []string{"coding"}}}},
+		{"duplicate modules", []Stage{{Name: "Assessment", Type: AssessmentStage, Rule: "manual", OpensAt: opens, Deadline: opens.Add(time.Hour), ModuleIDs: []string{"coding", "coding"}}}},
+		{"no assessment modules", []Stage{{Name: "Assessment", Type: AssessmentStage, Rule: "manual", OpensAt: opens, Deadline: opens.Add(time.Hour)}}},
+		{"deadline at opening", []Stage{{Name: "Assessment", Type: AssessmentStage, Rule: "manual", OpensAt: opens, Deadline: opens, ModuleIDs: []string{"coding"}}}},
+		{"missing advancement rule", []Stage{missingRule}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if err := ValidateStages(tc.stages); err == nil {

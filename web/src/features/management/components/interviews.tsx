@@ -20,6 +20,7 @@ import { GoogleCalendarConnection } from "./google-calendar-connection";
 type InterviewAssignmentReview = {
   interviewerId: string;
   name: string;
+  accountType: "company" | "interviewer";
   scorecardStatus: "pending" | "submitted" | "waived";
   notes?: string | null;
   notesUpdatedAt?: string | null;
@@ -49,6 +50,8 @@ function interviewStatus(interview: InterviewPage["data"][number]) {
   switch (interview.status) {
     case "pending_confirmation":
       return { label: "Awaiting availability", tone: "warning" as const };
+    case "reschedule_required":
+      return { label: "Reschedule required", tone: "warning" as const };
     case "confirmed":
       return { label: "Scheduled", tone: "success" as const };
     case "completed":
@@ -229,6 +232,17 @@ export function Interviews({ interviewer = false }: { interviewer?: boolean }) {
                           ) : (
                             <span>Awaiting interview</span>
                           )}
+                          {!interviewer && row.hiringManagerAssigned && row.status === "pending_confirmation" && (
+                            <Link href={`/employer/interviews/availability?interview=${resourceId(row.id)}`}>
+                              Set my availability
+                            </Link>
+                          )}
+                          {!interviewer && row.hiringManagerAssigned &&
+                            (row.status === "confirmed" || (row.status === "completed" && row.outcome === "held")) && (
+                            <Link href={`/employer/interviews/${resourceId(row.id)}/scorecard`}>
+                              Open my scorecard
+                            </Link>
+                          )}
                           {row.status === "confirmed" &&
                             row.joinUrl &&
                             /^https?:\/\//.test(row.joinUrl) && (
@@ -340,7 +354,7 @@ export function Interviews({ interviewer = false }: { interviewer?: boolean }) {
                 assignments.data.map((assignment) => (
                   <article key={assignment.interviewerId} className={s.feedbackCard}>
                     <div className={s.feedbackHeading}>
-                      <strong>{assignment.name}</strong>
+                      <strong>{assignment.accountType === "company" ? `${assignment.name} (Hiring manager)` : assignment.name}</strong>
                       <StatusBadge>{assignment.scorecardStatus}</StatusBadge>
                     </div>
                     {assignment.scorecardStatus === "submitted" && (

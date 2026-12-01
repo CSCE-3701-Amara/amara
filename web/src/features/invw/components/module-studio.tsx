@@ -455,7 +455,17 @@ function DefinitionEditor({
     if (!name || findAmara(awards, name)) {
       return awards;
     }
-    return [...awards, { name, crest: "", domain: "", description: "" }];
+    return [...awards, {
+      name,
+      crest: "",
+      domain: "",
+      description: "",
+      version: 1,
+      levels: [
+        { label: "Emerging", minimumScore: 0, maximumScore: 59, description: "" },
+        { label: "Proficient", minimumScore: 60, maximumScore: 100, description: "" },
+      ],
+    }];
   }
   function findAmara(awards: Amara[], name: string) {
     return awards.find(
@@ -481,6 +491,7 @@ function DefinitionEditor({
       .map((amara) => ({
         ...amara,
         name: amara.name.trim(),
+        version: amara.version || 1,
       }));
     const definition: ModuleDefinition = {
       amarat: awards,
@@ -503,6 +514,8 @@ function DefinitionEditor({
         type === "recorded_video"
           ? undefined
           : Number(data.get("active_minutes")) || undefined,
+      completion_window_days:
+        Number(data.get("completion_window_days")) || undefined,
       threshold:
         type === "behavioral" ||
         (type === "recorded_video" && behavioralMode) ||
@@ -653,6 +666,17 @@ function DefinitionEditor({
                   />
                 </label>
               )}
+              <label className={e.field}>
+                Completion window (days)
+                <input
+                  type="number"
+                  min={1}
+                  max={3650}
+                  name="completion_window_days"
+                  defaultValue={module?.completion_window_days}
+                  readOnly={locked}
+                />
+              </label>
               {type === "recorded_video" && <label className={e.check}><input type="checkbox" checked={behavioralMode} disabled={locked} onChange={event=>setBehavioralMode(event.target.checked)}/><span>Qualitative behavioral review (no numeric pass threshold)</span></label>}
               {type !== "behavioral" && !(type === "recorded_video" && behavioralMode) && <label className={e.field}>
                 Pass threshold (%)
@@ -754,6 +778,40 @@ function DefinitionEditor({
                     </label>
                   ),
                 )}
+                <div className={`${e.grid} ${e.full}`}>
+                  <strong>Proficiency levels</strong>
+                  {(amara.levels ?? []).map((level, levelIndex) => (
+                    <fieldset key={levelIndex} className={e.grid}>
+                      <legend>Level {levelIndex + 1}</legend>
+                      {(["label", "minimumScore", "maximumScore", "description"] as const).map((field) => (
+                        <label key={field} className={e.field}>
+                          {field === "minimumScore" ? "Minimum score" : field === "maximumScore" ? "Maximum score" : field[0].toUpperCase() + field.slice(1)}
+                          <input
+                            type={field === "minimumScore" || field === "maximumScore" ? "number" : "text"}
+                            min={field === "minimumScore" || field === "maximumScore" ? 0 : undefined}
+                            max={field === "minimumScore" || field === "maximumScore" ? 100 : undefined}
+                            value={level[field]}
+                            onChange={(event) => {
+                              const value = field === "minimumScore" || field === "maximumScore" ? Number(event.target.value) : event.target.value;
+                              setAmarat((items) => items.map((item, i) => i !== index ? item : {
+                                ...item,
+                                levels: (item.levels ?? []).map((current, j) => j === levelIndex ? { ...current, [field]: value } : current),
+                              }));
+                            }}
+                          />
+                        </label>
+                      ))}
+                    </fieldset>
+                  ))}
+                  {!locked && (
+                    <button type="button" onClick={() => setAmarat((items) => items.map((item, i) => i !== index ? item : {
+                      ...item,
+                      levels: [...(item.levels ?? []), { label: `Level ${(item.levels?.length ?? 0) + 1}`, minimumScore: 0, maximumScore: 100, description: "" }],
+                    }))}>
+                      Add level
+                    </button>
+                  )}
+                </div>
                 {!locked && (
                   <button
                     type="button"
@@ -779,7 +837,17 @@ function DefinitionEditor({
                 onClick={() =>
                   setAmarat((items) => [
                     ...items,
-                    { name: "", crest: "", domain: "", description: "" },
+                    {
+                      name: "",
+                      crest: "",
+                      domain: "",
+                      description: "",
+                      version: 1,
+                      levels: [
+                        { label: "Emerging", minimumScore: 0, maximumScore: 59, description: "" },
+                        { label: "Proficient", minimumScore: 60, maximumScore: 100, description: "" },
+                      ],
+                    },
                   ])
                 }
               >

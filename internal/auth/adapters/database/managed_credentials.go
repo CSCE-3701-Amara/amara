@@ -212,6 +212,58 @@ func (r *RegistrationRepository) RequestPasswordReset(ctx context.Context, email
 	return deliveryErr
 }
 
+func (r *RegistrationRepository) GetAccountPassword(ctx context.Context, accountType domain.AccountType, accountID string) (ports.AccountPassword, error) {
+	table := accountPasswordTable(accountType)
+	if table == "" {
+		return ports.AccountPassword{}, domain.ErrInvalidSession
+	}
+	var password ports.AccountPassword
+	err := r.pool.QueryRow(ctx, "SELECT password_hash, salt FROM "+table+" WHERE id = $1::uuid", accountID).Scan(&password.Hash, &password.Salt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ports.AccountPassword{}, domain.ErrInvalidSession
+	}
+	return password, err
+}
+
+func (r *RegistrationRepository) ChangeAccountPassword(ctx context.Context, accountType domain.AccountType, accountID string, current ports.AccountPassword, passwordHash, salt []byte) error {
+	table := accountPasswordTable(accountType)
+	if table == "" {
+		return domain.ErrInvalidSession
+	}
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	tag, err := tx.Exec(ctx, "UPDATE "+table+" SET password_hash = $4, salt = $5 WHERE id = $1::uuid AND password_hash = $2 AND salt = $3",
+		accountID, current.Hash, current.Salt, passwordHash, salt)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrCurrentPassword
+	}
+	if _, err := tx.Exec(ctx, "DELETE FROM auth_sessions WHERE account_id = $1::uuid AND account_type = $2", accountID, string(accountType)); err != nil {
+		return fmt.Errorf("revoke sessions after authenticated password change: %w", err)
+	}
+	return tx.Commit(ctx)
+}
+
+func accountPasswordTable(accountType domain.AccountType) string {
+	switch accountType {
+	case domain.AccountTypeCandidate:
+		return "candidates"
+	case domain.AccountTypeInterviewer:
+		return "interviewers"
+	case domain.AccountTypeCompany:
+		return "companies"
+	case domain.AccountTypeSystemAdmin:
+		return "auth_system_administrators"
+	default:
+		return ""
+	}
+}
+
 func (r *RegistrationRepository) issueManagedCredentialChallenge(ctx context.Context, tx pgx.Tx, adminID, accountID string, accountType domain.AccountType, action, reason string, activation bool, challenge ports.ManagedCredentialChallenge) (domain.ManagedAccount, error) {
 	source, err := managedAccountSource(accountType)
 	if err != nil {

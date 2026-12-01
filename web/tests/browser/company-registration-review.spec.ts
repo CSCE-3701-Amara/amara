@@ -9,7 +9,6 @@ const request = {
   email: "owner@acme.example",
   status: "pending_review",
   createdAt: "2026-11-01T09:00:00Z",
-  reviewedAt: "2026-11-02T09:00:00Z",
 };
 
 test("administrator reviews request details and can retry a failed approval", async ({ page }) => {
@@ -35,7 +34,11 @@ test("administrator reviews request details and can retry a failed approval", as
   await expect(page.getByText("owner@acme.example")).toBeVisible();
   await expect(page.getByText("1042", { exact: true })).toBeVisible();
   await expect(page.getByText("Nadia Khoury", { exact: true })).toBeVisible();
-  await expect(page.getByText("Reviewed", { exact: true })).toBeVisible();
+  await expect(page.getByText("Submitted", { exact: true })).toBeVisible();
+  await page.getByLabel("Registry or reliable source").fill("Official registry");
+  await page.getByLabel("Source URL or registry reference").fill("registry-1042");
+  await page.getByLabel("Requester identity verification method").fill("Callback to published number");
+  await page.getByLabel("I verified the requester’s identity").check();
   await page.getByRole("button", { name: "Approve request" }).click();
   const dialog = page.getByRole("dialog");
   const reasonField = dialog.getByLabel("Decision reason");

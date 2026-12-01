@@ -3,6 +3,13 @@ export interface Amara {
   crest: string;
   domain: string;
   description: string;
+  version?: number;
+  levels?: {
+    label: string;
+    minimumScore: number;
+    maximumScore: number;
+    description?: string;
+  }[];
 }
 export interface Criterion {
   description: string;
@@ -40,6 +47,7 @@ export interface ModuleDefinition {
   behavioral?: boolean;
   minimum_tests_passed?: number;
   active_minutes?: number;
+  completion_window_days?: number;
   threshold?: number;
   questions?: Question[];
   amarat?: Amara[];
@@ -84,14 +92,17 @@ export interface PipelineStage {
   advancementRule?: "manual" | "completion" | "threshold";
   scoreThreshold?: number;
   belowThresholdAction?: "hold" | "reject";
+  feedbackMode?: "human" | "ai" | "ai_with_approval";
   id?: string;
   name: string;
   type: "assessment" | "live_interview";
   scheduledStartAt: string;
   scheduledEndAt: string;
   moduleIds?: string[];
+  graderIds?: string[];
   interview?: {
     behavioral?: boolean;
+    hiringManagerAssigned?: boolean;
     durationMinutes: number;
     interviewerIds: string[];
     threshold: number | null;

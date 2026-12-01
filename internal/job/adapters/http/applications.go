@@ -89,6 +89,12 @@ func writeApplicationError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, domain.ErrPostingNotFound):
 		status, code, message = http.StatusNotFound, "posting_not_found", "The posting was not found."
+	case errors.Is(err, domain.ErrApplicationNotOpenYet):
+		status, code, message = http.StatusConflict, "application_not_open_yet", "Applications have not opened yet."
+	case errors.Is(err, domain.ErrApplicationDeadlinePassed):
+		status, code, message = http.StatusConflict, "application_deadline_passed", "The application deadline has passed."
+	case errors.Is(err, domain.ErrApplicationPostingArchived):
+		status, code, message = http.StatusConflict, "posting_archived", "This posting is archived and cannot accept applications."
 	case errors.Is(err, domain.ErrApplicationPostingUnavailable):
 		status, code, message = http.StatusConflict, "posting_closed", "The posting is not accepting applications."
 	case errors.Is(err, domain.ErrApplicationLimitReached):

@@ -77,6 +77,9 @@ func (s advancementStage) automaticDecision() stageDecision {
 	if s.interview == "candidate_absent" || s.interview == "interviewer_absent" {
 		return stageDecision{status: "held"}
 	}
+	if s.interview == "held" && s.score == nil {
+		return stageDecision{status: "held"}
+	}
 	if !s.submitted && s.interview != "held" {
 		return stageDecision{}
 	}
@@ -85,6 +88,9 @@ func (s advancementStage) automaticDecision() stageDecision {
 		if definition.Type == domain.Behavioral || definition.Behavioral {
 			s.behavioral = true
 		}
+	}
+	if s.attempt != "" && s.submitted && !s.evaluated {
+		return stageDecision{status: "pending_grading", score: s.score}
 	}
 	if s.behavioral {
 		return stageDecision{status: "held"}
@@ -234,9 +240,10 @@ func applyAdvancement(ctx context.Context, tx pgx.Tx, id, actor string, s advanc
 
 	_, err = tx.Exec(ctx, `
  INSERT INTO candidate_amarat (cand_id,amara_title,amara_description,module_id,company_id,application_id,
-  source_stage_execution_id,definition_snapshot,score,pass_decision)
- SELECT a.cand_id, amara->>'name', amara->>'description',(module->>'id')::uuid,j.company_id,a.id,se.id,
-  amara,se.score,se.decision_history->-1
+  source_stage_execution_id,definition_version,definition_snapshot,score,level,pass_decision)
+ SELECT a.cand_id, amara.item->>'name', amara.item->>'description',(module.item->>'id')::uuid,j.company_id,a.id,se.id,
+  coalesce(nullif(amara.item->>'version','')::int,1),amara.item,mapped.score,band.label,
+  coalesce(se.decision_history->-1,'{}'::jsonb)||jsonb_build_object('evidence',coalesce(mapped.evidence,'[]'::jsonb))
  FROM stage_executions se
  JOIN pipeline_executions pe ON pe.id=se.pipeline_execution_id
  JOIN applications a ON a.id=pe.application_id
@@ -245,9 +252,62 @@ func applyAdvancement(ctx context.Context, tx pgx.Tx, id, actor string, s advanc
  CROSS JOIN LATERAL jsonb_array_elements(COALESCE(NULLIF(t.configuration_snapshot->'modules', 'null'::jsonb), (
   SELECT jsonb_agg(jsonb_build_object('id',tc.test_module_id,'configuration',tc.configuration))
   FROM test_configurations tc WHERE tc.stage_id=se.stage_id
- ), '[]'::jsonb)) module
- CROSS JOIN LATERAL jsonb_array_elements(COALESCE(NULLIF(module#>'{configuration,definition,amarat}', 'null'::jsonb), '[]'::jsonb)) amara
+ ), '[]'::jsonb)) WITH ORDINALITY AS module(item,ordinal)
+ CROSS JOIN LATERAL jsonb_array_elements(COALESCE(NULLIF(module.item#>'{configuration,definition,amarat}', 'null'::jsonb), '[]'::jsonb)) WITH ORDINALITY AS amara(item,ordinal)
+ LEFT JOIN LATERAL (
+  SELECT round(sum(points.score*points.weight)/nullif(sum(points.weight),0))::int AS score,
+   coalesce(jsonb_agg(to_jsonb('Question '||points.question_ordinal::text||': '||left(points.prompt,160)||' ('||round(points.score)::text||'/100)')
+    ORDER BY points.question_ordinal),'[]'::jsonb) AS evidence
+  FROM (
+   SELECT q.question_ordinal,q.question->>'prompt' AS prompt,
+    coalesce(nullif(ev.item->>'score','')::numeric,
+     CASE WHEN nullif(ev.item->>'totalCases','')::numeric>0
+      THEN 100*(ev.item->>'passedCases')::numeric/(ev.item->>'totalCases')::numeric END) AS score,
+    coalesce(nullif(q.question->>'points','')::numeric,1) AS weight
+   FROM assessment_attempts a
+   CROSS JOIN LATERAL (`+snapshotQuestions+`) q
+   CROSS JOIN LATERAL jsonb_array_elements(a.final_evidence) ev(item)
+   WHERE a.id=t.id AND q.module_ordinal=module.ordinal
+    AND q.question->>'amara'=amara.item->>'name'
+    AND (ev.item ? 'score' OR (ev.item ? 'passedCases' AND ev.item ? 'totalCases'))
+  ) points WHERE points.score IS NOT NULL
+ ) mapped ON true
+ LEFT JOIN LATERAL (
+  SELECT level.item->>'label' AS label FROM jsonb_array_elements(coalesce(amara.item->'levels','[]'::jsonb)) level(item)
+  WHERE mapped.score BETWEEN (level.item->>'minimumScore')::int AND (level.item->>'maximumScore')::int LIMIT 1
+ ) band ON true
  WHERE se.id=$1::text::uuid AND se.status='passed'`, id)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `
+ INSERT INTO candidate_amarat (cand_id,amara_title,amara_description,module_id,company_id,application_id,
+  source_stage_execution_id,definition_version,definition_snapshot,score,level,pass_decision)
+ SELECT a.cand_id,amara.item->>'name',amara.item->>'description',NULL::uuid,j.company_id,a.id,se.id,
+  coalesce(nullif(amara.item->>'version','')::int,1),amara.item,mapped.score,band.label,
+  coalesce(se.decision_history->-1,'{}'::jsonb)||jsonb_build_object('evidence',coalesce(mapped.evidence,'[]'::jsonb))
+ FROM stage_executions se JOIN pipeline_executions pe ON pe.id=se.pipeline_execution_id
+ JOIN applications a ON a.id=pe.application_id JOIN job_postings j ON j.id=a.posting_id
+ JOIN pipeline_stages s ON s.id=se.stage_id
+ CROSS JOIN LATERAL jsonb_array_elements(coalesce(s.interview_configuration->'amarat','[]'::jsonb)) WITH ORDINALITY AS amara(item,ordinal)
+ LEFT JOIN LATERAL (
+  SELECT round((avg((rating.value #>> '{}')::numeric)-1)*25)::int AS score,
+   coalesce(jsonb_agg(to_jsonb('Interview criterion: '||left(criterion.item->>'description',160)||' ('||rating.value::text||'/5)')
+    ORDER BY criterion.ordinality),'[]'::jsonb) AS evidence
+  FROM interviews interview
+  JOIN interviewer_assignments assignment ON assignment.interview_id=interview.id AND assignment.scorecard_status='submitted'
+  JOIN interview_feedback feedback ON feedback.interview_id=interview.id AND feedback.interviewer_id=assignment.interviewer_id
+  CROSS JOIN LATERAL jsonb_array_elements(interview.rubric_snapshot) WITH ORDINALITY AS criterion(item,ordinality)
+  CROSS JOIN LATERAL jsonb_each(feedback.ratings) AS rating(key,value)
+  WHERE interview.stage_execution_id=se.id AND feedback.submitted_at IS NOT NULL
+   AND criterion.item->>'amara'=amara.item->>'name'
+   AND rating.key='criterion-'||criterion.ordinality::text
+ ) mapped ON true
+ LEFT JOIN LATERAL (
+  SELECT level.item->>'label' AS label FROM jsonb_array_elements(coalesce(amara.item->'levels','[]'::jsonb)) level(item)
+  WHERE mapped.score BETWEEN (level.item->>'minimumScore')::int AND (level.item->>'maximumScore')::int LIMIT 1
+ ) band ON true
+ WHERE se.id=$1::uuid AND se.status='passed' AND s.module_type='live_interview'`, id)
 	if err != nil {
 		return err
 	}
@@ -287,7 +347,13 @@ func applyAdvancement(ctx context.Context, tx pgx.Tx, id, actor string, s advanc
   RETURNING application_id
  )
  UPDATE applications SET status='finalist',updated_at=now() WHERE id IN (SELECT application_id FROM finished)`, s.pipeline)
-	return err
+	if err != nil {
+		return err
+	}
+	if err := recordReachedIdentityReveals(ctx, tx); err != nil {
+		return err
+	}
+	return enqueueAdvancementNotices(ctx, tx, s.pipeline, s.stage)
 }
 
 func (s advancementStage) active() bool {
@@ -370,7 +436,7 @@ func decideStages(ctx context.Context, pool *pgxpool.Pool, ids []string, company
 			d := s.automaticDecision()
 			actor := ""
 			if decision != "" && (d.status == "passed" || d.status == "rejected") && d.status != requested {
-				return nil, ErrDecisionConflict
+				return nil, fmt.Errorf("%w: the recorded decision is %s", ErrDecisionConflict, decisionLabel(d.status))
 			}
 			if decision != "" && d.status != "passed" && d.status != "rejected" {
 				if d.status != "held" || (expected != "" && expected != s.status && expected != d.status) {
@@ -386,6 +452,9 @@ func decideStages(ctx context.Context, pool *pgxpool.Pool, ids []string, company
 				return nil, err
 			}
 		} else if decision != "" && s.status != requested {
+			if s.status == "passed" || s.status == "rejected" {
+				return nil, fmt.Errorf("%w: the recorded decision is %s", ErrDecisionConflict, decisionLabel(s.status))
+			}
 			return nil, ErrDecisionConflict
 		}
 
@@ -403,4 +472,14 @@ func decideStages(ctx context.Context, pool *pgxpool.Pool, ids []string, company
 		}
 	}
 	return results, tx.Commit(ctx)
+}
+
+func decisionLabel(status string) string {
+	if status == "passed" {
+		return "pass"
+	}
+	if status == "rejected" {
+		return "rejection"
+	}
+	return status
 }

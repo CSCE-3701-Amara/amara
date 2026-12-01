@@ -28,7 +28,7 @@ export function registerAccount(
       : "/v1/auth/registrations",
     {
       method: "POST",
-      body: kind === "company" ? input : { ...input, accountType: "candidate" },
+      body: kind === "company" ? input : { ...input, accountType: kind },
       signal,
     },
   );
@@ -67,6 +67,50 @@ export function performAccountAction(action: "deactivate" | "delete") {
   return apiRequest<void>("/v1/auth/account-actions", {
     method: "POST",
     body: { action },
+  });
+}
+
+export function getMFAStatus(signal?: AbortSignal) {
+  return apiRequest<{ enabled: boolean }>("/v1/auth/mfa", { signal });
+}
+
+export function beginMFAEnrollment(signal?: AbortSignal) {
+  return apiRequest<{ provisioningUri: string }>("/v1/auth/mfa/enrollments", {
+    method: "POST",
+    body: {},
+    signal,
+  });
+}
+
+export function confirmMFAEnrollment(code: string, signal?: AbortSignal) {
+  return apiRequest<void>("/v1/auth/mfa/enrollments/confirm", {
+    method: "POST",
+    body: { code },
+    signal,
+  });
+}
+
+export function beginInterviewerMFAEnrollment(input: {
+  email: string;
+  password: string;
+  emailCode?: string;
+}) {
+  return apiRequest<{
+    provisioningUri: string;
+    enrollmentToken: string;
+  } | undefined>("/v1/auth/interviewer-mfa/enrollments", {
+    method: "POST",
+    body: input,
+  });
+}
+
+export function confirmInterviewerMFAEnrollment(input: {
+  enrollmentToken: string;
+  code: string;
+}) {
+  return apiRequest<void>("/v1/auth/interviewer-mfa/enrollments/confirm", {
+    method: "POST",
+    body: input,
   });
 }
 

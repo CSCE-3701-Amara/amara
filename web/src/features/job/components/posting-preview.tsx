@@ -47,8 +47,14 @@ export function PostingPreview({
           )}
           <h3>
             {posting.data.seniority_level} · {posting.data.employment_type} ·{" "}
-            {posting.data.location}
+            {posting.data.work_mode === "onsite"
+              ? "On-site"
+              : posting.data.work_mode || "Work mode not specified"}{" "}
+            · {posting.data.location}
           </h3>
+          {!!posting.data.tags?.length && (
+            <p>Tags: {posting.data.tags.join(", ")}</p>
+          )}
           <p>{posting.data.description}</p>
           {(review || posting.data.salary_visible) && (
             <p>

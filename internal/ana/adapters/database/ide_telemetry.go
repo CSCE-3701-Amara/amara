@@ -102,10 +102,16 @@ func (r *IDETelemetry) Ingest(ctx context.Context, candidateID, attemptID string
 
 func (r *IDETelemetry) PurgeExpired(ctx context.Context) error {
 	_, err := r.pool.Exec(ctx, `
-		DELETE FROM ana_integrity_reviews WHERE expires_at <= now();
+		DELETE FROM ana_integrity_reviews WHERE expires_at <= now()
+			AND (reviewed_at IS NOT NULL OR score <= 70);
 		DELETE FROM ana_ide_telemetry_events WHERE received_at < now() - interval '7 days';
 		DELETE FROM ana_ide_telemetry_consent c USING assessment_attempts a
-		WHERE c.attempt_id = a.id AND a.deadline < now() - interval '7 days';
+		WHERE c.attempt_id = a.id AND a.deadline < now() - interval '7 days'
+			AND NOT c.integrity_pending
+			AND NOT EXISTS (
+				SELECT 1 FROM ana_integrity_reviews r
+				WHERE r.attempt_id = c.attempt_id AND r.score > 70 AND r.reviewed_at IS NULL
+			);
 	`)
 	return err
 }

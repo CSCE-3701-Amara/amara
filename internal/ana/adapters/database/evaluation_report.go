@@ -43,6 +43,7 @@ func (r *EvaluationReportRepository) Load(ctx context.Context, companyID, applic
 		JOIN candidates c ON c.id = app.cand_id
 		JOIN pipeline_executions pe ON pe.application_id = app.id
 		LEFT JOIN identity_reveal_records reveal ON reveal.application_id = app.id AND reveal.candidate_id = c.id
+			AND reveal.revealed_by = j.company_id
 		WHERE j.company_id = $1::uuid AND app.id = $2::uuid AND j.deleted_at IS NULL AND c.deleted_at IS NULL
 	`, companyID, applicationID).Scan(&executionID, &report.CandidateReference, &report.IdentityRevealed)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -72,7 +73,7 @@ func (r *EvaluationReportRepository) Load(ctx context.Context, companyID, applic
 		LEFT JOIN ana_technical_scorecards s ON s.attempt_id = a.id
 		LEFT JOIN ana_assessment_execution_metrics m ON m.attempt_id = a.id
 		LEFT JOIN ana_ide_telemetry_consent c ON c.attempt_id = a.id
-		LEFT JOIN ana_integrity_reviews risk ON risk.attempt_id = a.id AND risk.expires_at > now()
+		LEFT JOIN ana_integrity_reviews risk ON risk.attempt_id = a.id
 		WHERE se.pipeline_execution_id = $1::uuid AND a.submitted_at IS NOT NULL
 		AND EXISTS (
 			SELECT 1 FROM jsonb_array_elements(a.selected_content) content

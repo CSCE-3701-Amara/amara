@@ -26,13 +26,15 @@ function isEmploymentType(
 
 function readFilters(params: Pick<URLSearchParams, "get">): FeedFilters {
   const filters: FeedFilters = { limit: 20 };
+  const keyword = params.get("q")?.trim();
   const title = params.get("title")?.trim();
   const company = params.get("company")?.trim();
   const location = params.get("location")?.trim();
   const language = params.get("language")?.trim();
   const currency = params.get("currency")?.trim();
   const seniority = params.get("seniority_level")?.trim();
-  if (title) filters.title = title;
+  if (keyword) filters.q = keyword;
+  else if (title) filters.title = title;
   if (company) filters.company = company;
   if (location) filters.location = location;
   if (language) filters.language = language;
@@ -78,13 +80,14 @@ export function JobFeed() {
   const [previousByPage, setPreviousByPage] = useState<
     Record<string, string | null>
   >({});
+  const [filterError, setFilterError] = useState<string>();
   const feed = useApiResource<FeedPage>(`/v1/jobs/feed${queryString(filter)}`);
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const values = new FormData(event.currentTarget);
     const next: FeedFilters = {
       limit: 20,
-      title: String(values.get("title") || "").trim(),
+      q: String(values.get("q") || "").trim(),
       company: String(values.get("company") || "").trim(),
       location: String(values.get("location") || "").trim(),
       employment_type: String(
@@ -100,6 +103,17 @@ export function JobFeed() {
       if (value !== undefined && Number.isFinite(value) && value >= 0)
         next[key] = value;
     }
+    if (
+      (next.salary_min !== undefined || next.salary_max !== undefined) &&
+      !next.currency
+    ) {
+      setFilterError("Choose a currency to compare salary ranges.");
+      event.currentTarget
+        .querySelector<HTMLInputElement>('[name="currency"]')
+        ?.focus();
+      return;
+    }
+    setFilterError(undefined);
     setPreviousByPage({});
     router.push(feedHref(path, next));
   }
@@ -142,6 +156,7 @@ export function JobFeed() {
         onSubmit={search}
         onReset={() => {
           setPreviousByPage({});
+          setFilterError(undefined);
           router.push(path);
         }}
         aria-label="Filter roles"
@@ -152,15 +167,16 @@ export function JobFeed() {
         <div className={styles.searchRow}>
           <input
             id={searchId}
-            name="title"
+            name="q"
             type="search"
-            defaultValue={filter.title || ""}
-            placeholder="Search job titles…"
+            defaultValue={filter.q || filter.title || ""}
+            placeholder="Search jobs, companies, or skills…"
           />
           <button className={s.primary} type="submit">
             Search jobs
           </button>
         </div>
+        {filterError && <p role="alert">{filterError}</p>}
         <div className={styles.feedLayout}>
           <aside className={styles.filterPanel} aria-label="Job filters">
             <div className={styles.filterHeading}>
@@ -171,6 +187,7 @@ export function JobFeed() {
                   className={styles.clearFilters}
                   onClick={() => {
                     setPreviousByPage({});
+                    setFilterError(undefined);
                     router.push(path);
                   }}
                 >

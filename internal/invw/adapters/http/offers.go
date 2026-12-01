@@ -1,6 +1,7 @@
 package http
 
 import (
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -33,6 +34,8 @@ func (h *OfferHandler) RegisterRoutes(v1 *gin.RouterGroup) {
 	v1.GET("/offers", actor, h.list)
 	v1.GET("/offers/:offerId", actor, h.get)
 	v1.POST("/offers/:offerId/response", candidate, h.respond)
+	v1.POST("/offers/:offerId/deadline-extensions", company, h.extendDeadline)
+	v1.POST("/offers/:offerId/withdrawal", company, h.withdraw)
 	v1.GET("/applications/:application_id/offers", actor, h.list)
 	v1.POST("/applications/:application_id/offers", company, h.create)
 	v1.GET("/jobs/:id/finalists", company, h.listFinalists)
@@ -102,10 +105,38 @@ func (h *OfferHandler) listFinalists(c *gin.Context) {
 	if !ok {
 		return
 	}
-	page, err := h.repo.ListFinalists(c.Request.Context(), viewer.CompanyID, postingID, limit, offset, c.Query("rejected") == "true")
+	stageID := c.Query("stageId")
+	if stageID != "" {
+		ids := []string{stageID}
+		if !normalizeIDs(ids) {
+			writeError(c, http.StatusBadRequest, "invalid_stage_id", "Stage ID must be a UUID.")
+			return
+		}
+		stageID = ids[0]
+	}
+	page, err := h.repo.ListFinalists(c.Request.Context(), viewer.CompanyID, postingID, limit, offset, c.Query("rejected") == "true", stageID)
 	if errors.Is(err, domain.ErrOfferNotFound) {
 		writeError(c, http.StatusNotFound, "posting_not_found", "The job posting was not found.")
 		return
+	}
+	if err == nil {
+		var response struct {
+			Data []struct {
+				ApplicationID string          `json:"applicationId"`
+				Identity      json.RawMessage `json:"identity"`
+			} `json:"data"`
+		}
+		if json.Unmarshal(page, &response) == nil {
+			var masked []string
+			for _, item := range response.Data {
+				if item.ApplicationID != "" && len(item.Identity) == 0 {
+					masked = append(masked, item.ApplicationID)
+				}
+			}
+			if auditErr := h.repo.AuditMaskedFinalistAccess(c.Request.Context(), viewer.CompanyID, postingID, masked); auditErr != nil {
+				err = auditErr
+			}
+		}
 	}
 	writeOfferResult(c, http.StatusOK, page, err)
 }
@@ -187,6 +218,32 @@ func (h *OfferHandler) create(c *gin.Context) {
 	writeOfferResult(c, http.StatusCreated, offer, err)
 }
 
+func (h *OfferHandler) extendDeadline(c *gin.Context) {
+	id, ok := offerResourceID(c, "offerId")
+	if !ok {
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<10)
+	var request domain.OfferDeadlineExtension
+	if err := c.ShouldBindJSON(&request); err != nil || strings.TrimSpace(request.Reason) == "" || len(request.Reason) > 2000 || request.ResponseDeadline.IsZero() {
+		writeError(c, http.StatusBadRequest, "invalid_offer_extension", "Provide a later response deadline and a reason of at most 2,000 characters.")
+		return
+	}
+	identity, _ := authhttp.Identity(c)
+	offer, err := h.repo.ExtendDeadline(c.Request.Context(), identity.CompanyID, identity.AccountID, id, request)
+	writeOfferResult(c, http.StatusOK, offer, err)
+}
+
+func (h *OfferHandler) withdraw(c *gin.Context) {
+	id, ok := offerResourceID(c, "offerId")
+	if !ok {
+		return
+	}
+	identity, _ := authhttp.Identity(c)
+	offer, err := h.repo.Withdraw(c.Request.Context(), identity.CompanyID, id)
+	writeOfferResult(c, http.StatusOK, offer, err)
+}
+
 func offerResourceID(c *gin.Context, param string) (string, bool) {
 	ids := []string{c.Param(param)}
 	if !normalizeIDs(ids) {
@@ -198,9 +255,17 @@ func offerResourceID(c *gin.Context, param string) (string, bool) {
 
 func writeOfferResult(c *gin.Context, status int, result any, err error) {
 	c.Header("Cache-Control", "no-store")
+	var existing *domain.ExistingOfferError
 	switch {
 	case err == nil:
 		c.JSON(status, result)
+	case errors.As(err, &existing):
+		c.Header("Content-Type", "application/problem+json")
+		c.JSON(http.StatusConflict, gin.H{
+			"type": "about:blank", "title": "Conflict", "status": http.StatusConflict,
+			"instance": c.Request.URL.Path, "code": "offer_conflict", "detail": err.Error(),
+			"existingOffer": gin.H{"id": existing.ID, "status": existing.Status},
+		})
 	case errors.Is(err, domain.ErrOfferNotFound):
 		writeError(c, http.StatusNotFound, "offer_not_found", err.Error())
 	case errors.Is(err, domain.ErrOfferExpired):

@@ -30,6 +30,12 @@ export function employmentLabel(value: string | null) {
           : "") || "Employment type not specified"
   );
 }
+export function workModeLabel(value: string | null | undefined) {
+  if (value === "onsite") return "On-site work mode";
+  if (value === "hybrid") return "Hybrid";
+  if (value === "remote") return "Remote work mode";
+  return null;
+}
 export function JobCard({
   job,
   source,
@@ -50,8 +56,10 @@ export function JobCard({
       <p className={styles.salary}>{salaryLabel(job)}</p>
       <div className={styles.jobTags}>
         <span>{employmentLabel(job.employment_type)}</span>
+        {workModeLabel(job.work_mode) && <span>{workModeLabel(job.work_mode)}</span>}
         {job.seniority_level && <span>{job.seniority_level}</span>}
         {job.language && <span>{job.language}</span>}
+        {job.tags?.map((tag) => <span key={tag}>{tag}</span>)}
       </div>
       <Link
         href={`/candidate/jobs/${resourceId(job.id)}${queryString({ title: job.title, source })}`}

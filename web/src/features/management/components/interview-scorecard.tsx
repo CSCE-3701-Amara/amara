@@ -223,7 +223,7 @@ export function InterviewScorecard({ id }: { id: string }) {
                         name={`rating:${criterion.id}`}
                         value={rating}
                         defaultChecked={
-                          Number(currentScorecard?.ratings[criterion.id]) ===
+                          Number(currentScorecard?.ratings?.[criterion.id]) ===
                           rating
                         }
                       />

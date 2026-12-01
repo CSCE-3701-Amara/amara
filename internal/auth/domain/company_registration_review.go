@@ -24,24 +24,35 @@ var (
 )
 
 type CompanyRegistrationReview struct {
-	ID                 string     `json:"id"`
-	CompanyName        string     `json:"companyName"`
-	RegistrationNumber string     `json:"registrationNumber"`
-	RequesterName      *string    `json:"requesterName,omitempty"`
-	Email              string     `json:"email"`
-	Status             string     `json:"status"`
-	CreatedAt          time.Time  `json:"createdAt"`
-	ReviewedAt         *time.Time `json:"reviewedAt"`
-	ReviewReason       *string    `json:"reviewReason"`
+	ID                        string     `json:"id"`
+	CompanyName               string     `json:"companyName"`
+	RegistrationNumber        string     `json:"registrationNumber"`
+	RequesterName             *string    `json:"requesterName,omitempty"`
+	Email                     string     `json:"email"`
+	Status                    string     `json:"status"`
+	CreatedAt                 time.Time  `json:"createdAt"`
+	ReviewedAt                *time.Time `json:"reviewedAt"`
+	ReviewReason              *string    `json:"reviewReason"`
+	VerificationSource        *string    `json:"verificationSource,omitempty"`
+	VerificationReference     *string    `json:"verificationReference,omitempty"`
+	RequesterIdentityVerified bool       `json:"requesterIdentityVerified"`
+	RequesterIdentityMethod   *string    `json:"requesterIdentityMethod,omitempty"`
 }
 
 type CompanyRegistrationDecision struct {
-	Decision string `json:"decision"`
-	Reason   string `json:"reason"`
+	Decision                  string `json:"decision"`
+	Reason                    string `json:"reason"`
+	VerificationSource        string `json:"verificationSource,omitempty"`
+	VerificationReference     string `json:"verificationReference,omitempty"`
+	RequesterIdentityVerified bool   `json:"requesterIdentityVerified,omitempty"`
+	RequesterIdentityMethod   string `json:"requesterIdentityMethod,omitempty"`
 }
 
 func (d CompanyRegistrationDecision) Normalized() CompanyRegistrationDecision {
 	d.Reason = strings.TrimSpace(d.Reason)
+	d.VerificationSource = strings.TrimSpace(d.VerificationSource)
+	d.VerificationReference = strings.TrimSpace(d.VerificationReference)
+	d.RequesterIdentityMethod = strings.TrimSpace(d.RequesterIdentityMethod)
 	return d
 }
 
@@ -54,7 +65,16 @@ func (d CompanyRegistrationDecision) Validate() error {
 	if d.Reason == "" || utf8.RuneCountInString(d.Reason) > 2000 || strings.ContainsRune(d.Reason, 0) {
 		return ErrInvalidCompanyReview
 	}
+	if d.Decision == ApproveCompanyRegistration &&
+		(!reviewEvidenceText(d.VerificationSource, 300) || !reviewEvidenceText(d.VerificationReference, 1000) ||
+			!d.RequesterIdentityVerified || !reviewEvidenceText(d.RequesterIdentityMethod, 300)) {
+		return ErrInvalidCompanyReview
+	}
 	return nil
+}
+
+func reviewEvidenceText(value string, max int) bool {
+	return strings.TrimSpace(value) != "" && utf8.RuneCountInString(value) <= max && !strings.ContainsRune(value, 0)
 }
 
 type CompanyRegistrationPage struct {

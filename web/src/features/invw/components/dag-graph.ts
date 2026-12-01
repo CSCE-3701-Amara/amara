@@ -21,6 +21,23 @@ export function normalizeGraph(graph: PipelineGraph): PipelineGraph {
   return {
     stages: graph.stages.map((stage, index) => ({
       ...stage,
+      interview: stage.interview && {
+        ...stage.interview,
+        interviewerIds: stage.interview.interviewerIds ?? [],
+      },
+      advancementRule:
+        stage.advancementRule ??
+        (stage.type === "live_interview"
+          ? stage.interview?.behavioral
+            ? "manual"
+            : "threshold"
+          : "completion"),
+      scoreThreshold:
+        stage.scoreThreshold ??
+        (stage.type === "live_interview" && !stage.interview?.behavioral
+          ? stage.interview?.threshold ?? undefined
+          : undefined),
+      feedbackMode: stage.feedbackMode ?? "ai_with_approval",
       x: stage.x ?? 40 + (index % 3) * 260,
       y: stage.y ?? 40 + Math.floor(index / 3) * 200,
     })),

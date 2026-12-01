@@ -93,9 +93,9 @@ test("company profile patches only edited fields and preserves values after fail
   await page
     .getByRole("button", { name: "Save company profile", exact: true })
     .click();
-  await expect(page.locator("main").getByRole("alert")).toContainText(
-    "Check your company details",
-  );
+  await expect(
+    page.locator("main").getByRole("alert").filter({ hasText: "Check your company details" }),
+  ).toBeVisible();
   await expect(page.getByLabel("Display name", { exact: true })).toHaveValue(
     "Updated display name",
   );

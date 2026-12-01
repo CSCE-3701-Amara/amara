@@ -210,7 +210,7 @@ func (r *AssessmentRepository) FinalizeAssignedEvidence(ctx context.Context, att
 	if company == "" || reviewer == "" {
 		return ErrAssessmentConflict
 	}
-	return r.finalizeEvidence(ctx, attemptID, company, reviewer, evidence, nil)
+	return r.SaveQuestionReviewEvidence(ctx, attemptID, company, "interviewer", reviewer, evidence)
 }
 
 func (r *AssessmentRepository) finalizeEvidence(ctx context.Context, attemptID, company, reviewer string, evidence []QuestionEvidence, analytics *submittedCodeAnalytics) error {
@@ -258,7 +258,8 @@ func (r *AssessmentRepository) finalizeEvidence(ctx context.Context, attemptID, 
 	err = tx.QueryRow(ctx, `
 		WITH finalized AS (
 			UPDATE assessment_attempts a
-			SET status = 'scored', final_evidence = $2::jsonb, evaluated_at = statement_timestamp(),
+			SET status = 'scored', final_evidence = $2::jsonb, code_partial_evidence = '[]'::jsonb,
+				evaluated_at = statement_timestamp(),
 				final_score = (
 					SELECT CASE WHEN count(*) = count(item->>'score') AND sum(coalesce((q.question->>'points')::numeric,1)) > 0
 						THEN round(sum((item->>'score')::numeric * coalesce((q.question->>'points')::numeric,1)) / sum(coalesce((q.question->>'points')::numeric,1)))::int END
@@ -357,24 +358,28 @@ func persistAssessmentResult(ctx context.Context, tx pgx.Tx, attemptID string) e
 }
 
 func (r *AssessmentRepository) ReleaseAssessmentResult(ctx context.Context, attemptID, company, feedback string, aiGenerated bool) error {
+	if strings.TrimSpace(feedback) == "" {
+		return ErrAssessmentConflict
+	}
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	var released struct {
-		CandidateID, ApplicationID, InstanceID, Role, Email, DisclosedAt string
-	}
+	var resultID, candidateID, candidateEmail, applicationID, instanceID, postingTitle string
+	var releasedAt time.Time
 	err = tx.QueryRow(ctx, `
 		UPDATE assessment_results ar
 		SET feedback = $3,
 			feedback_is_ai_generated = $4,
-			feedback_approved_at = coalesce(ar.feedback_approved_at, statement_timestamp()),
+			feedback_approved_at = CASE WHEN s.feedback_mode='ai'
+				THEN ar.feedback_approved_at ELSE coalesce(ar.feedback_approved_at, statement_timestamp()) END,
 			disclosed_at = coalesce(ar.disclosed_at, statement_timestamp()),
 			is_disclosed = true
 		FROM assessment_attempts t
 		JOIN assessment_instances i ON i.id = t.instance_id
 		JOIN stage_executions se ON se.id = t.stage_execution_id
+		JOIN pipeline_stages s ON s.id = se.stage_id
 		JOIN pipeline_executions pe ON pe.id = se.pipeline_execution_id
 		JOIN applications app ON app.id = pe.application_id
 		JOIN job_postings j ON j.id = app.posting_id
@@ -383,54 +388,58 @@ func (r *AssessmentRepository) ReleaseAssessmentResult(ctx context.Context, atte
 			AND ar.instance_id = i.id
 			AND t.status = 'scored' AND t.evaluated_at IS NOT NULL
 			AND se.status IN ('passed', 'rejected')
+			AND (s.feedback_mode='ai_with_approval' OR (s.feedback_mode='ai' AND $4) OR (s.feedback_mode='human' AND NOT $4))
 			AND ar.passed = (se.status = 'passed')
 			AND (
 				(ar.disclosed_at IS NULL AND ar.is_disclosed IS NOT TRUE)
 				OR (ar.feedback IS NOT DISTINCT FROM $3 AND ar.feedback_is_ai_generated = $4)
 			)
-		RETURNING app.cand_id::text,i.application_id::text,i.id::text,j.title,c.email,ar.disclosed_at::text
-	`, attemptID, company, feedback, aiGenerated).Scan(&released.CandidateID, &released.ApplicationID, &released.InstanceID,
-		&released.Role, &released.Email, &released.DisclosedAt)
+		RETURNING ar.id::text,app.cand_id::text,i.application_id::text,i.id::text,j.title,
+			coalesce(c.email,''),ar.disclosed_at
+	`, attemptID, company, feedback, aiGenerated).Scan(&resultID, &candidateID, &applicationID, &instanceID,
+		&postingTitle, &candidateEmail, &releasedAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrAssessmentConflict
 		}
 		return fmt.Errorf("release candidate assessment result: %w", err)
 	}
-	metadata := map[string]string{
-		"factLabel": "Role",
-		"factValue": released.Role,
+	body := "Your assessment results and feedback for " + postingTitle + " are available."
+	metadataValues := map[string]any{
+		"aiGenerated":   aiGenerated,
+		"applicationId": applicationID,
+		"factLabel":     "Role",
+		"factValue":     postingTitle,
 	}
 	if len([]rune(feedback)) <= 5000 && strings.TrimSpace(feedback) != "" {
-		metadata["quote"] = feedback
-		metadata["detail"] = "This feedback was approved by the hiring team. Open AMARA to view your full assessment result."
+		metadataValues["quote"] = feedback
+		metadataValues["detail"] = "This feedback was approved by the hiring team. Open AMARA to view your full assessment result."
 	} else {
-		metadata["detail"] = "Your approved feedback and assessment result are available in AMARA."
+		metadataValues["detail"] = "Your approved feedback and assessment result are available in AMARA."
 	}
-	metadataJSON, err := json.Marshal(metadata)
+	metadata, err := json.Marshal(metadataValues)
 	if err != nil {
 		return fmt.Errorf("encode released assessment feedback notification: %w", err)
 	}
-	var recipient any = strings.TrimSpace(released.Email)
+	var recipient any = strings.TrimSpace(candidateEmail)
 	emailStatus := "pending"
 	if recipient == "" {
 		recipient, emailStatus = nil, "skipped"
 	}
-	actionURL := fmt.Sprintf("/candidate/assessments/%s?state=result&application=%s", released.InstanceID, released.ApplicationID)
+	actionURL := fmt.Sprintf("/candidate/assessments/%s?state=result&application=%s", instanceID, applicationID)
 	_, err = tx.Exec(ctx, `
 		INSERT INTO notifications (
 			account_type,account_id,event_key,event_type,title,body,action_url,metadata,
 			resource_id,source_revision,email_to,email_subject,email_status,email_next_attempt_at
 		)
-		VALUES ('candidate',$1::uuid,'assessment.feedback_released:'||$2,'assessment.feedback_released',
-			'Your assessment feedback is ready',
-			'Your assessment result and approved feedback for '||$3||' are now available in AMARA.',
-			$4,$5::jsonb,$6::uuid,$7,$8,'Your assessment feedback is ready',$9,
+		VALUES ('candidate',$1::uuid,$2,'assessment.feedback.released',
+			'Assessment feedback is ready',$3,$4,$5::jsonb,$6::uuid,$7,$8,
+			'Your assessment feedback is ready',$9,
 			CASE WHEN $9='pending' THEN statement_timestamp() ELSE NULL END)
-		ON CONFLICT (event_key) DO NOTHING`, released.CandidateID, attemptID, released.Role, actionURL,
-		metadataJSON, released.InstanceID, released.DisclosedAt, recipient, emailStatus)
+		ON CONFLICT(event_key) DO NOTHING`, candidateID, "assessment.result:"+resultID+":feedback", body, actionURL,
+		metadata, resultID, releasedAt.UTC().Format(time.RFC3339Nano), recipient, emailStatus)
 	if err != nil {
-		return fmt.Errorf("queue released assessment feedback notification: %w", err)
+		return fmt.Errorf("queue assessment feedback notification: %w", err)
 	}
 	if err = tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit released assessment feedback: %w", err)
@@ -439,27 +448,76 @@ func (r *AssessmentRepository) ReleaseAssessmentResult(ctx context.Context, atte
 }
 
 func (r *AssessmentRepository) RecordInterviewOutcome(ctx context.Context, interview, company, interviewer, outcome string) (json.RawMessage, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
 	var result json.RawMessage
-	err := r.pool.QueryRow(ctx, `
+	var companyID, companyEmail, candidateID, candidateEmail, applicationID, postingTitle, stageName, anonymousID, savedOutcome string
+	err = tx.QueryRow(ctx, `
 		UPDATE interviews i SET status = 'completed', outcome = $4,
 			updated_at = CASE WHEN i.status = 'completed' THEN i.updated_at ELSE statement_timestamp() END
 		FROM stage_executions se
+		JOIN pipeline_stages s ON s.id = se.stage_id
 		JOIN pipeline_executions pe ON pe.id = se.pipeline_execution_id
 		JOIN applications a ON a.id = pe.application_id
+		JOIN candidates candidate ON candidate.id=a.cand_id
 		JOIN job_postings j ON j.id = a.posting_id
+		JOIN companies co ON co.id=j.company_id
 		WHERE i.id = $1::uuid AND i.stage_execution_id = se.id
 			AND (($2 <> '' AND j.company_id::text = $2) OR EXISTS (
 				SELECT 1 FROM interviewer_assignments ia
-				WHERE ia.interview_id = i.id AND ia.interviewer_id::text = $3
+				WHERE ia.interview_id = i.id AND ia.staff_interviewer_id::text = $3
 			))
 			AND ((i.status = 'confirmed' AND i.scheduled_end_at <= statement_timestamp() AND pe.status = 'active')
 				OR (i.status = 'completed' AND i.outcome = $4))
 		RETURNING jsonb_build_object('id', i.id, 'stageExecutionId', i.stage_execution_id,
 			'scheduledStartAt', i.scheduled_start_at, 'scheduledEndAt', i.scheduled_end_at,
 			'status', i.status, 'outcome', i.outcome, 'rescheduleCount', i.reschedule_count,
-			'createdAt', i.created_at, 'updatedAt', i.updated_at)
-	`, interview, company, interviewer, outcome).Scan(&result)
-	return result, err
+			'createdAt', i.created_at, 'updatedAt', i.updated_at),j.company_id::text,coalesce(co.email,''),a.cand_id::text,
+			coalesce(candidate.email,''),a.id::text,j.title,coalesce(s.name,'Interview'),pe.anonymous_identifier::text,i.outcome
+	`, interview, company, interviewer, outcome).Scan(&result, &companyID, &companyEmail, &candidateID,
+		&candidateEmail, &applicationID, &postingTitle, &stageName, &anonymousID, &savedOutcome)
+	if err != nil {
+		return nil, err
+	}
+	candidateLabel := anonymousID
+	if len(candidateLabel) > 8 {
+		candidateLabel = candidateLabel[:8]
+	}
+	managerBody := "Interview exception for " + candidateLabel + " in " + stageName + " for " + postingTitle + ": " + strings.ReplaceAll(savedOutcome, "_", " ") + ". Review the interview and decide how to proceed."
+	managerMetadata, err := json.Marshal(map[string]any{"applicationId": applicationID, "stage": stageName, "outcome": savedOutcome, "anonymousIdentifier": anonymousID})
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO notifications(account_type,account_id,event_key,event_type,title,body,action_url,metadata,
+		resource_id,source_revision,email_to,email_subject,email_status,email_next_attempt_at)
+		VALUES('company',$1::uuid,$2,'interview.exception','Interview needs review',$3,'/employer/interviews',$4::jsonb,
+		$5::uuid,$6,NULLIF(btrim($7),''),'Interview needs review',CASE WHEN NULLIF(btrim($7),'') IS NULL THEN 'skipped' ELSE 'pending' END,
+		CASE WHEN NULLIF(btrim($7),'') IS NULL THEN NULL ELSE statement_timestamp() END)
+		ON CONFLICT(event_key) DO NOTHING`, companyID, "interview.exception:"+interview+":"+savedOutcome,
+		managerBody, managerMetadata, interview, savedOutcome, companyEmail); err != nil {
+		return nil, err
+	}
+	if savedOutcome == "interviewer_absent" {
+		candidateBody := "Your interview for " + postingTitle + " could not proceed because an interviewer was unavailable. The hiring team will follow up about another time."
+		candidateMetadata, marshalErr := json.Marshal(map[string]any{"applicationId": applicationID, "stage": stageName, "outcome": savedOutcome})
+		if marshalErr != nil {
+			return nil, marshalErr
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO notifications(account_type,account_id,event_key,event_type,title,body,action_url,metadata,
+			resource_id,source_revision,email_to,email_subject,email_status,email_next_attempt_at)
+			VALUES('candidate',$1::uuid,$2,'interview.reschedule.pending','The hiring team will reschedule your interview',$3,
+			$4,$5::jsonb,$6::uuid,$7,NULLIF(btrim($8),''),'Interview update',
+			CASE WHEN NULLIF(btrim($8),'') IS NULL THEN 'skipped' ELSE 'pending' END,
+			CASE WHEN NULLIF(btrim($8),'') IS NULL THEN NULL ELSE statement_timestamp() END)
+			ON CONFLICT(event_key) DO NOTHING`, candidateID, "interview.reschedule:"+interview+":"+savedOutcome,
+			candidateBody, "/candidate/interviews", candidateMetadata, interview, savedOutcome, candidateEmail); err != nil {
+			return nil, err
+		}
+	}
+	return result, tx.Commit(ctx)
 }
 
 func (r *AssessmentRepository) ListInstances(ctx context.Context, candidate, application string) (json.RawMessage, error) {

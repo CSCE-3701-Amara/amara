@@ -31,8 +31,6 @@ type InterviewEmailSender interface {
 	SendInterviewNotification(context.Context, string, string, string) error
 }
 
-var ErrInterviewCalendarSlotBusy = errors.New("organizer calendar is busy for the selected slot")
-
 func NewInterviewHandler(repo *database.InterviewRepository, sessions authports.SessionValidator, google *meetings.Google, _ InterviewEmailSender) *InterviewHandler {
 	return &InterviewHandler{repo: repo, sessions: sessions, google: google}
 }
@@ -231,6 +229,21 @@ func (h *InterviewHandler) identity(c *gin.Context) (company, interviewer, candi
 	}
 	return company, interviewer, candidate, true
 }
+func (h *InterviewHandler) participant(c *gin.Context) (string, string, bool) {
+	company, interviewer, _, ok := h.identity(c)
+	if !ok {
+		return "", "", false
+	}
+	if company != "" {
+		return company, "company", true
+	}
+	if interviewer != "" {
+		return interviewer, "interviewer", true
+	}
+	writeError(c, 403, "forbidden", "Only assigned interview participants can perform this action.")
+	return "", "", false
+}
+
 func (h *InterviewHandler) list(c *gin.Context) {
 	company, interviewer, candidate, ok := h.identity(c)
 	if !ok {
@@ -296,7 +309,7 @@ func (h *InterviewHandler) availability(c *gin.Context) {
 	if !ok {
 		return
 	}
-	result, err := h.repo.Availability(c.Request.Context(), id, company, interviewer, candidate)
+	result, err := h.repo.Availability(c.Request.Context(), id, company, interviewer, candidate, company != "" && c.Query("scope") == "mine")
 	writeInterviewResult(c, result, err)
 }
 func (h *InterviewHandler) saveAvailability(c *gin.Context) {
@@ -304,12 +317,8 @@ func (h *InterviewHandler) saveAvailability(c *gin.Context) {
 	if !ok {
 		return
 	}
-	_, interviewer, _, ok := h.identity(c)
+	interviewer, kind, ok := h.participant(c)
 	if !ok {
-		return
-	}
-	if interviewer == "" {
-		writeError(c, 403, "forbidden", "Only an assigned interviewer can publish availability.")
 		return
 	}
 	c.Request.Body = nethttp.MaxBytesReader(c.Writer, c.Request.Body, 32<<10)
@@ -320,7 +329,7 @@ func (h *InterviewHandler) saveAvailability(c *gin.Context) {
 		writeError(c, 400, "invalid_availability", "Supply a list of available time slots.")
 		return
 	}
-	saved, err := h.repo.SaveAvailability(c.Request.Context(), id, interviewer, body.Slots)
+	saved, err := h.repo.SaveAvailability(c.Request.Context(), id, interviewer, kind, body.Slots)
 	if err != nil {
 		writeInterviewResult(c, nil, err)
 		return
@@ -353,38 +362,27 @@ func (h *InterviewHandler) confirm(c *gin.Context) {
 		writeError(c, 400, "invalid_interview_slot", "Choose a valid interview time.")
 		return
 	}
-	result, err := h.repo.ConfirmWithGoogle(c.Request.Context(), id, candidate, body.Slot, func(connection database.GoogleConnection, attendees []string, title string, start, end time.Time) (string, string, error) {
-		access, e := h.google.AccessToken(c.Request.Context(), connection.EncryptedRefreshToken)
-		if e != nil {
-			return "", "", e
+	result, err := h.repo.QueueConfirmation(c.Request.Context(), id, candidate, body.Slot)
+	switch {
+	case errors.Is(err, database.ErrInterviewCalendarNotConnected):
+		writeError(c, 409, "calendar_connection_required", "Connect a Google Calendar for the hiring company or an assigned interviewer before booking.")
+	case errors.Is(err, database.ErrInterviewBookingPending):
+		writeError(c, 409, "interview_booking_pending", "A selected time is already being confirmed.")
+	case errors.Is(err, database.ErrInterviewAlternateSlot):
+		writeError(c, 409, "calendar_slot_unavailable", "Choose another offered interview time.")
+	case err != nil:
+		writeInterviewResult(c, nil, err)
+	default:
+		var booking struct {
+			Status string `json:"bookingStatus"`
 		}
-		busy, e := h.google.FreeBusy(c.Request.Context(), access, []string{"primary"}, start, end)
-		if e != nil {
-			return "", "", e
+		_ = json.Unmarshal(result, &booking)
+		if booking.Status == "pending" {
+			c.JSON(nethttp.StatusAccepted, result)
+			return
 		}
-		for _, periods := range busy {
-			for _, period := range periods {
-				if period.Start.Before(end) && period.End.After(start) {
-					return "", "", ErrInterviewCalendarSlotBusy
-				}
-			}
-		}
-		meeting, e := h.google.CreateMeeting(c.Request.Context(), access, id, title, "AMARA interview", start, end, attendees)
-		return meeting.EventID, meeting.JoinURL, e
-	})
-	if err != nil {
-		if errors.Is(err, database.ErrInterviewConflict) {
-			writeInterviewResult(c, nil, err)
-		} else if errors.Is(err, database.ErrInterviewCalendarNotConnected) {
-			writeError(c, 409, "calendar_connection_required", "Connect a Google Calendar for the hiring company or an assigned interviewer before booking.")
-		} else if errors.Is(err, ErrInterviewCalendarSlotBusy) {
-			writeError(c, 409, "calendar_slot_unavailable", "The event organizer is busy at that time. Choose another offered slot.")
-		} else {
-			writeError(c, 503, "meeting_provider_unavailable", "Google Calendar could not confirm the interview. No confirmation was saved.")
-		}
-		return
+		c.JSON(nethttp.StatusOK, result)
 	}
-	c.JSON(200, result)
 }
 
 func (h *InterviewHandler) reschedule(c *gin.Context) {
@@ -424,7 +422,7 @@ func (h *InterviewHandler) reschedule(c *gin.Context) {
 		for _, periods := range busy {
 			for _, period := range periods {
 				if period.Start.Before(end) && period.End.After(start) {
-					return ErrInterviewCalendarSlotBusy
+					return meetings.ErrCalendarSlotBusy
 				}
 			}
 		}
@@ -435,7 +433,7 @@ func (h *InterviewHandler) reschedule(c *gin.Context) {
 			writeInterviewResult(c, nil, err)
 		} else if errors.Is(err, database.ErrInterviewCalendarNotConnected) {
 			writeError(c, 409, "calendar_connection_required", "Reconnect the Google Calendar that owns this event before rescheduling.")
-		} else if errors.Is(err, ErrInterviewCalendarSlotBusy) {
+		} else if errors.Is(err, meetings.ErrCalendarSlotBusy) {
 			writeError(c, 409, "calendar_slot_unavailable", "The event organizer is busy at that time. Choose another offered slot.")
 		} else {
 			writeError(c, 503, "meeting_provider_unavailable", "Google Calendar could not update the interview. The booking remains unchanged.")
@@ -449,15 +447,11 @@ func (h *InterviewHandler) myFeedback(c *gin.Context) {
 	if !ok {
 		return
 	}
-	_, interviewer, _, ok := h.identity(c)
+	interviewer, kind, ok := h.participant(c)
 	if !ok {
 		return
 	}
-	if interviewer == "" {
-		writeError(c, 403, "forbidden", "Only an assigned interviewer can view this scorecard.")
-		return
-	}
-	result, err := h.repo.MyFeedback(c.Request.Context(), id, interviewer)
+	result, err := h.repo.MyFeedback(c.Request.Context(), id, interviewer, kind)
 	writeInterviewResult(c, result, err)
 }
 func (h *InterviewHandler) saveFeedback(submit bool) gin.HandlerFunc {
@@ -466,12 +460,8 @@ func (h *InterviewHandler) saveFeedback(submit bool) gin.HandlerFunc {
 		if !ok {
 			return
 		}
-		_, interviewer, _, ok := h.identity(c)
+		interviewer, kind, ok := h.participant(c)
 		if !ok {
-			return
-		}
-		if interviewer == "" {
-			writeError(c, 403, "forbidden", "Only an assigned interviewer can save this scorecard.")
 			return
 		}
 		c.Request.Body = nethttp.MaxBytesReader(c.Writer, c.Request.Body, 16<<10)
@@ -485,7 +475,11 @@ func (h *InterviewHandler) saveFeedback(submit bool) gin.HandlerFunc {
 			return
 		}
 		if submit {
-			rubric, err := h.repo.Rubric(c.Request.Context(), id, "", interviewer)
+			var company string
+			if kind == "company" {
+				company = interviewer
+			}
+			rubric, err := h.repo.Rubric(c.Request.Context(), id, company, interviewer)
 			if err != nil {
 				writeInterviewResult(c, nil, err)
 				return
@@ -506,7 +500,7 @@ func (h *InterviewHandler) saveFeedback(submit bool) gin.HandlerFunc {
 				}
 			}
 		}
-		result, err := h.repo.SaveFeedback(c.Request.Context(), id, interviewer, body.Notes, body.Recommendation, body.Ratings, submit)
+		result, err := h.repo.SaveFeedback(c.Request.Context(), id, interviewer, kind, body.Notes, body.Recommendation, body.Ratings, submit)
 		writeInterviewResult(c, result, err)
 	}
 }

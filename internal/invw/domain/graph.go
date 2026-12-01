@@ -41,6 +41,7 @@ func (g Graph) StructureIssues() []GraphStructureIssue {
 		}
 	}
 	adj := make(map[string][]string)
+	indegree := make(map[string]int, len(nodes))
 	edges := make(map[Link]bool, len(g.Links))
 	for _, link := range g.Links {
 		if !nodes[link.From] || !nodes[link.To] || link.From == link.To || edges[link] {
@@ -50,9 +51,35 @@ func (g Graph) StructureIssues() []GraphStructureIssue {
 		}
 		edges[link] = true
 		adj[link.From] = append(adj[link.From], link.To)
+		indegree[link.To]++
 	}
 	if len(g.Stages) > 1 && len(g.Links) == 0 {
 		issues = append(issues, GraphStructureIssue{Code: "missing_connections", Message: "Connect the stages before saving"})
+	}
+	// Every stage must be reachable from at least one entry stage. This reports
+	// isolated components even when another part of the graph is valid.
+	reachable := make(map[string]bool, len(nodes))
+	queue := make([]string, 0, len(nodes))
+	for _, stage := range g.Stages {
+		if stage.ID != "" && indegree[stage.ID] == 0 {
+			queue = append(queue, stage.ID)
+			reachable[stage.ID] = true
+		}
+	}
+	for len(queue) > 0 {
+		id := queue[0]
+		queue = queue[1:]
+		for _, next := range adj[id] {
+			if !reachable[next] {
+				reachable[next] = true
+				queue = append(queue, next)
+			}
+		}
+	}
+	for _, stage := range g.Stages {
+		if stage.ID != "" && !reachable[stage.ID] {
+			issues = append(issues, GraphStructureIssue{Code: "unreachable_stage", Message: "Stage is not reachable from an entry stage", StageID: stage.ID})
+		}
 	}
 
 	// Strongly connected components identify every connection participating in a

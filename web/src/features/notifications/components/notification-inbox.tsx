@@ -46,6 +46,7 @@ function formattedDate(value: string) {
 }
 
 function category(eventType: string) {
+  if (eventType === "notification.decision_email_failed") return "Email delivery";
   const prefix = eventType.split(".")[0] || "update";
   return prefix === "assessment" ? "Assessment" : prefix === "interview" ? "Interview" : prefix === "offer" ? "Offer" : "Update";
 }

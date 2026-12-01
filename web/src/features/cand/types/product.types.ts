@@ -81,6 +81,7 @@ export interface Interview {
   jobTitle?: string;
   stageName?: string;
   calendarReady?: boolean;
+  bookingStatus?: "pending" | "choose_another_slot" | "cancelled" | null;
   scheduledStartAt: string;
   scheduledEndAt: string;
   status: string;

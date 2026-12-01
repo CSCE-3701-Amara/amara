@@ -40,7 +40,9 @@ type postingRequest struct {
 	Currency                 *string              `json:"currency"`
 	SeniorityLevel           string               `json:"seniority_level"`
 	EmploymentType           string               `json:"employment_type"`
+	WorkMode                 *string              `json:"work_mode"`
 	Location                 *string              `json:"location"`
+	Tags                     []string             `json:"tags"`
 	SalaryMin                *int32               `json:"salary_min"`
 	SalaryMax                *int32               `json:"salary_max"`
 	SalaryVisible            *bool                `json:"salary_visible"`
@@ -75,7 +77,8 @@ func (t *timeJSON) UnmarshalJSON(data []byte) error {
 func (r postingRequest) posting() domain.Posting {
 	p := domain.Posting{
 		Title: r.Title, Description: r.Description, Language: r.Language, Currency: r.Currency,
-		SeniorityLevel: r.SeniorityLevel, EmploymentType: r.EmploymentType, Location: r.Location,
+		SeniorityLevel: r.SeniorityLevel, EmploymentType: r.EmploymentType, WorkMode: r.WorkMode,
+		Location: r.Location, Tags: r.Tags,
 		SalaryMin: r.SalaryMin, SalaryMax: r.SalaryMax, SalaryVisible: r.SalaryVisible,
 		OpenPositions: r.OpenPositions, MaxApplications: r.MaxApplications, FinalistTarget: r.FinalistTarget,
 		MinimumYearsOfExperience: r.MinimumYearsOfExperience,
@@ -299,6 +302,8 @@ func writePostingError(c *gin.Context, err error) {
 		status, code, message = http.StatusNotFound, "posting_not_found", "The job posting was not found."
 	case errors.Is(err, domain.ErrExperienceThresholdLocked):
 		status, code, message = http.StatusConflict, "experience_threshold_locked", err.Error()
+	case errors.Is(err, domain.ErrDeadlineExtensionClosed):
+		status, code, message = http.StatusConflict, "application_deadline_passed", "The application deadline has passed and cannot be extended."
 	case errors.Is(err, domain.ErrInvalidTransition):
 		status, code, message = http.StatusConflict, "invalid_posting_transition", err.Error()
 	}

@@ -94,16 +94,20 @@ func (h *LoginHandler) ServeHTTP(writer http.ResponseWriter, request *http.Reque
 		writeProblem(writer, status, code, detail)
 		return
 	}
-	http.SetCookie(writer, &http.Cookie{
-		Name: sessionCookieName, Value: session.Token, Path: "/", HttpOnly: true,
-		Secure: true, SameSite: http.SameSiteLaxMode,
-		Expires: parseSessionTime(session.ExpiresAt),
-	})
+	setSessionCookie(writer, session)
 	writer.Header().Set("Content-Type", "application/json")
 	writer.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(writer).Encode(map[string]any{
 		"user":    map[string]string{"id": session.AccountID, "email": session.Email, "role": loginRole(session.AccountType)},
 		"session": map[string]string{"expiresAt": session.ExpiresAt},
+	})
+}
+
+func setSessionCookie(writer http.ResponseWriter, session domain.Session) {
+	http.SetCookie(writer, &http.Cookie{
+		Name: sessionCookieName, Value: session.Token, Path: "/", HttpOnly: true,
+		Secure: true, SameSite: http.SameSiteLaxMode,
+		Expires: parseSessionTime(session.ExpiresAt),
 	})
 }
 

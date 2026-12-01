@@ -460,6 +460,34 @@ func (r *RegistrationRepository) GetMFASecret(ctx context.Context, accountID str
 	}, nil
 }
 
+// MFAEnrollmentEmail returns the email bound to an active account so the
+// authenticated enrollment UI can label its authenticator entry. The caller
+// supplies the identity from a validated session, never an arbitrary target.
+func (r *RegistrationRepository) MFAEnrollmentEmail(ctx context.Context, accountID string, accountType domain.AccountType) (string, error) {
+	id, err := parseUUID(accountID)
+	if err != nil {
+		return "", domain.ErrAccountInactive
+	}
+	var email string
+	switch accountType {
+	case domain.AccountTypeCandidate:
+		err = r.pool.QueryRow(ctx, `SELECT email FROM candidates WHERE id=$1 AND account_status='active' AND deleted_at IS NULL AND deactivated_at IS NULL AND NOT COALESCE(banned,FALSE)`, id).Scan(&email)
+	case domain.AccountTypeInterviewer:
+		err = r.pool.QueryRow(ctx, `SELECT i.email FROM interviewers i JOIN companies c ON c.id=i.company_id WHERE i.id=$1 AND i.account_status='active' AND i.deleted_at IS NULL AND i.deactivated_at IS NULL AND NOT COALESCE(i.banned,FALSE) AND c.approved AND c.deleted_at IS NULL AND c.deactivated_at IS NULL AND NOT COALESCE(c.banned,FALSE)`, id).Scan(&email)
+	case domain.AccountTypeCompany:
+		err = r.pool.QueryRow(ctx, `SELECT email FROM companies WHERE id=$1 AND approved AND deleted_at IS NULL AND deactivated_at IS NULL AND NOT COALESCE(banned,FALSE)`, id).Scan(&email)
+	default:
+		return "", domain.ErrAccountForbidden
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", domain.ErrAccountInactive
+	}
+	if err != nil {
+		return "", fmt.Errorf("load MFA enrollment account email: %w", err)
+	}
+	return email, nil
+}
+
 func (r *RegistrationRepository) SaveMFASecret(ctx context.Context, record ports.MFARecord) error {
 	accountUUID, err := parseUUID(record.AccountID)
 	if err != nil {

@@ -3,6 +3,7 @@ package domain
 import (
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 )
 
@@ -34,25 +35,36 @@ type Module struct {
 }
 
 type Definition struct {
-	Name               string              `json:"name"`
-	Description        string              `json:"description,omitempty"`
-	Type               string              `json:"type"`
-	Behavioral         bool                `json:"behavioral,omitempty"`
-	ActiveMinutes      *int                `json:"active_minutes,omitempty"`
-	Threshold          *int                `json:"threshold,omitempty"`
-	MinimumTestsPassed *int                `json:"minimum_tests_passed,omitempty"`
-	Questions          []Question          `json:"questions,omitempty"`
-	Amarat             []Amara             `json:"amarat,omitempty"`
-	Rubric             []Criterion         `json:"rubric,omitempty"`
-	Library            *LibrarySelection   `json:"library,omitempty"`
-	QuestionVersions   []QuestionReference `json:"question_versions,omitempty"`
+	Name                 string              `json:"name"`
+	Description          string              `json:"description,omitempty"`
+	Type                 string              `json:"type"`
+	Behavioral           bool                `json:"behavioral,omitempty"`
+	ActiveMinutes        *int                `json:"active_minutes,omitempty"`
+	CompletionWindowDays *int                `json:"completion_window_days,omitempty"`
+	Threshold            *int                `json:"threshold,omitempty"`
+	MinimumTestsPassed   *int                `json:"minimum_tests_passed,omitempty"`
+	Questions            []Question          `json:"questions,omitempty"`
+	Amarat               []Amara             `json:"amarat,omitempty"`
+	Rubric               []Criterion         `json:"rubric,omitempty"`
+	Library              *LibrarySelection   `json:"library,omitempty"`
+	QuestionVersions     []QuestionReference `json:"question_versions,omitempty"`
 }
 
 type Amara struct {
-	Name        string `json:"name"`
-	Crest       string `json:"crest"`
-	Domain      string `json:"domain"`
-	Description string `json:"description"`
+	Name        string       `json:"name"`
+	Crest       string       `json:"crest"`
+	CrestURL    string       `json:"crestUrl,omitempty"`
+	Domain      string       `json:"domain"`
+	Description string       `json:"description"`
+	Version     int          `json:"version,omitempty"`
+	Levels      []AmaraLevel `json:"levels,omitempty"`
+}
+
+type AmaraLevel struct {
+	Label        string `json:"label"`
+	MinimumScore int    `json:"minimumScore"`
+	MaximumScore int    `json:"maximumScore"`
+	Description  string `json:"description,omitempty"`
 }
 
 type Question struct {
@@ -69,6 +81,23 @@ type Question struct {
 	CorrectOptions     []int      `json:"correct_options,omitempty"`
 	Points             int        `json:"points,omitempty"`
 	MaxResponseLength  int        `json:"max_response_length,omitempty"`
+}
+
+func (d Definition) NeedsHumanGrader() bool {
+	if d.Type == Behavioral || d.Behavioral {
+		return true
+	}
+	for _, question := range d.Questions {
+		switch question.Format {
+		case "short_text", "long_text", "video":
+			return true
+		case "multiple_choice":
+			if len(question.CorrectOptions) == 0 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 type QuestionReference struct {
@@ -116,6 +145,9 @@ func (d Definition) ValidateDraft() error {
 	}
 	if d.ActiveMinutes != nil && (*d.ActiveMinutes <= 0 || *d.ActiveMinutes > 2147483647 || d.Type == RecordedVideo) {
 		return errors.New("active time must be positive and is available only for non-video modules")
+	}
+	if d.CompletionWindowDays != nil && (*d.CompletionWindowDays < 1 || *d.CompletionWindowDays > 3650) {
+		return errors.New("completion window must be between 1 and 3650 days")
 	}
 	if d.Behavioral && d.Type != RecordedVideo {
 		return errors.New("the behavioral flag is only available for recorded video modules")
@@ -201,9 +233,30 @@ type amaraMappings map[string]bool
 func newAmaraMappings(amarat []Amara) (amaraMappings, error) {
 	mapped := make(amaraMappings, len(amarat))
 	for _, a := range amarat {
-		if strings.TrimSpace(a.Name) == "" || strings.TrimSpace(a.Crest) == "" ||
+		if strings.TrimSpace(a.Name) == "" || (strings.TrimSpace(a.Crest) == "" && strings.TrimSpace(a.CrestURL) == "") ||
 			strings.TrimSpace(a.Domain) == "" || strings.TrimSpace(a.Description) == "" {
 			return nil, errors.New("each Amara requires a name, crest, domain, and description")
+		}
+		if a.Version < 0 {
+			return nil, errors.New("Amara definition version cannot be negative")
+		}
+		if len(a.Levels) > 0 {
+			levels := append([]AmaraLevel(nil), a.Levels...)
+			sort.Slice(levels, func(i, j int) bool { return levels[i].MinimumScore < levels[j].MinimumScore })
+			if len(levels) < 2 || levels[0].MinimumScore != 0 || levels[len(levels)-1].MaximumScore != 100 {
+				return nil, errors.New("Amara levels must cover scores from 0 to 100 with at least two bands")
+			}
+			for i, level := range levels {
+				if strings.TrimSpace(level.Label) == "" || level.MinimumScore < 0 || level.MaximumScore > 100 || level.MinimumScore > level.MaximumScore ||
+					(i > 0 && levels[i-1].MaximumScore+1 != level.MinimumScore) {
+					return nil, errors.New("Amara level bands must be labeled, ordered, and non-overlapping")
+				}
+				for j := 0; j < i; j++ {
+					if strings.EqualFold(level.Label, levels[j].Label) {
+						return nil, errors.New("Amara level labels must be unique")
+					}
+				}
+			}
 		}
 		if _, exists := mapped[a.Name]; exists {
 			return nil, errors.New("Amara names must be unique")

@@ -30,13 +30,38 @@ type profileQueries interface {
 	UpdateInterviewerProfile(context.Context, sqlc.UpdateInterviewerProfileParams) (sqlc.UpdateInterviewerProfileRow, error)
 }
 
-type ProfileRepository struct{ queries profileQueries }
+type ProfileRepository struct {
+	queries profileQueries
+	pool    *pgxpool.Pool
+}
 
 func NewProfileRepository(pool *pgxpool.Pool) (*ProfileRepository, error) {
 	if pool == nil {
 		return nil, errors.New("database pool must not be nil")
 	}
-	return &ProfileRepository{queries: sqlc.New(pool)}, nil
+	return &ProfileRepository{queries: sqlc.New(pool), pool: pool}, nil
+}
+
+func (r *ProfileRepository) GetAdminInterviewerProfile(ctx context.Context, id string) (domain.InterviewerProfile, error) {
+	accountID, err := parseUUID(id)
+	if err != nil || r.pool == nil {
+		return domain.InterviewerProfile{}, domain.ErrProfileNotFound
+	}
+	var profile domain.InterviewerProfile
+	var createdAt, updatedAt pgtype.Timestamp
+	err = r.pool.QueryRow(ctx, `SELECT i.id::text, i.company_id::text, i.name, i.email,
+		i.account_status, i.created_at, i.updated_at FROM interviewers i
+		WHERE i.id=$1 AND i.deleted_at IS NULL`, accountID).Scan(&profile.ID, &profile.CompanyID,
+		&profile.Name, &profile.Email, &profile.AccountStatus, &createdAt, &updatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.InterviewerProfile{}, domain.ErrProfileNotFound
+	}
+	if err != nil {
+		return domain.InterviewerProfile{}, fmt.Errorf("get administrator interviewer profile: %w", err)
+	}
+	profile.CreatedAt = createdAt.Time
+	profile.UpdatedAt = timestampPtr(updatedAt)
+	return profile, nil
 }
 
 func NewProfileRepositoryWithQueries(queries profileQueries) (*ProfileRepository, error) {
@@ -91,6 +116,101 @@ func (r *ProfileRepository) GetPublicCompanyProfile(ctx context.Context, id stri
 		return domain.CompanyProfile{}, fmt.Errorf("get public company profile: %w", err)
 	}
 	return mapPublicCompanyProfileRow(row), nil
+}
+
+func (r *ProfileRepository) ListPublicCompanyPostings(ctx context.Context, companyID string) ([]domain.PublicCompanyPosting, error) {
+	accountID, err := parseUUID(companyID)
+	if err != nil || r.pool == nil {
+		return nil, domain.ErrProfileNotFound
+	}
+	rows, err := r.pool.Query(ctx, `SELECT id::text, title, description, location, seniority_level,
+		employment_type, published_at FROM job_postings p
+		WHERE p.company_id=$1 AND p.status='published' AND p.deleted_at IS NULL
+		AND p.published_at IS NOT NULL
+		AND (p.application_opening IS NULL OR p.application_opening <= (now() AT TIME ZONE 'UTC'))
+		AND (p.application_deadline IS NULL OR p.application_deadline > (now() AT TIME ZONE 'UTC'))
+		AND (p.max_applications IS NULL OR p.max_applications >
+			(SELECT count(*) FROM applications a WHERE a.posting_id=p.id))
+		AND EXISTS (SELECT 1 FROM companies c WHERE c.id=p.company_id AND c.approved
+			AND c.deleted_at IS NULL AND c.deactivated_at IS NULL AND NOT COALESCE(c.banned,FALSE))
+		ORDER BY p.published_at DESC,p.id DESC LIMIT 50`, accountID)
+	if err != nil {
+		return nil, fmt.Errorf("list public company postings: %w", err)
+	}
+	defer rows.Close()
+	postings := make([]domain.PublicCompanyPosting, 0)
+	for rows.Next() {
+		var posting domain.PublicCompanyPosting
+		var description, location, seniority, employment pgtype.Text
+		var publishedAt pgtype.Timestamp
+		if err := rows.Scan(&posting.ID, &posting.Title, &description, &location, &seniority, &employment, &publishedAt); err != nil {
+			return nil, fmt.Errorf("scan public company posting: %w", err)
+		}
+		posting.Description = textPtr(description)
+		posting.Location = textPtr(location)
+		posting.SeniorityLevel = textPtr(seniority)
+		posting.EmploymentType = textPtr(employment)
+		posting.PublishedAt = publishedAt.Time.UTC()
+		postings = append(postings, posting)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read public company postings: %w", err)
+	}
+	return postings, nil
+}
+
+func (r *ProfileRepository) GetCandidateForCompanyApplication(ctx context.Context, companyID, applicationID string) (domain.EmployerCandidateProfile, error) {
+	companyUUID, err := parseUUID(companyID)
+	if err != nil {
+		return domain.EmployerCandidateProfile{}, domain.ErrProfileNotFound
+	}
+	applicationUUID, err := parseUUID(applicationID)
+	if err != nil {
+		return domain.EmployerCandidateProfile{}, domain.ErrProfileNotFound
+	}
+	if r.pool == nil {
+		return domain.EmployerCandidateProfile{}, errors.New("profile database is not configured")
+	}
+	var profile domain.EmployerCandidateProfile
+	var candidateID, name, biography, github, linkedin, portfolio pgtype.Text
+	var years pgtype.Int4
+	err = r.pool.QueryRow(ctx, `SELECT
+		COALESCE(pe.anonymous_identifier, md5(a.id::text || ':profile')::uuid)::text,
+		CASE WHEN NOT (COALESCE(p.anonymity_enabled,FALSE) AND r.id IS NULL) AND c.deleted_at IS NULL THEN c.id::text END,
+		CASE WHEN NOT (COALESCE(p.anonymity_enabled,FALSE) AND r.id IS NULL) AND c.deleted_at IS NULL THEN c.name END,
+		c.biography, c.years_of_experience,
+		CASE WHEN NOT (COALESCE(p.anonymity_enabled,FALSE) AND r.id IS NULL) THEN c.github_profile END,
+		CASE WHEN NOT (COALESCE(p.anonymity_enabled,FALSE) AND r.id IS NULL) THEN c.linkedin_profile END,
+		CASE WHEN NOT (COALESCE(p.anonymity_enabled,FALSE) AND r.id IS NULL) THEN c.portfolio_link END,
+		ARRAY(SELECT DISTINCT ca.amara_title FROM candidate_amarat ca WHERE ca.cand_id=c.id ORDER BY ca.amara_title)::text[],
+		COALESCE(p.anonymity_enabled,FALSE) AND r.id IS NULL AS identity_hidden
+		FROM applications a JOIN candidates c ON c.id=a.cand_id
+		JOIN job_postings j ON j.id=a.posting_id
+		LEFT JOIN pipeline_executions pe ON pe.application_id=a.id
+		LEFT JOIN pipeline_versions v ON v.id=pe.pipeline_version_id
+		LEFT JOIN pipelines p ON p.id=v.pipeline_id
+		LEFT JOIN identity_reveal_records r ON r.application_id=a.id AND r.candidate_id=a.cand_id AND r.revealed_by=j.company_id
+		WHERE a.id=$1 AND j.company_id=$2 AND j.deleted_at IS NULL
+		AND c.deleted_at IS NULL AND c.deactivated_at IS NULL`, applicationUUID, companyUUID).Scan(
+		&profile.AnonymousIdentifier, &candidateID, &name, &biography, &years, &github, &linkedin, &portfolio,
+		&profile.Amarat, &profile.IdentityHidden)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.EmployerCandidateProfile{}, domain.ErrProfileNotFound
+	}
+	if err != nil {
+		return domain.EmployerCandidateProfile{}, fmt.Errorf("project application candidate profile: %w", err)
+	}
+	profile.CandidateID = textPtr(candidateID)
+	profile.Name = textPtr(name)
+	profile.Biography = textPtr(biography)
+	profile.YearsOfExperience = intPtr(years)
+	profile.GithubProfile = textPtr(github)
+	profile.LinkedinProfile = textPtr(linkedin)
+	profile.PortfolioLink = textPtr(portfolio)
+	if profile.Amarat == nil {
+		profile.Amarat = []string{}
+	}
+	return profile, nil
 }
 
 func (r *ProfileRepository) GetInterviewerProfile(ctx context.Context, id string) (domain.InterviewerProfile, error) {

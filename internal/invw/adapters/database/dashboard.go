@@ -10,19 +10,28 @@ import (
 
 var ErrThresholdConflict = errors.New("threshold or affected candidates changed")
 
-func (r *AssessmentRepository) PipelineDashboard(ctx context.Context, posting, company string) (json.RawMessage, error) {
+func (r *AssessmentRepository) PipelineDashboard(ctx context.Context, posting, company string, versionIDs ...string) (json.RawMessage, error) {
+	var versionID string
+	if len(versionIDs) > 0 {
+		versionID = versionIDs[0]
+	}
 	var dashboard json.RawMessage
 	err := r.pool.QueryRow(ctx, `
- WITH published AS (
-  SELECT v.id, j.finalist_target FROM pipeline_versions v
+ WITH versions AS (
+  SELECT v.id, v.version_number, p.id AS pipeline_id, j.finalist_target,
+   (v.id=p.published_version_id OR (p.published_version_id IS NULL AND v.is_published)) IS TRUE AS current
+  FROM pipeline_versions v
   JOIN pipelines p ON p.id=v.pipeline_id
   JOIN job_postings j ON j.id=p.posting_id
   WHERE j.id=$1::uuid AND j.company_id=$2::uuid AND j.deleted_at IS NULL
-  AND (v.id=p.published_version_id OR (p.published_version_id IS NULL AND v.is_published))
+  AND (v.published_at IS NOT NULL OR v.is_published OR v.id=p.published_version_id)
+ ), selected AS (
+  SELECT * FROM versions v
+  WHERE CASE WHEN $3::text='' THEN v.current ELSE v.id=nullif($3::text,'')::uuid END
  ), candidates AS (
   SELECT pe.id, pe.anonymous_identifier AS candidate, pe.status, a.nice_to_have_score,
    pe.finalist_rejection_reason IS NOT NULL AS finalist_rejected
-  FROM published v JOIN pipeline_executions pe ON pe.pipeline_version_id=v.id
+  FROM selected v JOIN pipeline_executions pe ON pe.pipeline_version_id=v.id
   JOIN applications a ON a.id=pe.application_id
  ), scores AS (
   SELECT se.id, se.stage_id, se.pipeline_execution_id, se.status,
@@ -48,17 +57,22 @@ func (r *AssessmentRepository) PipelineDashboard(ctx context.Context, posting, c
          ORDER BY last_stage.stage_order DESC NULLS LAST,last_stage.id DESC LIMIT 1)))
        THEN s.pipeline_execution_id END)
      ORDER BY s.score DESC NULLS LAST,s.candidate) FILTER (WHERE s.id IS NOT NULL),'[]') AS candidates
-  FROM published v JOIN pipeline_stages ps ON ps.version_id=v.id
+  FROM selected v JOIN pipeline_stages ps ON ps.version_id=v.id
   LEFT JOIN scores s ON s.stage_id=ps.id AND s.status <> 'locked'
   LEFT JOIN percentiles p ON p.id=s.id
   GROUP BY ps.id
  )
  SELECT jsonb_build_object('finalistTarget',v.finalist_target,
-  'active',(SELECT count(*) FROM candidates WHERE status='active'),
+  'versionId',v.id,'currentVersion',v.current,
+  'versions',(SELECT jsonb_agg(jsonb_build_object('id',id,'number',version_number,'current',current)
+   ORDER BY version_number DESC) FROM versions),
+  'active',(SELECT count(DISTINCT pe.application_id)
+   FROM pipeline_executions pe JOIN pipeline_versions running ON running.id=pe.pipeline_version_id
+   WHERE running.pipeline_id=v.pipeline_id AND pe.status='active'),
   'links',(SELECT coalesce(jsonb_agg(jsonb_build_object('from',from_stage_id,'to',to_stage_id)),'[]')
    FROM stage_transitions WHERE pipeline_version_id=v.id),
   'stages',(SELECT coalesce(jsonb_agg(to_jsonb(stages) ORDER BY stage_order,id),'[]') FROM stages))
- FROM published v`, posting, company).Scan(&dashboard)
+ FROM selected v`, posting, company, versionID).Scan(&dashboard)
 	return dashboard, err
 }
 

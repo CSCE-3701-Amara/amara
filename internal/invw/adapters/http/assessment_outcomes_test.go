@@ -116,11 +116,11 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 		SELECT ('00000000-0000-0000-0000-00000000003' || (s.stage_order - 6))::uuid, se.id,
 			now() - interval '90 minutes', now() - interval '60 minutes', 'confirmed', '[{"id":"criterion"}]'
 		FROM stage_executions se JOIN pipeline_stages s ON s.id = se.stage_id WHERE s.stage_order IN (6, 7);
-		INSERT INTO interviewers (id, company_id, name, email, password_hash, salt, created_at)
+		INSERT INTO interviewers (id, company_id, name, email, password_hash, salt, created_at, account_status)
 		VALUES ('00000000-0000-0000-0000-000000000040', '00000000-0000-0000-0000-000000000002',
-			'Interviewer', 'interviewer@example.test', '', '', now()),
+			'Interviewer', 'interviewer@example.test', '', '', now(), 'active'),
 			('00000000-0000-0000-0000-000000000041', '00000000-0000-0000-0000-000000000002',
-			'Other interviewer', 'other-interviewer@example.test', '', '', now());
+			'Other interviewer', 'other-interviewer@example.test', '', '', now(), 'active');
 		INSERT INTO interviewer_assignments (interview_id, interviewer_id, scorecard_status)
 		SELECT id, '00000000-0000-0000-0000-000000000040', 'submitted' FROM interviews;
 		INSERT INTO interview_feedback (id, interview_id, interviewer_id, ratings, recommendation, submitted_at)
@@ -280,8 +280,13 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 			evidence = fmt.Sprintf(`{"evidence":[{"questionId":%q,"score":80}]}`, question)
 		}
 		request(http.MethodPost, path+"/evaluation", "orphan-company", evidence, http.StatusForbidden)
-		request(http.MethodPost, path+"/evaluation", "company", evidence, http.StatusNoContent)
-		request(http.MethodPost, path+"/evaluation", "company", evidence, http.StatusNoContent)
+		grader := "company"
+		if stage == 4 {
+			request(http.MethodPost, path+"/evaluation", "company", evidence, http.StatusConflict)
+			grader = "interviewer"
+		}
+		request(http.MethodPost, path+"/evaluation", grader, evidence, http.StatusNoContent)
+		request(http.MethodPost, path+"/evaluation", grader, evidence, http.StatusNoContent)
 		review := request(http.MethodGet, path+"/evaluation", "company", "", http.StatusOK)
 		var score *int
 		want := `"finalScore":null`
@@ -626,7 +631,7 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 		t.Fatalf("threshold audit recorded=%v: %v", audited, err)
 	}
 
-	// Replay stage 5 as the last completion-rule stage with grading outstanding.
+	// A completion-rule stage cannot advance until its submitted assessment is graded.
 	exec(`
 		UPDATE applications SET status='admitted';
 		UPDATE pipeline_executions SET status='active', completed_at=NULL;
@@ -637,55 +642,21 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 	finalAttempt, _, _, _ := load(5)
 	exec(`UPDATE assessment_attempts SET status='pending_grading', evaluated_at=NULL,
 		final_score=NULL, final_evidence=NULL WHERE id=$1::uuid`, finalAttempt)
-	finalStage := stageState(5, "pending_grading")
-	blocker, err := pool.Begin(ctx)
-	if err != nil {
+	stageState(5, "pending_grading")
+	if err := database.ReconcileAdvancement(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
-	defer blocker.Rollback(context.Background())
-	var blockerPID int32
-	if err := blocker.QueryRow(ctx, `SELECT pg_backend_pid() FROM stage_executions
-		WHERE id=$1::uuid FOR UPDATE`, finalStage).Scan(&blockerPID); err != nil {
-		t.Fatal(err)
-	}
-	advanced := make(chan error, 1)
-	go func() {
-		advanced <- database.ReconcileAdvancement(ctx, pool)
-	}()
-	// Advancement holds the application lock once it reaches the blocked stage update.
-	for {
-		var waiting bool
-		err := pool.QueryRow(ctx, `SELECT EXISTS (
-			SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))
-		)`, blockerPID).Scan(&waiting)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if waiting {
-			break
-		}
-		select {
-		case err := <-advanced:
-			t.Fatalf("advancement returned before updating the locked stage: %v", err)
-		case <-time.After(10 * time.Millisecond):
-		}
-	}
+	stageState(5, "pending_grading")
 	score = 80
 	lateEvidence := []database.QuestionEvidence{{Score: &score}}
 	if err := pool.QueryRow(ctx, `SELECT md5($1::text||':1:1')::uuid::text`, finalAttempt).
 		Scan(&lateEvidence[0].QuestionID); err != nil {
 		t.Fatal(err)
 	}
-	gradingCtx, cancelGrading := context.WithTimeout(ctx, 500*time.Millisecond)
-	err = repo.FinalizeEvidence(gradingCtx, finalAttempt, "", lateEvidence)
-	cancelGrading()
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("grading should wait for the advancement transaction, got %v", err)
-	}
-	if err := blocker.Commit(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-advanced; err != nil {
+	finalPath := "/assessment-attempts/" + finalAttempt
+	request(http.MethodPost, finalPath+"/evaluation", "company",
+		fmt.Sprintf(`{"evidence":[{"questionId":%q,"score":80}]}`, lateEvidence[0].QuestionID), http.StatusNoContent)
+	if err := database.ReconcileAdvancement(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
 	stageState(5, "passed")
@@ -693,9 +664,6 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT status FROM pipeline_executions`).Scan(&pipelineStatus); err != nil || pipelineStatus != "completed" {
 		t.Fatalf("pipeline status after final stage = %s: %v", pipelineStatus, err)
 	}
-	finalPath := "/assessment-attempts/" + finalAttempt
-	request(http.MethodPost, finalPath+"/evaluation", "company",
-		fmt.Sprintf(`{"evidence":[{"questionId":%q,"score":80}]}`, lateEvidence[0].QuestionID), http.StatusNoContent)
 	var persisted bool
 	if err := pool.QueryRow(ctx, `SELECT passed AND score=80 AND scored_at IS NOT NULL
 		FROM assessment_results WHERE attempt_id=$1::uuid`, finalAttempt).Scan(&persisted); err != nil || !persisted {

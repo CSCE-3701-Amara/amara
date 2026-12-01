@@ -30,7 +30,7 @@ func (r *PipelineRepository) ValidateGraphDraft(ctx context.Context, company, ve
 	if _, err := pipelineVersion(ctx, tx, company, version, false); err != nil {
 		return nil, err
 	}
-	return r.validateGraphDraft(ctx, tx, company, raw)
+	return r.validateGraphDraft(ctx, tx, company, version, raw)
 }
 
 type GraphValidationError struct{ Issues []GraphIssue }
@@ -39,7 +39,7 @@ func (e *GraphValidationError) Error() string {
 	return "Resolve the pipeline validation issues before publishing."
 }
 
-func (r *PipelineRepository) validateGraphDraft(ctx context.Context, tx pgx.Tx, company string, raw json.RawMessage) ([]GraphIssue, error) {
+func (r *PipelineRepository) validateGraphDraft(ctx context.Context, tx pgx.Tx, company, version string, raw json.RawMessage) ([]GraphIssue, error) {
 	var input struct {
 		Stages []json.RawMessage `json:"stages"`
 		Links  []domain.Link     `json:"links"`
@@ -110,20 +110,37 @@ func (r *PipelineRepository) validateGraphDraft(ctx context.Context, tx pgx.Tx, 
 				}
 			}
 		}
+		if len(stage.GraderIDs) > 0 {
+			if err := validateInterviewers(ctx, tx, company, stage.GraderIDs); err != nil {
+				var invalid *domain.InvalidPipelineError
+				if errors.As(err, &invalid) {
+					issues = append(issues, GraphIssue{Code: "graders", Message: invalid.Reason, Scope: "stage", StageID: fields.ID, Field: "graderIds"})
+				} else {
+					return nil, err
+				}
+			}
+		}
+		stageNeedsHumanGrader := false
 		for _, id := range stage.ModuleIDs {
 			var parsed pgtype.UUID
 			if parsed.Scan(id) != nil {
 				issues = append(issues, GraphIssue{Code: "module", Message: "The selected module is invalid.", Scope: "stage", StageID: fields.ID, Field: "moduleIds"})
 				continue
 			}
-			if _, err := moduleSnapshot(ctx, tx, company, id); err != nil {
+			definition, err := moduleSnapshot(ctx, tx, company, id)
+			if err != nil {
 				var invalid *domain.InvalidPipelineError
 				if errors.As(err, &invalid) {
 					issues = append(issues, GraphIssue{Code: "module", Message: invalid.Reason, Scope: "stage", StageID: fields.ID, Field: "moduleIds"})
 				} else {
 					return nil, err
 				}
+			} else {
+				stageNeedsHumanGrader = stageNeedsHumanGrader || definition.NeedsHumanGrader()
 			}
+		}
+		if stageNeedsHumanGrader && len(stage.GraderIDs) == 0 {
+			issues = append(issues, GraphIssue{Code: "grader_required", Message: "This stage has open-ended responses and needs at least one assigned grader.", Scope: "stage", StageID: fields.ID, Field: "graderIds"})
 		}
 	}
 
@@ -139,6 +156,71 @@ func (r *PipelineRepository) validateGraphDraft(ctx context.Context, tx pgx.Tx, 
 		}
 		issues = append(issues, issue)
 	}
+	var postingDeadline pgtype.Timestamp
+	if err := tx.QueryRow(ctx, `SELECT j.application_deadline FROM pipeline_versions v
+		JOIN pipelines p ON p.id=v.pipeline_id JOIN job_postings j ON j.id=p.posting_id
+		WHERE v.id=$1::uuid AND j.company_id=$2::uuid`, version, company).Scan(&postingDeadline); err != nil {
+		return nil, err
+	}
+	if postingDeadline.Valid {
+		first := firstAssessmentStages(graph)
+		for _, stage := range graph.Stages {
+			if first[stage.ID] && !stage.OpensAt.After(postingDeadline.Time) {
+				issues = append(issues, GraphIssue{Code: "assessment_after_posting_deadline", Message: "The first individual assessment on every path must open after the posting deadline.", Scope: "stage", StageID: stage.ID, Field: "scheduledStartAt"})
+			}
+		}
+	}
 
 	return issues, nil
+}
+
+// firstAssessmentStages finds assessment nodes reached by at least one path
+// that has not visited another assessment. Those are the first individual
+// tests on their respective paths and must open after the posting deadline.
+func firstAssessmentStages(graph domain.Graph) map[string]bool {
+	type state struct {
+		id       string
+		assessed bool
+	}
+	stages := make(map[string]domain.Stage, len(graph.Stages))
+	indegree := make(map[string]int, len(graph.Stages))
+	adj := make(map[string][]string, len(graph.Stages))
+	for _, stage := range graph.Stages {
+		stages[stage.ID] = stage
+	}
+	for _, link := range graph.Links {
+		if _, fromOK := stages[link.From]; fromOK {
+			if _, toOK := stages[link.To]; toOK {
+				adj[link.From] = append(adj[link.From], link.To)
+				indegree[link.To]++
+			}
+		}
+	}
+	queue := make([]state, 0, len(graph.Stages))
+	visited := make(map[state]bool, len(graph.Stages))
+	for _, stage := range graph.Stages {
+		if indegree[stage.ID] == 0 {
+			root := state{id: stage.ID}
+			queue = append(queue, root)
+			visited[root] = true
+		}
+	}
+	first := make(map[string]bool)
+	for len(queue) > 0 {
+		current := queue[0]
+		queue = queue[1:]
+		stage := stages[current.id]
+		if stage.Type == domain.AssessmentStage && !current.assessed {
+			first[current.id] = true
+		}
+		nextState := state{id: current.id, assessed: current.assessed || stage.Type == domain.AssessmentStage}
+		for _, next := range adj[current.id] {
+			nextState.id = next
+			if !visited[nextState] {
+				visited[nextState] = true
+				queue = append(queue, nextState)
+			}
+		}
+	}
+	return first
 }

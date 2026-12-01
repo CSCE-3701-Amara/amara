@@ -12,6 +12,34 @@ import (
 )
 
 func RegisterManagedCredentialRoutes(group *gin.RouterGroup, validator ports.SessionValidator, service *application.ManagedCredentialService) {
+	group.PUT("/auth/password", AuthenticatedAuth(validator), func(c *gin.Context) {
+		identity, ok := Identity(c)
+		if !ok {
+			writeProblem(c.Writer, http.StatusUnauthorized, "authentication_required", "Authentication is required.")
+			return
+		}
+		var input struct {
+			CurrentPassword string `json:"currentPassword"`
+			NewPassword     string `json:"newPassword"`
+		}
+		if !decodeProfileRequest(c.Writer, c.Request, &input) {
+			return
+		}
+		err := service.ChangePassword(c.Request.Context(), identity.AccountType, identity.AccountID, input.CurrentPassword, input.NewPassword)
+		switch {
+		case errors.Is(err, domain.ErrInvalidSession):
+			writeProblem(c.Writer, http.StatusUnauthorized, "authentication_required", "Authentication is required.")
+		case errors.Is(err, domain.ErrCurrentPassword):
+			writeProblem(c.Writer, http.StatusUnprocessableEntity, "current_password_invalid", "The current password is incorrect.")
+		case errors.Is(err, domain.ErrInvalidRegistration):
+			writeProblem(c.Writer, http.StatusUnprocessableEntity, "invalid_password", err.Error())
+		case err != nil:
+			writeProblem(c.Writer, http.StatusInternalServerError, "internal_error", "The password could not be changed.")
+		default:
+			c.Status(http.StatusNoContent)
+		}
+	})
+
 	group.POST("/auth/password-reset-requests", func(c *gin.Context) {
 		var input struct {
 			Email string `json:"email"`

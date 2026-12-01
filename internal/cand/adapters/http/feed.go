@@ -39,7 +39,7 @@ func (h *JobFeedHandler) getFeed(c *gin.Context) {
 
 func writeFeed(c *gin.Context, feed *application.JobFeed, candidateID string, interest ports.FeedInterest) {
 	filter := application.FeedFilter{
-		Title: c.Query("title"), Company: c.Query("company"),
+		Keyword: c.Query("q"), Title: c.Query("title"), Company: c.Query("company"),
 		Language: c.Query("language"), Currency: c.Query("currency"),
 		SeniorityLevel: c.Query("seniority_level"), EmploymentType: c.Query("employment_type"),
 		Location: c.Query("location"), Cursor: c.Query("cursor"),
@@ -69,6 +69,10 @@ func writeFeed(c *gin.Context, feed *application.JobFeed, candidateID string, in
 		}
 		n := int32(value)
 		filter.SalaryMax = &n
+	}
+	if (filter.SalaryMin != nil || filter.SalaryMax != nil) && strings.TrimSpace(filter.Currency) == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": gin.H{"code": "salary_currency_required", "message": "Choose a currency when filtering by salary."}})
+		return
 	}
 	page, err := feed.ListInterests(c.Request.Context(), filter, candidateID, interest)
 	if err != nil {

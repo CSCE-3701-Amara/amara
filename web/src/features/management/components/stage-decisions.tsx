@@ -23,8 +23,9 @@ export function StageDecisions({ id }: { id: string }) {
   const [stage, setStage] = useState(params.get("stage") || "");
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
+  const versionId = params.get("versionId");
   const executions = useApiResource<RuntimePipelineDashboard>(
-    `/v1/jobs/${resourceId(id)}/pipeline/dashboard`,
+    `/v1/jobs/${resourceId(id)}/pipeline/dashboard${versionId ? `?versionId=${resourceId(versionId)}` : ""}`,
   );
   const stageId = stage || executions.data?.stages[0]?.id || "";
   const activeStage = executions.data?.stages.find((row) => row.id === stageId);

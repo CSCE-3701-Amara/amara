@@ -27,7 +27,8 @@ function toLocalInput(value: string): string {
     .slice(0, 16);
 }
 
-export function InterviewAvailability() {
+export function InterviewAvailability({ hiringManager = false }: { hiringManager?: boolean }) {
+  const workspace = hiringManager ? "/employer" : "/interviewer";
   const params = useSearchParams();
   const [id, setId] = useState(params.get("interview") || "");
   const [pendingInterview, setPendingInterview] = useState<string | null>(null);
@@ -35,10 +36,10 @@ export function InterviewAvailability() {
     "/v1/interviews?limit=100&offset=0",
   );
   const pendingInterviews = interviews.data?.data.filter(
-    (row) => row.status === "pending_confirmation",
+    (row) => row.status === "pending_confirmation" && (!hiringManager || row.hiringManagerAssigned),
   ) ?? [];
   const slots = useApiResource<TimeSlot[]>(
-    id ? `/v1/interviews/${resourceId(id)}/availability` : null,
+    id ? `/v1/interviews/${resourceId(id)}/availability${hiringManager ? "?scope=mine" : ""}` : null,
   );
   const [draftState, setDraftState] = useState<{
     interviewId: string;
@@ -160,7 +161,7 @@ export function InterviewAvailability() {
           title="No interviews awaiting availability"
           description="Assigned interviews appear here when the hiring team requests times from you."
         >
-          <Link href="/interviewer/interviews">View your interviews</Link>
+          <Link href={`${workspace}/interviews`}>View your interviews</Link>
         </EmptyState>
       )}
       <GoogleCalendarConnection />
@@ -245,7 +246,7 @@ export function InterviewAvailability() {
         </>
       )}
       <div className={e.actions}>
-        <Link href="/interviewer/interviews">Cancel</Link>
+        <Link href={`${workspace}/interviews`}>Cancel</Link>
         {id && (
           <button
             className={e.primary}

@@ -125,6 +125,12 @@ JOB ends at the admission decision. What happens to an admitted application (pip
 | FR-JOB-051 | The system **SHOULD** allow the Hiring Manager to view all screened-out applications of a posting together with their failed criteria. | UC-JOB-10 | TBD |
 | FR-JOB-052 | The system **COULD** tell a candidate whose application was screened out which Must-have criteria were not satisfied. | UC-JOB-09, UC-JOB-10 | TBD |
 
+#### 5.4.3.15 Finalist Planning
+
+| ID | Requirement | Related Use Case | Jira |
+|---|---|---|---|
+| FR-JOB-053 | The system **SHALL** let the Hiring Manager set, edit, or clear an optional positive whole-number finalist target on a job posting. INVW uses the target to compare active candidate counts and suggest a score threshold for manager review (FR-INVW-067, FR-INVW-068, FR-INVW-096). Every candidate who passes the full pipeline qualifies as a Finalist (FR-INVW-107). | UC-JOB-01 | TBD |
+
 ### 5.4.4 Business Rules
 
 - Postings have Draft, Published, or Archived states. Only Published postings are available for candidate discovery.

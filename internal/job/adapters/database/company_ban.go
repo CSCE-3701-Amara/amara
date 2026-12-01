@@ -110,7 +110,7 @@ var resumeCompanyPostingWork = []string{
 		AND j.deleted_at IS NULL AND a.company_ban_suspended_at IS NOT NULL AND $2::timestamptz IS NOT NULL`,
 	`UPDATE job_postings
 	SET status = 'published', archived_at = NULL, archived_by_company_ban = FALSE,
-		keep_published_after_expiry = COALESCE(application_deadline <= $2::timestamptz::timestamp, FALSE),
+		keep_published_after_expiry = COALESCE(application_deadline <= ($2::timestamptz AT TIME ZONE 'UTC'), FALSE),
 		updated_at = $2::timestamptz::timestamp
 	WHERE company_id = $1::uuid AND deleted_at IS NULL AND status = 'archived' AND archived_by_company_ban`,
 }

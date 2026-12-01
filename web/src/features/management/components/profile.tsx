@@ -16,6 +16,9 @@ import {
   UnavailableNotice,
 } from "@/shared/ui/product-ui";
 import e from "@/shared/ui/editor.module.css";
+import { AccountMFA } from "@/features/auth/components/account-mfa";
+import { ChangePassword } from "@/features/auth/components/change-password";
+import { SupportingDocuments } from "@/features/auth/components/supporting-documents";
 export function TeamProfile({
   interviewer = false,
 }: {
@@ -250,6 +253,9 @@ export function TeamProfile({
           <Link href="/employer/interviewers">Manage interviewers</Link>
         </section>
       )}
+      <AccountMFA />
+      <ChangePassword />
+      <SupportingDocuments />
     </>
   );
 }

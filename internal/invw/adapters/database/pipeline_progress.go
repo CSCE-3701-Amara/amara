@@ -116,9 +116,12 @@ func (r *CandidatePipelineProgressRepository) GetByCandidateApplication(ctx cont
 		       COALESCE(award.company_id::text, ''),
 		       COALESCE(NULLIF(BTRIM(company.display_name), ''), company.legal_name, ''),
 		       award.amara_title,
-		       COALESCE(award.definition_snapshot->>'crest', ''),
+		       COALESCE(award.definition_snapshot->>'crest', award.definition_snapshot->>'crestUrl', ''),
 		       COALESCE(award.definition_snapshot->>'domain', ''),
-		       award.level, award.definition_snapshot->>'level_description',
+		       award.level, COALESCE(award.definition_snapshot->>'level_description', (
+				SELECT level.item->>'description' FROM jsonb_array_elements(
+					COALESCE(award.definition_snapshot->'levels','[]'::jsonb)) level(item)
+				WHERE level.item->>'label'=award.level LIMIT 1)),
 		       award.strengths, award.areas_for_development,
 		       CASE WHEN jsonb_typeof(award.pass_decision->'evidence') = 'array'
 		            THEN award.pass_decision->'evidence' ELSE '[]'::jsonb END,

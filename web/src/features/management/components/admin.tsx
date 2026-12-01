@@ -21,6 +21,10 @@ export function Administration({ accounts = false }: { accounts?: boolean }) {
   const [selected, setSelected] = useState("");
   const [offset, setOffset] = useState(0);
   const [notice, setNotice] = useState("");
+  const [verificationSource, setVerificationSource] = useState("");
+  const [verificationReference, setVerificationReference] = useState("");
+  const [requesterIdentityMethod, setRequesterIdentityMethod] = useState("");
+  const [requesterIdentityVerified, setRequesterIdentityVerified] = useState(false);
   const requests = useApiResource<CompanyRegistrationPage>(
     !accounts
       ? `/v1/admin/company-registration-requests?limit=20&offset=${offset}`
@@ -99,7 +103,13 @@ export function Administration({ accounts = false }: { accounts?: boolean }) {
               <tr key={row.id}>
                 <td>
                   <button
-                    onClick={() => setSelected(row.id)}
+                    onClick={() => {
+                      setSelected(row.id);
+                      setVerificationSource("");
+                      setVerificationReference("");
+                      setRequesterIdentityMethod("");
+                      setRequesterIdentityVerified(false);
+                    }}
                     aria-pressed={selected === row.id}
                   >
                     {accounts ? row.name : row.id}
@@ -133,7 +143,31 @@ export function Administration({ accounts = false }: { accounts?: boolean }) {
             <dt>Submitted</dt><dd>{new Date(requestDetail.data.createdAt).toLocaleString()}</dd>
             {requestDetail.data.reviewedAt && <><dt>Reviewed</dt><dd>{new Date(requestDetail.data.reviewedAt).toLocaleString()}</dd></>}
             {requestDetail.data.reviewReason && <><dt>Review reason</dt><dd>{requestDetail.data.reviewReason}</dd></>}
+            {requestDetail.data.verificationSource && <><dt>Verification source</dt><dd>{requestDetail.data.verificationSource}</dd></>}
+            {requestDetail.data.verificationReference && <><dt>Verification reference</dt><dd>{requestDetail.data.verificationReference}</dd></>}
+            {requestDetail.data.requesterIdentityVerified && <><dt>Requester identity verification</dt><dd>{requestDetail.data.requesterIdentityMethod || "Verified"}</dd></>}
           </dl>
+        )}
+        {!accounts && requestDetail.data?.status === "pending_review" && (
+          <fieldset className={e.grid}>
+            <legend>Evidence required before approval</legend>
+            <label className={e.field}>
+              Registry or reliable source
+              <input value={verificationSource} onChange={(event) => setVerificationSource(event.target.value)} maxLength={300} placeholder="Official registry or trusted source" />
+            </label>
+            <label className={e.field}>
+              Source URL or registry reference
+              <input value={verificationReference} onChange={(event) => setVerificationReference(event.target.value)} maxLength={1000} placeholder="URL or registry record number" />
+            </label>
+            <label className={e.field}>
+              Requester identity verification method
+              <input value={requesterIdentityMethod} onChange={(event) => setRequesterIdentityMethod(event.target.value)} maxLength={300} placeholder="For example, callback to published company number" />
+            </label>
+            <label>
+              <input type="checkbox" checked={requesterIdentityVerified} onChange={(event) => setRequesterIdentityVerified(event.target.checked)} />
+              I verified the requester’s identity
+            </label>
+          </fieldset>
         )}
         {!accounts && requestDetail.error?.status === 404 && (
           <div role="status">
@@ -157,7 +191,7 @@ export function Administration({ accounts = false }: { accounts?: boolean }) {
           ).map((action) => (
             <button
               key={action}
-              disabled={!active || (!accounts && (requestDetail.loading || requestDetail.data?.status !== "pending_review"))}
+              disabled={!active || (!accounts && (requestDetail.loading || requestDetail.data?.status !== "pending_review")) || (!accounts && action === "approve" && (!verificationSource.trim() || !verificationReference.trim() || !requesterIdentityMethod.trim() || !requesterIdentityVerified))}
               onClick={() => { setNotice(""); setDialog(action); }}
             >
               {action === "request_more_info" ? "Request more information" : action[0].toUpperCase() + action.slice(1)}{" "}
@@ -205,7 +239,18 @@ export function Administration({ accounts = false }: { accounts?: boolean }) {
             if (!active) throw new Error("Select a registration request first.");
             await apiRequest(`/v1/admin/company-registration-requests/${encodeURIComponent(active.id)}/review`, {
               method: "POST",
-              body: { decision: dialog, reason: decisionReason },
+              body: {
+                decision: dialog,
+                reason: decisionReason,
+                ...(dialog === "approve"
+                  ? {
+                      verificationSource: verificationSource.trim(),
+                      verificationReference: verificationReference.trim(),
+                      requesterIdentityVerified,
+                      requesterIdentityMethod: requesterIdentityMethod.trim(),
+                    }
+                  : {}),
+              },
             });
             requests.reload();
             requestDetail.reload();

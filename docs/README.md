@@ -15,6 +15,8 @@ This directory contains the product requirements, software design, diagrams, and
 | Find the design's editable diagrams or rendered figures | [`sdd/src/`](sdd/src/) and [`sdd/img/`](sdd/img/) |
 | Find items that are not specified or completed yet | [Milestone TBDs and open items](srs/TBD.md) |
 | Check writing, ID, or diagram conventions | [`conventions/`](conventions/) |
+| Review test strategy and verification evidence expectations | [Testing plan](testing-plan.md) |
+| Understand the testing approach used and why it works | [Testing strategy and rationale](testing-strategy.md) |
 
 ## SRS: what the system must do
 

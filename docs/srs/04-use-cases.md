@@ -117,7 +117,7 @@ Owner: All | Status: Draft | Last updated: 2026-10-18 | Jira: AMARA-32
 |**Trigger**| The user selects **Forgot Password** or **Reset Password** on the login page. |
 | **Main Flow** | 1. The user enters the email address associated with their account.<br>2. The user submits the password-reset request.<br>3. The system sends a verification code to the registered email address.<br>4. The user enters the verification code.<br>5. The system verifies the user's identity.<br>6. The user enters and confirms a new password.<br>7. The system validates the new password against the password policy.<br>8. The system updates the password, invalidates existing authenticated sessions, and displays a confirmation.|
 |**Alternative Flows**|**Authenticated password change**: An authenticated user opens account settings, enters their current password and a new password, and the system updates the password after validation.|
-|**Exception Flows**|**Unknown email address**: The system displays an error message and does not send a reset message.<br>**Invalid or expired reset code**: The system displays an error message and allows the user to request a new reset message.<br>**Invalid new password**: The system displays an error message and asks the user to enter a password that satisfies the password policy.<br>**Password reset cannot be completed**: The system displays an error message and does not change the existing password.|
+|**Exception Flows**|**Unknown email address**: The system displays the same confirmation shown for a known address and does not reveal whether an account exists.<br>**Invalid or expired reset code**: The system displays an error message and allows the user to request a new reset message.<br>**Invalid new password**: The system displays an error message and asks the user to enter a password that satisfies the password policy.<br>**Password reset cannot be completed**: The system displays an error message and does not change the existing password.|
 |**Postconditions**|The user has a new valid password and any previous authenticated sessions have been terminated, or the existing password remains unchanged if the reset fails.|
 
 #### UC-AUTH-011: Logout
@@ -151,16 +151,16 @@ Owner: All | Status: Draft | Last updated: 2026-10-18 | Jira: AMARA-32
 |**Exception Flows**|**Unauthorized access**: The system denies access to the user management interface.<br>**Account not found**: The system displays an error message and does not apply an action.<br>**Action cannot be completed**: The system displays an error message and leaves the account unchanged.|
 |**Postconditions**|The selected account is viewed or has the confirmed management action applied.|
 
-#### UC-AUTH-014: Manage System Entities
+#### UC-AUTH-014: Manage Defined System Entities
 |Field|Description|
 |-----|-----------|
 |**Actor(s)**| System Admin, System |
-|**Preconditions**| The system admin is authenticated and authorized to manage system entities. |
-|**Trigger**| The system admin opens an entity management interface. |
-| **Main Flow** | 1. The system admin selects an entity type, such as a candidate, company, job position, or test.<br>2. The system admin selects an existing entity or chooses to create one.<br>3. The system admin enters or edits the entity information.<br>4. The system validates the information.<br>5. The system admin confirms the action.<br>6. The system adds or updates the entity and displays a confirmation.|
-|**Alternative Flows**|**Delete entity**: The system admin selects an existing entity, confirms deletion, and the system deletes it according to the platform's data-retention rules.|
-|**Exception Flows**|**Unauthorized access**: The system denies the action.<br>**Invalid entity information**: The system displays an error message and asks the system admin to correct the information.<br>**Entity not found**: The system displays an error message and does not apply the action.<br>**Action cannot be completed**: The system displays an error message and preserves the existing entity.|
-|**Postconditions**|The selected entity is added, edited, or deleted as confirmed by the system admin.|
+|**Preconditions**| The system admin is authenticated and authorized for the selected, explicitly supported management interface. |
+|**Trigger**| The system admin opens an account, profile, posting, or assessment-module management interface. |
+| **Main Flow** | 1. The system admin selects a supported entity type and target account or company.<br>2. The system displays the entity and the operations available for that type.<br>3. The system admin edits a permitted profile or posting/module field, or creates a supported posting/module.<br>4. The system validates the change.<br>5. The system admin confirms the change.<br>6. The system saves it and displays a confirmation. |
+|**Alternative Flows**|**Delete entity**: For a supported posting or unused unpublished module, the system admin selects the entity, reviews the effect, and confirms deletion. The system applies the entity's defined deletion behavior. |
+|**Exception Flows**|**Unauthorized access**: The system denies the action.<br>**Invalid entity information**: The system displays an error and asks the system admin to correct the information.<br>**Entity not found**: The system displays an error and does not apply an action.<br>**Action cannot be completed**: The system displays an error and preserves the existing entity. |
+|**Postconditions**|A profile, posting, or assessment module in the FR-AUTH-035 release inventory is viewed or changed according to the permitted operations. |
 
 #### UC-AUTH-015: Review Company Registration Requests
 |Field|Description|
@@ -173,15 +173,15 @@ Owner: All | Status: Draft | Last updated: 2026-10-18 | Jira: AMARA-32
 |**Exception Flows**|**Unauthorized access**: The system denies access to the request queue.<br>**Request not found**: The system displays an error message and returns to the request queue.<br>**Decision cannot be recorded**: The system displays an error message and leaves the request pending.|
 |**Postconditions**|The request is accepted, rejected, or remains pending with a recorded request for more information.|
 
-#### UC-AUTH-016: Manage System Taxonomies and Constants
+#### UC-AUTH-016: Manage Job Posting Taxonomies
 |Field|Description|
 |-----|-----------|
 |**Actor(s)**| System Admin, System |
-|**Preconditions**| The system admin is authenticated and authorized to manage system reference values. |
-|**Trigger**| The system admin opens the taxonomy and platform-configuration interface. |
-| **Main Flow** | 1. The system admin selects a taxonomy, platform constant, or reference value.<br>2. The system displays its current values.<br>3. The system admin adds, edits, or removes a value.<br>4. The system validates the change.<br>5. The system admin confirms the change.<br>6. The system saves the change and displays a confirmation.|
-|**Exception Flows**|**Unauthorized access**: The system denies access to the configuration interface.<br>**Invalid or conflicting value**: The system displays an error message and does not save the change.<br>**Change cannot be saved**: The system displays an error message and preserves the existing values.|
-|**Postconditions**|The selected taxonomy, constant, or reference value is updated, or remains unchanged if the operation fails.|
+|**Preconditions**| The system admin is authenticated and authorized to manage job-grade and job-type values. |
+|**Trigger**| The system admin opens the job-posting taxonomy interface. |
+| **Main Flow** | 1. The system admin selects job grades or job types.<br>2. The system displays active and retired values.<br>3. The system admin adds a value, renames its label, or retires it.<br>4. The system validates the code and label and preserves stored posting references.<br>5. The system admin confirms the change.<br>6. The system saves it and displays a confirmation. |
+|**Exception Flows**|**Unauthorized access**: The system denies access to the taxonomy interface.<br>**Invalid or conflicting value**: The system displays an error and does not save the change.<br>**Change cannot be saved**: The system displays an error and preserves the existing values.|
+|**Postconditions**|The selected job grade or job type taxonomy is updated, or remains unchanged if the operation fails.|
 
 #### UC-AUTH-017: View Administrative Reports
 |Field|Description|
@@ -463,19 +463,19 @@ Owner: All | Status: Draft | Last updated: 2026-10-18 | Jira: AMARA-32
 | Postconditions    | The interview outcome and attendance are recorded; notes and submitted scorecards are stored; a score is calculated when scorecards are complete or waived. |
 | Business Rules    | Interviewer notes are visible only to the Hiring Manager and Interviewers assigned to the stage (FR-INVW-033). Meeting times use the viewer's time zone (FR-INVW-029). |
 
-#### UC-INVW-005: Publish and Migrate Pipeline Version
+#### UC-INVW-005: Publish a Pipeline Version
 
 | Field             | Description                                  |
 | ----------------- | -------------------------------------------- |
 | Actor(s)          | Hiring Manager, Candidate, System |
-| Description       | The Hiring Manager publishes a new pipeline version; the System migrates in-progress Candidates without losing results. |
-| Preconditions     | At least one saved pipeline version exists. For migration, Candidates are in progress on the currently published version. |
+| Description       | The Hiring Manager publishes a new pipeline version. Existing applications stay pinned to their assigned version; new applications use the newly published version. |
+| Preconditions     | A saved pipeline version exists and passes publication validation. |
 | Trigger           | The Hiring Manager publishes a pipeline version. |
-| Main Flow         | 1. The System validates the version against FR-INVW-005, FR-INVW-006, FR-INVW-007, FR-INVW-072, FR-INVW-082, FR-INVW-094, and FR-INVW-095 (FR-INVW-039). If any check fails, it lists every failure and stops publication.<br>2. The System shows a migration preview with the number of affected Candidates per stage and their proposed placements.<br>3. The Hiring Manager confirms publication; the System unpublishes the previous version, migrates in-progress Candidates without moving anyone backward, preserves completed results, and re-evaluates waiting Candidates under changed rules without reversing a pass (FR-INVW-043, FR-INVW-045, FR-INVW-048).<br>4. The System records the publication and placements and emails each Candidate who must complete an additional stage (FR-INVW-049, FR-INVW-050). |
-| Alternative Flows | 1. Editing the published version creates a new draft version while the published version stays in force. |
-| Exception Flows   | E1. A removed stage holds Candidates: publication is blocked until the Hiring Manager selects a destination (FR-INVW-046).<br>E2. An added stage affects in-progress Candidates: publication is blocked until the Hiring Manager chooses its scope (FR-INVW-047).<br>E3. An assessment stage has an invalid date range or a first exam that starts on or before the posting deadline: publication is blocked and the affected stage/date check is reported (FR-INVW-094, FR-INVW-095). |
-| Postconditions    | Exactly one version is published; in-progress Candidates are migrated with completed results preserved; publication and placements are recorded. |
-| Business Rules    | A stage with unchanged module and configuration is not repeated during migration (FR-INVW-045). |
+| Main Flow         | 1. The System validates the version against FR-INVW-005, FR-INVW-006, FR-INVW-007, FR-INVW-072, FR-INVW-082, FR-INVW-094, and FR-INVW-095 (FR-INVW-039). If any check fails, it lists every failure and stops publication.<br>2. The System shows a read-only impact preview with active application counts by current stage and suggested stage matches in the new version. The preview states that no active application will move (FR-INVW-044).<br>3. The Hiring Manager confirms publication; the System unpublishes the previous version and publishes the new one. Existing applications stay pinned with their stage assignments, results, and advancement rules; new applications use the new version (FR-INVW-043, FR-INVW-045, FR-INVW-048).<br>4. The System records the actor, time, and previous and new version numbers (FR-INVW-050). |
+| Alternative Flows | 1. Editing the published version creates a new draft version while the published version stays in force.<br>2. An optional graph revision is stale: the System rejects publication and asks the Hiring Manager to review and save the current draft. |
+| Exception Flows   | E1. An assessment stage has an invalid date range or a first exam that starts on or before the posting deadline: publication is blocked and the affected stage/date check is reported (FR-INVW-094, FR-INVW-095). |
+| Postconditions    | Exactly one version is published. Existing applications remain assigned to their previous versions; new applications can use the newly published version. |
+| Business Rules    | The preview is informational only; publishing does not migrate an active application or create additional-stage notifications (FR-INVW-043–050). |
 
 #### UC-INVW-006: Advance Candidate Between Stages
 
@@ -542,7 +542,7 @@ Owner: All | Status: Draft | Last updated: 2026-10-18 | Jira: AMARA-32
 | Trigger           | The scheduled start time has arrived and the Candidate is eligible for the assessment stage (FR-INVW-094). |
 | Main Flow         | 1. The System creates the Candidate's instance from the published module configuration and preserves its selected content for subsequent opens (FR-INVW-083); random-selection stages give every Candidate the same problem count and difficulty mix (FR-INVW-010).<br>2. The Candidate's completion window starts when the stage becomes available; the active timer starts when the Candidate first opens the instance, displays remaining time, and continues across navigation or disconnection (FR-INVW-011, FR-INVW-084). Responses are saved and restored according to NFR-REL-008.<br>3. If the instance remains unfinished, the System sends reminders 48, 24, 12, 6, and 1 hours before the applicable deadline—the earlier of the completion-window deadline and assessment end time, as extended for the Candidate under FR-INVW-015 when applicable (FR-INVW-013).<br>4. The Candidate submits responses once; the System locks them and also locks the latest saved responses when auto-submitting at the active time limit or applicable deadline (FR-INVW-012, FR-INVW-085, FR-INVW-090).<br>5. The System automatically scores closed questions from answer keys (FR-INVW-020), sends coding solutions and test cases to the configured external code-evaluation provider (FR-INVW-087; provider interface details are tracked in `docs/srs/TBD.md`, TBD-004), and routes open-ended written answers and video responses to assigned human graders (FR-INVW-021, FR-INVW-093). AI-assisted question drafting does not score Candidate responses (FR-INVW-018, FR-INVW-019).<br>6. The System keeps the instance pending until all required human grading is complete, then records the final 0–100 score (FR-INVW-016, FR-INVW-086, FR-INVW-089).<br>7. Once fully scored, stage advancement follows UC-INVW-006 and module feedback follows UC-INVW-009. |
 | Alternative Flows | 2a. The Candidate leaves and resumes the same instance; saved answers are restored and the active timer continues (FR-INVW-083, FR-INVW-084, NFR-REL-008).<br>2b. The Hiring Manager grants additional active time or a later individual completion deadline, including beyond the scheduled stage end for this started instance, and records the change and reason (FR-INVW-015).<br>4a. In a question-based module, the System presents each configured question using its response format and scoring method (FR-INVW-091).<br>4b. In a video-recorded response module, the Candidate records and submits a video response for each prompt; the System attaches each recording to the instance for human grading (FR-INVW-093). |
-| Exception Flows   | E1. The earlier of the completion-window deadline and scheduled assessment end time arrives before an attempt has started or been submitted: the System marks the instance missed, notifies the Hiring Manager, and holds the Candidate for a decision (FR-INVW-014).<br>E2. The external code-evaluation provider is unavailable or returns an invalid result: the System preserves the code submission, leaves the instance pending, and does not assign a zero score (FR-INVW-087). |
+| Exception Flows   | E1. The earlier of the completion-window deadline and scheduled assessment end time arrives before an attempt has started or been submitted: the System marks the instance missed, notifies the Hiring Manager, and automatically rejects the application with the missed module recorded as the reason (FR-INVW-014, FR-INVW-060).<br>E2. The external code-evaluation provider is unavailable or returns an invalid result: the System preserves the code submission, leaves the instance pending, and does not assign a zero score (FR-INVW-087). |
 | Postconditions    | The instance is fully scored and ready for advancement, remains pending manual grading, or is marked missed; advancement and feedback follow UC-INVW-006 and UC-INVW-009. |
 | Business Rules    | Scoring and advancement are distinct: answer-key questions are auto-scored (FR-INVW-020), coding tests use external provider results (FR-INVW-087), and open-ended/video/live-interview responses use human grading or scorecards (FR-INVW-021, FR-INVW-034, FR-INVW-093). No assessment score or pass/reject decision is assigned by AI; AI question drafting, insights, and feedback do not assign scores (FR-INVW-018, FR-INVW-064, FR-INVW-076). The System withholds answer keys and rubrics from the active Candidate view (FR-INVW-088). A test instance is individual to one Candidate and stage assignment (FR-INVW-083). |
 
@@ -600,7 +600,7 @@ Owner: All | Status: Draft | Last updated: 2026-10-18 | Jira: AMARA-32
 | Preconditions     | The Candidate's application is assigned to a published INVW pipeline after initial screening by the separate screening epic. |
 | Trigger           | The Candidate opens the pipeline progress view for their application. |
 | Main Flow         | 1. The System loads the published pipeline version assigned to the Candidate's application (FR-INVW-041).<br>2. The System displays the full stage graph, including every stage name and directed link in that version.<br>3. The System highlights the Candidate's current stage or stages and marks the Candidate's other stages as completed, active, or upcoming/locked (FR-INVW-097).<br>4. The System displays the Amarat earned at passed stages and identifies the Company associated with each Amara award (FR-INVW-103, FR-INVW-106). The Candidate may open a detailed skill card when that SHOULD capability is available (FR-INVW-103). |
-| Alternative Flows | 1a. After a pipeline migration, the System shows the version the Candidate is now running and preserves completed-stage progress (FR-INVW-041, FR-INVW-045). |
+| Alternative Flows | 1a. After a newer pipeline version is published, the System continues to show the version assigned to the Candidate's application and its current progress (FR-INVW-041, FR-INVW-043, FR-INVW-045). |
 | Exception Flows   | None. |
 | Postconditions    | The Candidate can identify their current position and the remaining stages in the published pipeline. |
 | Business Rules    | The view contains only the Candidate's own progress; it does not show other Candidates' data, Hiring Manager notes, or advancement thresholds (FR-INVW-097). |
@@ -689,11 +689,11 @@ Owner: All | Status: Draft | Last updated: 2026-10-18 | Jira: AMARA-32
 | Description | A permitted Hiring Manager creates or edits a posting and configures its hiring criteria. |
 | Preconditions | The company is verified and the Hiring Manager is authenticated and authorized. |
 | Trigger | The Hiring Manager selects Create or Edit. |
-| Main Flow | The Hiring Manager opens the editor; enters the job title, description, positions, language, optional salary and currency, dates, tags, criteria and application questions; the system validates and saves the posting as Draft or updates the existing posting. |
+| Main Flow | The Hiring Manager opens the editor and enters the job title, description, positions, language, optional salary and currency, dates, tags, criteria, and application questions. The Hiring Manager can set or clear a finalist target for the pipeline dashboard. The system validates and saves the posting as Draft or updates the existing posting. |
 | Alternative Flows | The system may autosave a Draft, warn about unsaved edits, or duplicate an existing posting into a new Draft. |
 | Exception Flows | Invalid dates, missing mandatory data, unauthorized changes or attempts to modify locked Must-have criteria are rejected. |
 | Postconditions | The posting is saved or remains unchanged. |
-| Related Requirements | FR-JOB-001, FR-JOB-002, FR-JOB-003, FR-JOB-004, FR-JOB-005, FR-JOB-006, FR-JOB-025, FR-JOB-026, FR-JOB-032, FR-JOB-034, FR-JOB-036, FR-JOB-037, FR-JOB-038, FR-JOB-039, FR-JOB-040 |
+| Related Requirements | FR-JOB-001, FR-JOB-002, FR-JOB-003, FR-JOB-004, FR-JOB-005, FR-JOB-006, FR-JOB-025, FR-JOB-026, FR-JOB-032, FR-JOB-034, FR-JOB-036, FR-JOB-037, FR-JOB-038, FR-JOB-039, FR-JOB-040, FR-JOB-053 |
 
 #### UC-JOB-02: Preview Posting
 
@@ -879,7 +879,7 @@ Owner: All | Status: Draft | Last updated: 2026-10-18 | Jira: AMARA-32
 | **Trigger** | Code execution finishes in the sandbox. |
 | **Main Flow** | 1. Subsystem retrieves passed and failed test case counts.<br>2. Computes the Pass Rate Score percentage.<br>3. Updates technical scorecard record. |
 | **Alternative Flows** | None. |
-| **Exception Flows** | Unhandled code runtime crash: Pass Rate Score recorded as 0% with diagnostic failure details. |
+| **Exception Flows** | A code runtime crash marks only the affected test case as failed, preserves results from other cases, and records diagnostic failure details. |
 | **Postconditions** | Technical Pass Rate Score updated on candidate evaluation scorecard. |
 | **Business Rules** | A zero pass rate score is not an auto rejection. |
 
@@ -902,11 +902,11 @@ Owner: All | Status: Draft | Last updated: 2026-10-18 | Jira: AMARA-32
 | Field | Description |
 | --- | --- |
 | **Actor(s)** | Hiring Manager, System |
-| **Description** | Consolidate technical, behavioral, and integrity metrics into a unified exportable candidate report (PDF). |
+| **Description** | Consolidate technical, behavioral, and integrity metrics into a unified exportable candidate report (PDF or JSON). |
 | **Preconditions** | Technical, behavioral, and integrity score calculations completed. |
 | **Trigger** | Hiring Manager requests report export. |
-| **Main Flow** | 1. Subsystem aggregates technical pass rate, execution metrics, and integrity risk score.<br>2. Renders report in requested export format (PDF).<br>3. Delivers file for download or platform display. |
+| **Main Flow** | 1. Subsystem aggregates technical pass rate, execution metrics, and integrity risk score.<br>2. Renders the report in the requested export format (PDF or JSON).<br>3. Delivers the file for download or platform display. |
 | **Alternative Flows** | None. |
 | **Exception Flows** | PDF Generation failure: System retries up to 3 times before queuing error notification. |
-| **Postconditions** | Exported PDF candidate evaluation report generated. |
+| **Postconditions** | Exported PDF or JSON candidate evaluation report generated. |
 | **Business Rules** | None |

@@ -12,6 +12,7 @@ import (
 type JobFeedQuery struct {
 	CandidateID      string
 	Interest         FeedInterest
+	Keyword          string
 	Title            string
 	Company          string
 	Language         string

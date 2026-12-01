@@ -111,6 +111,7 @@ func (r *Repository) Sweep(ctx context.Context) error {
 		"interview reminders":       interviewReminderSQL,
 		"scorecard reminders":       scorecardReminderSQL,
 		"offer reminders":           offerReminderSQL,
+		"decision email failures":   failedDecisionEmailSQL,
 	} {
 		if _, err = tx.Exec(ctx, query); err != nil {
 			return fmt.Errorf("queue %s: %w", name, err)
@@ -170,7 +171,7 @@ func (r *Repository) DeliverNext(ctx context.Context, sender NotificationMailer,
 		RETURNING n.id::text,n.email_to,n.email_subject,n.event_type,n.title,n.body,coalesce(n.action_url,''),n.metadata,n.email_attempts`,
 	).Scan(&item.ID, &item.Recipient, &item.Subject, &item.EventType, &item.Title, &item.Body, &item.ActionURL, &item.Metadata, &item.Attempts)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil
+		return false, tx.Commit(ctx)
 	}
 	if err != nil {
 		return false, err
@@ -180,14 +181,20 @@ func (r *Repository) DeliverNext(ctx context.Context, sender NotificationMailer,
 	}
 	content := email.NotificationEmail{Eyebrow: emailEyebrow(item.EventType), Heading: item.Title,
 		Intro: item.Body, ActionLabel: "Open in AMARA", ActionPath: item.ActionURL}
-	var metadata map[string]string
+	var metadata struct {
+		FactLabel   string `json:"factLabel"`
+		FactValue   string `json:"factValue"`
+		Detail      string `json:"detail"`
+		Quote       string `json:"quote"`
+		ActionLabel string `json:"actionLabel"`
+	}
 	if json.Unmarshal(item.Metadata, &metadata) == nil {
-		content.FactLabel = metadata["factLabel"]
-		content.FactValue = metadata["factValue"]
-		content.Detail = metadata["detail"]
-		content.Quote = metadata["quote"]
-		if metadata["actionLabel"] != "" {
-			content.ActionLabel = metadata["actionLabel"]
+		content.FactLabel = metadata.FactLabel
+		content.FactValue = metadata.FactValue
+		content.Detail = metadata.Detail
+		content.Quote = metadata.Quote
+		if metadata.ActionLabel != "" {
+			content.ActionLabel = metadata.ActionLabel
 		}
 	}
 	if sender == nil {
@@ -211,14 +218,14 @@ func (r *Repository) DeliverNext(ctx context.Context, sender NotificationMailer,
 		message := "notification email delivery failed"
 		_, persistErr := r.pool.Exec(ctx, `UPDATE notifications SET email_status=$2,email_claimed_at=NULL,
 			email_next_attempt_at=CASE WHEN $3=0 THEN NULL ELSE statement_timestamp()+make_interval(secs=>$3::double precision) END,
-			email_last_error=$4 WHERE id=$1::uuid AND email_status='sending'`, item.ID, state, backoffSeconds, message)
+			email_last_error=$4 WHERE id=$1::uuid AND email_status='sending' AND email_attempts=$5`, item.ID, state, backoffSeconds, message, item.Attempts)
 		if persistErr != nil {
 			return true, fmt.Errorf("notification %s (%s), attempt %d failed and retry state could not be saved: %w", item.ID, item.EventType, item.Attempts, persistErr)
 		}
 		return true, fmt.Errorf("deliver notification %s (%s), attempt %d: email delivery failed", item.ID, item.EventType, item.Attempts)
 	}
 	_, err = r.pool.Exec(ctx, `UPDATE notifications SET email_status='sent',email_claimed_at=NULL,
-		email_sent_at=statement_timestamp(),email_last_error=NULL WHERE id=$1::uuid AND email_status='sending'`, item.ID)
+		email_sent_at=statement_timestamp(),email_last_error=NULL WHERE id=$1::uuid AND email_status='sending' AND email_attempts=$2`, item.ID, item.Attempts)
 	if err != nil {
 		return true, fmt.Errorf("record notification email %s (%s) as sent: %w", item.ID, item.EventType, err)
 	}
@@ -249,7 +256,9 @@ AND CASE n.event_type
  WHEN 'interview.scorecard_reminder' THEN NOT EXISTS (
   SELECT 1 FROM interviews i JOIN interviewer_assignments ia ON ia.interview_id=i.id
    WHERE i.id=n.resource_id AND i.status='completed' AND i.outcome='held' AND ia.scorecard_status='pending'
-    AND i.updated_at::text=n.source_revision AND (n.account_type='company' OR ia.interviewer_id=n.account_id))
+    AND i.updated_at::text=n.source_revision
+    AND ((n.account_type='company' AND NOT coalesce((n.metadata->>'assignmentReminder')::boolean,false))
+         OR (ia.interviewer_id=n.account_id AND (ia.company_id IS NOT NULL)=(n.account_type='company'))))
  WHEN 'offer.response_reminder' THEN NOT EXISTS (
   SELECT 1 FROM offers o WHERE o.id=n.resource_id AND o.status='pending'
    AND o.response_deadline::text=n.source_revision AND o.response_deadline>statement_timestamp())
@@ -293,7 +302,7 @@ WITH missed AS (
  JOIN applications ap ON ap.id=pe.application_id JOIN job_postings j ON j.id=ap.posting_id JOIN companies co ON co.id=j.company_id
  LEFT JOIN pipeline_versions pv ON pv.id=pe.pipeline_version_id
  LEFT JOIN pipelines p ON p.id=pv.pipeline_id
- LEFT JOIN identity_reveal_records r ON r.application_id=ap.id
+ LEFT JOIN identity_reveal_records r ON r.application_id=ap.id AND r.candidate_id=ap.cand_id AND r.revealed_by=j.company_id
  WHERE a.status='missed'
 ), notices AS (
  SELECT 'company'::text account_type,company_id account_id,'assessment.missed:company:'||id::text event_key,
@@ -326,14 +335,16 @@ WITH due AS (
   coalesce(nullif(btrim(candidate_email),''),candidate_account_email) email
  FROM due
  UNION ALL
- SELECT 'interviewer',ia.interviewer_id,'interviewer',d.scheduled_start_at::text,d.id,d.scheduled_start_at,d.application_id,d.title,d.hours,ia.interviewer_email
+ SELECT CASE WHEN ia.company_id IS NOT NULL THEN 'company' ELSE 'interviewer' END,
+  ia.interviewer_id,'interviewer',d.scheduled_start_at::text,d.id,d.scheduled_start_at,d.application_id,d.title,d.hours,ia.interviewer_email
  FROM due d JOIN interviewer_assignments ia ON ia.interview_id=d.id
 )
 INSERT INTO notifications(account_type,account_id,event_key,event_type,title,body,action_url,metadata,resource_id,source_revision,email_to,email_subject,email_status,email_next_attempt_at)
 SELECT account_type,account_id,'interview.start:'||id::text||':'||revision||':'||hours::text||':'||actor||':'||account_id::text,
  'interview.start_reminder','Your interview is coming up',
  'Your interview for '||title||' is coming up. Open the details for the exact start time and Google Meet link.',
- CASE WHEN account_type='candidate' THEN '/candidate/interviews/'||id::text ELSE '/interviewer/interviews' END,
+ CASE account_type WHEN 'candidate' THEN '/candidate/interviews/'||id::text
+  WHEN 'company' THEN '/employer/interviews' ELSE '/interviewer/interviews' END,
  jsonb_build_object('factLabel','Starts','factValue',to_char(scheduled_start_at AT TIME ZONE 'UTC','Dy, Mon DD, YYYY HH12:MI AM')||' UTC','detail',title),
  id,revision,NULLIF(btrim(email),''),'Interview reminder',CASE WHEN email IS NULL OR btrim(email)='' THEN 'skipped' ELSE 'pending' END,
  CASE WHEN email IS NULL OR btrim(email)='' THEN NULL ELSE statement_timestamp() END
@@ -348,7 +359,8 @@ WITH due AS (
  WHERE i.status='completed' AND i.outcome='held' AND i.updated_at<=statement_timestamp()-interval '24 hours'
   AND EXISTS(SELECT 1 FROM interviewer_assignments ia WHERE ia.interview_id=i.id AND ia.scorecard_status='pending')
 ), recipients AS (
- SELECT 'interviewer'::text account_type,ia.interviewer_id account_id,'interviewer'::text actor,d.id,d.updated_at,d.title,d.application_id,
+ SELECT CASE WHEN ia.company_id IS NOT NULL THEN 'company' ELSE 'interviewer' END account_type,
+  ia.interviewer_id account_id,'interviewer'::text actor,d.id,d.updated_at,d.title,d.application_id,
   d.reminder_hours,ia.interviewer_email email FROM due d JOIN interviewer_assignments ia ON ia.interview_id=d.id
  WHERE ia.scorecard_status='pending'
  UNION ALL
@@ -357,12 +369,14 @@ WITH due AS (
 )
 INSERT INTO notifications(account_type,account_id,event_key,event_type,title,body,action_url,metadata,resource_id,source_revision,email_to,email_subject,email_status,email_next_attempt_at)
 SELECT account_type,account_id,'interview.scorecard:'||id::text||':'||updated_at::text||':'||actor||':'||account_id::text||':'||reminder_hours::text,
- 'interview.scorecard_reminder',CASE WHEN account_type='company' THEN 'Interview scorecard needs attention' ELSE 'Your interview scorecard is due' END,
- CASE WHEN account_type='company' THEN 'One or more interviewer scorecards for '||title||' remain incomplete 48 hours after the interview.'
+ 'interview.scorecard_reminder',CASE WHEN actor='company' THEN 'Interview scorecard needs attention' ELSE 'Your interview scorecard is due' END,
+ CASE WHEN actor='company' THEN 'One or more interviewer scorecards for '||title||' remain incomplete 48 hours after the interview.'
   WHEN reminder_hours>=48 THEN 'Your scorecard for '||title||' is still pending 48 hours after the interview. Please submit it now.'
   ELSE 'Please submit your scorecard for '||title||' within 48 hours of the interview.' END,
- CASE WHEN account_type='company' THEN '/employer/interviews' ELSE '/interviewer/interviews/'||id::text||'/scorecard' END,
- jsonb_build_object('factLabel','Interview','factValue',title,'detail','Completed '||to_char(updated_at AT TIME ZONE 'UTC','Dy, Mon DD, YYYY HH12:MI AM')||' UTC'),
+ CASE WHEN actor='company' THEN '/employer/interviews'
+  WHEN account_type='company' THEN '/employer/interviews/'||id::text||'/scorecard'
+  ELSE '/interviewer/interviews/'||id::text||'/scorecard' END,
+ jsonb_build_object('factLabel','Interview','factValue',title,'detail','Completed '||to_char(updated_at AT TIME ZONE 'UTC','Dy, Mon DD, YYYY HH12:MI AM')||' UTC','assignmentReminder',actor='interviewer'),
  id,updated_at::text,NULLIF(btrim(email),''),'Interview scorecard reminder',CASE WHEN email IS NULL OR btrim(email)='' THEN 'skipped' ELSE 'pending' END,
  CASE WHEN email IS NULL OR btrim(email)='' THEN NULL ELSE statement_timestamp() END
 FROM recipients ON CONFLICT(event_key) DO NOTHING`
@@ -385,9 +399,13 @@ SELECT 'candidate',cand_id,'offer.deadline:'||id::text||':'||response_deadline::
 FROM due ON CONFLICT(event_key) DO NOTHING`
 
 const expireOffersSQL = `
-WITH expired AS (
- UPDATE offers o SET status='expired',updated_at=statement_timestamp()
+WITH due AS (
+ SELECT o.id FROM offers o JOIN applications a ON a.id=o.application_id
  WHERE o.status='pending' AND o.response_deadline<=statement_timestamp()
+ ORDER BY o.response_deadline,o.id LIMIT 100 FOR UPDATE OF a SKIP LOCKED
+), expired AS (
+ UPDATE offers o SET status='expired',updated_at=statement_timestamp()
+ FROM due WHERE o.id=due.id AND o.status='pending' AND o.response_deadline<=statement_timestamp()
  RETURNING o.id,o.application_id,o.job_title,o.response_deadline,o.compensation_summary
 ), updated AS (
  UPDATE applications a SET status='offer_expired',updated_at=statement_timestamp()
@@ -398,12 +416,12 @@ WITH expired AS (
  FROM expired e JOIN applications a ON a.id=e.application_id JOIN candidates c ON c.id=a.cand_id
  JOIN job_postings j ON j.id=a.posting_id JOIN companies co ON co.id=j.company_id
 ), notices AS (
- SELECT 'candidate'::text account_type,cand_id account_id,'offer.expired:candidate:'||id::text event_key,
+ SELECT 'candidate'::text account_type,cand_id account_id,'offer.expired:candidate:'||id::text||':expired' event_key,
   'offer.expired'::text event_type,'Your offer has expired'::text title,'The response deadline for your offer for '||job_title||' has passed.'::text body,
   '/candidate/offers/'||id::text action_url,jsonb_build_object('factLabel','Role','factValue',job_title,'detail',compensation_summary) metadata,
   id resource_id,'expired'::text source_revision,NULLIF(btrim(candidate_email),'') email_to,'Offer response deadline passed'::text email_subject FROM recipients
  UNION ALL
- SELECT 'company',company_id,'offer.expired:company:'||id::text,'offer.expired','Offer response deadline passed',
+ SELECT 'company',company_id,'offer.expired:company:'||id::text||':expired','offer.expired','Offer response deadline passed',
   'The candidate did not respond to the offer for '||job_title||' before the deadline. The application is now marked Offer Expired.',
   '/employer/offers/'||id::text,jsonb_build_object('factLabel','Role','factValue',job_title,'detail',compensation_summary),
   id,'expired',NULLIF(btrim(company_email),''),'Offer response deadline passed' FROM recipients

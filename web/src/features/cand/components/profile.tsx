@@ -1,9 +1,13 @@
 "use client";
 import Image from "next/image";
 import Link from "next/link";
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { ProfileSharing } from "./profile-sharing";
 import { CandidateCredentials } from "./credentials";
+import { ConnectedProviders } from "@/features/auth/components/connected-providers";
+import { AccountMFA } from "@/features/auth/components/account-mfa";
+import { ChangePassword } from "@/features/auth/components/change-password";
+import { SupportingDocuments } from "@/features/auth/components/supporting-documents";
 import type { OfferPage } from "../types/product.types";
 import { useApiResource } from "@/shared/lib/use-api-resource";
 import { useProfileUpdate } from "@/shared/lib/use-profile-update";
@@ -365,6 +369,12 @@ function CandidateProfileForm({
           }}
         />
       )}
+      <AccountMFA />
+      <Suspense fallback={null}>
+        <ConnectedProviders />
+      </Suspense>
+      <ChangePassword />
+      <SupportingDocuments profileExtraction />
     </section>
   );
 }

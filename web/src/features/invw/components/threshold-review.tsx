@@ -16,10 +16,12 @@ type Outcome = {
 export function ThresholdReview({
   stageId,
   current,
+  suggested,
   onSaved,
 }: {
   stageId: string;
   current: number;
+  suggested?: number | null;
   onSaved: () => void;
 }) {
   const [value, setValue] = useState(String(current));
@@ -141,6 +143,20 @@ export function ThresholdReview({
           </div>
         )}
         <div className={e.actions}>
+          {suggested != null && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setValue(String(suggested));
+                setPreview(null);
+                setStatus("");
+                setError(undefined);
+              }}
+            >
+              Use suggested threshold ({suggested}/100)
+            </button>
+          )}
           <button type="submit" disabled={busy}>
             Preview outcomes
           </button>

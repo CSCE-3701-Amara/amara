@@ -27,6 +27,9 @@ export function HiringOffer({ id }: { id?: string }) {
     message: string;
   }>();
   const [capacityExceeded, setCapacityExceeded] = useState(false);
+  const [extensionDeadline, setExtensionDeadline] = useState("");
+  const [notice, setNotice] = useState("");
+  const [existingOffer, setExistingOffer] = useState<{ id: string; status: string }>();
   const detail = useApiResource<Offer>(
     id ? `/v1/offers/${resourceId(id)}` : null,
   );
@@ -35,6 +38,7 @@ export function HiringOffer({ id }: { id?: string }) {
   );
   const create = !id;
   const capacity = capacityExceeded;
+  const pending = detail.data?.status === "pending";
   return (
     <>
       <ProductHeading
@@ -43,6 +47,7 @@ export function HiringOffer({ id }: { id?: string }) {
         compact
         artwork={art}
       />
+      {notice && <p role="status">{notice}</p>}
       {create && !applicationId && <UnavailableNotice>Select a finalist from their application to send an offer.</UnavailableNotice>}
       <PlannedRead
         loading={detail.loading || list.loading}
@@ -66,16 +71,22 @@ export function HiringOffer({ id }: { id?: string }) {
       <form
         onSubmit={(event) => {
           event.preventDefault();
+          const form = new FormData(event.currentTarget);
+          const deadline = new Date(String(form.get("responseDeadline") || ""));
+          if (Number.isNaN(deadline.getTime())) return;
+          setNotice("");
           if (create) {
-            const form = new FormData(event.currentTarget);
             setCapacityExceeded(false);
+            setExistingOffer(undefined);
             setTerms({
               compensationSummary: String(form.get("compensationSummary") || "").trim(),
               proposedStartDate: String(form.get("proposedStartDate") || ""),
-              responseDeadline: new Date(String(form.get("responseDeadline") || "")).toISOString(),
+              responseDeadline: deadline.toISOString(),
               message: String(form.get("message") || "").trim(),
             });
-          }
+          } else if (pending) {
+            setExtensionDeadline(deadline.toISOString());
+          } else return;
           setDialog(create ? "send" : "extend");
         }}
       >
@@ -117,10 +128,10 @@ export function HiringOffer({ id }: { id?: string }) {
                   ? new Date(detail.data.responseDeadline).toLocaleString()
                   : "—"}
               </p>
-              <label className={e.field}>
+              {pending && <label className={e.field}>
                 New response deadline
                 <input name="responseDeadline" type="datetime-local" required />
-              </label>
+              </label>}
             </>
           )}
         </section>
@@ -140,14 +151,14 @@ export function HiringOffer({ id }: { id?: string }) {
         </section>
         <div className={e.actions}>
           <Link href="/employer/jobs">Cancel</Link>
-          {id && (
+          {id && pending && (
             <button type="button" onClick={() => setDialog("withdraw")}>
               Review withdrawal
             </button>
           )}
-          <button type="submit" className={e.primary} disabled={create && !applicationId}>
+          {(create || pending) && <button type="submit" className={e.primary} disabled={create && !applicationId}>
             {create ? "Review offer" : "Review deadline extension"}
-          </button>
+          </button>}
         </div>
       </form>
       <WorkspaceFooter />
@@ -162,7 +173,13 @@ export function HiringOffer({ id }: { id?: string }) {
                   ? "Send offer above posting capacity?"
                   : "Send this offer?"
           }
-          description={capacity ? "Confirm sending this offer above the posting’s configured capacity." : "Confirm the terms before sending this offer to the finalist."}
+          description={dialog === "withdraw"
+            ? "The offer will be withdrawn, the application will return to Finalist, and the candidate will be notified."
+            : dialog === "extend"
+              ? `The candidate will be notified of the new deadline, ${new Date(extensionDeadline).toLocaleString()}.`
+              : capacity
+                ? "Confirm sending this offer above the posting’s configured capacity."
+                : "Confirm the terms before sending this offer to the finalist."}
           confirmLabel={
             dialog === "withdraw"
               ? "Withdraw offer"
@@ -171,8 +188,20 @@ export function HiringOffer({ id }: { id?: string }) {
                 : "Send offer"
           }
           intent={dialog === "withdraw" ? "danger" : "warning"}
-          unavailable={dialog === "send" ? undefined : "This offer operation is not available yet."}
-          onConfirm={dialog === "send" && applicationId && terms ? async () => {
+          reason={dialog === "extend"}
+          reasonMaxLength={2000}
+          onConfirm={dialog !== "send" && id ? async (reason) => {
+            const extend = dialog === "extend";
+            try {
+              await apiRequest<Offer>(`/v1/offers/${resourceId(id)}/${extend ? "deadline-extensions" : "withdrawal"}`, {
+                method: "POST",
+                ...(extend ? { body: { responseDeadline: extensionDeadline, reason } } : {}),
+              });
+              setNotice(extend ? "Offer deadline extended." : "Offer withdrawn.");
+            } finally {
+              detail.reload();
+            }
+          } : dialog === "send" && applicationId && terms ? async () => {
             try {
               const offer = await apiRequest<Offer>(`/v1/applications/${resourceId(applicationId)}/offers`, {
                 method: "POST",
@@ -183,11 +212,27 @@ export function HiringOffer({ id }: { id?: string }) {
               if (error instanceof ApiError && error.code === "offer_capacity_exceeded") {
                 setCapacityExceeded(true);
               }
+              if (error instanceof ApiError && error.code === "offer_conflict") {
+                const existing = error.problem?.existingOffer;
+                if (existing && typeof existing === "object" &&
+                  "id" in existing && typeof existing.id === "string" &&
+                  "status" in existing && typeof existing.status === "string") {
+                  setExistingOffer({ id: existing.id, status: existing.status });
+                }
+              }
               throw error;
             }
           } : undefined}
           onClose={() => setDialog(null)}
-        />
+        >
+          {existingOffer && (
+            <p>
+              <Link href={`/employer/offers/${resourceId(existingOffer.id)}`}>
+                Open existing offer ({existingOffer.status})
+              </Link>
+            </p>
+          )}
+        </ConfirmDialog>
       )}
     </>
   );

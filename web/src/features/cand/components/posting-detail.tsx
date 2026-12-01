@@ -13,15 +13,50 @@ import {
 import { ProductHeading, StatusBadge } from "@/shared/ui/product-ui";
 import type { ApplicationSubmission } from "@/features/job/types/job.types";
 import type { FeedJob, FeedPage } from "../types/cand.types";
-import { employmentLabel, salaryLabel } from "./job-card";
+import { employmentLabel, salaryLabel, workModeLabel } from "./job-card";
 import { JobInterestActions } from "./job-interest-actions";
 import styles from "./candidate.module.css";
 
-type ApplyDisposition = "already-applied" | "closed" | "full";
+type ApplyDisposition =
+  | "already-applied"
+  | "closed"
+  | "full"
+  | "not-open-yet"
+  | "deadline-passed"
+  | "archived";
 const applyDispositionByCode: Record<string, ApplyDisposition> = {
   duplicate_application: "already-applied",
   posting_closed: "closed",
   application_limit_reached: "full",
+  application_not_open_yet: "not-open-yet",
+  application_deadline_passed: "deadline-passed",
+  posting_archived: "archived",
+};
+const applyDispositionCopy: Record<ApplyDisposition, { title: string; message: string }> = {
+  "already-applied": {
+    title: "Already applied",
+    message: "You’ve already submitted an application for this role. Follow its progress under My applications.",
+  },
+  closed: {
+    title: "Applications closed",
+    message: "This posting is not accepting applications.",
+  },
+  full: {
+    title: "Application limit reached",
+    message: "This role has reached its application limit and is no longer accepting submissions.",
+  },
+  "not-open-yet": {
+    title: "Applications have not opened",
+    message: "The application opening time has not arrived yet.",
+  },
+  "deadline-passed": {
+    title: "Application deadline passed",
+    message: "The application deadline has passed, so this posting cannot accept your submission.",
+  },
+  archived: {
+    title: "Posting archived",
+    message: "The hiring team archived this posting, so it cannot accept applications.",
+  },
 };
 
 /** Resolve candidate details through the authenticated feed, never the company-only posting read. */
@@ -119,6 +154,7 @@ export function PostingDetail({ id }: { id: string }) {
           <p className={s.muted}>
             {[
               employmentLabel(job.employment_type),
+              workModeLabel(job.work_mode),
               job.seniority_level,
               job.language,
             ]
@@ -138,6 +174,7 @@ export function PostingDetail({ id }: { id: string }) {
                 profile when you apply. Review your profile skills if they need
                 updating.
               </p>
+              {!!job.tags?.length && <p>Tags: {job.tags.join(", ")}</p>}
               <Link href="/candidate/profile/edit" className={s.button}>
                 Review profile skills
               </Link>
@@ -188,19 +225,9 @@ export function PostingDetail({ id }: { id: string }) {
               ) : applyDisposition ? (
                 <div className={styles.applicationNotice} role="status">
                   <StatusBadge tone="warning">
-                    {applyDisposition === "already-applied"
-                      ? "Already applied"
-                      : applyDisposition === "closed"
-                        ? "Applications closed"
-                        : "Application limit reached"}
+                    {applyDispositionCopy[applyDisposition].title}
                   </StatusBadge>
-                  <p>
-                    {applyDisposition === "already-applied"
-                      ? "You’ve already submitted an application for this role. Follow its progress under My applications."
-                      : applyDisposition === "closed"
-                        ? "This role stopped accepting applications before your submission could be completed."
-                        : "This role has reached its application limit and is no longer accepting submissions."}
-                  </p>
+                  <p>{applyDispositionCopy[applyDisposition].message}</p>
                   {applyDisposition === "already-applied" && (
                     <Link href="/candidate/applications" className={s.button}>
                       View my applications

@@ -40,6 +40,19 @@ type SharedCandidateProfile struct {
 	PortfolioLink     string
 }
 
+type EmployerCandidateProfile struct {
+	AnonymousIdentifier string
+	CandidateID         *string
+	Name                *string
+	Biography           *string
+	YearsOfExperience   *int
+	GithubProfile       *string
+	LinkedinProfile     *string
+	PortfolioLink       *string
+	Amarat              []string
+	IdentityHidden      bool
+}
+
 type CandidateProfilePatch struct {
 	Name              *string
 	PhoneNumber       *string
@@ -66,6 +79,17 @@ type CompanyProfile struct {
 	ContactEmail    *string
 	LinkedinProfile *string
 	Approved        bool
+	Postings        []PublicCompanyPosting
+}
+
+type PublicCompanyPosting struct {
+	ID             string
+	Title          string
+	Description    *string
+	Location       *string
+	SeniorityLevel *string
+	EmploymentType *string
+	PublishedAt    time.Time
 }
 
 type CompanyProfilePatch struct {

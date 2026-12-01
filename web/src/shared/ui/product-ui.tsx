@@ -131,6 +131,7 @@ export function EmptyState({
 export function ConfirmDialog({
   title,
   description,
+  children,
   confirmLabel,
   intent = "warning",
   reason = false,
@@ -141,6 +142,7 @@ export function ConfirmDialog({
 }: {
   title: string;
   description: string;
+  children?: ReactNode;
   confirmLabel: string;
   intent?: "success" | "warning" | "danger";
   reason?: boolean;
@@ -228,6 +230,7 @@ export function ConfirmDialog({
         <p id={descriptionId} className={styles.dialogDescription}>
           {description}
         </p>
+        {children}
         {reason && (
           <label htmlFor={reasonId} className={styles.reason}>
             Decision reason

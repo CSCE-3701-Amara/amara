@@ -90,7 +90,8 @@ func (r *OfferRepository) RejectFinalists(ctx context.Context, companyID, postin
 			FROM rejected a WHERE e.application_id = a.id RETURNING e.id, e.application_id
 		)
 		SELECT a.id AS id, a.reference_number, a.posting_id, a.status,
-			NOT EXISTS (SELECT 1 FROM identity_reveal_records reveal WHERE reveal.application_id = a.id AND reveal.candidate_id = a.cand_id) AS identity_hidden,
+			NOT EXISTS (SELECT 1 FROM identity_reveal_records reveal JOIN job_postings j ON j.id=a.posting_id
+				WHERE reveal.application_id = a.id AND reveal.candidate_id = a.cand_id AND reveal.revealed_by=j.company_id) AS identity_hidden,
 			a.final_decision, true AS closed, e.id AS pipeline_execution_id
 		FROM rejected a JOIN executions e ON e.application_id = a.id ORDER BY a.id`, locked, reason)
 	if err != nil {

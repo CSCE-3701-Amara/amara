@@ -1,11 +1,13 @@
-import type { EmploymentType } from "@/features/job/types/job.types";
+import type { EmploymentType, WorkMode } from "@/features/job/types/job.types";
 export interface FeedFilters {
+  q?: string;
   title?: string;
   company?: string;
   language?: string;
   currency?: string;
   seniority_level?: string;
   employment_type?: EmploymentType | "";
+  work_mode?: WorkMode | "";
   location?: string;
   salary_min?: number;
   salary_max?: number;
@@ -23,7 +25,9 @@ export interface FeedJob {
   currency: string | null;
   seniority_level: string | null;
   employment_type: string | null;
+  work_mode?: WorkMode | null;
   location: string | null;
+  tags?: string[];
   salary_min: number | null;
   salary_max: number | null;
   salary_visible: boolean | null;

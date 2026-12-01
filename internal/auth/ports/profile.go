@@ -19,3 +19,16 @@ type ProfileRepository interface {
 	UpdateCompanyProfile(context.Context, string, domain.CompanyProfilePatch) (domain.CompanyProfile, error)
 	UpdateInterviewerProfile(context.Context, string, string) (domain.InterviewerProfile, error)
 }
+
+type EntityReportRepository interface {
+	CreateEntityReport(context.Context, string, domain.AccountType, string, domain.EntityReportCreate) (domain.EntityReport, error)
+	ListEntityReports(context.Context, string, int32, int64) (domain.EntityReportPage, error)
+	ResolveEntityReport(context.Context, string, string, domain.EntityReportResolution) (domain.EntityReport, error)
+}
+
+type SupportingDocumentRepository interface {
+	CreateSupportingDocument(context.Context, string, domain.AccountType, string, string, []byte) (domain.SupportingDocument, error)
+	ListSupportingDocuments(context.Context, string, domain.AccountType) ([]domain.SupportingDocument, error)
+	GetSupportingDocument(context.Context, string, domain.AccountType, string) (domain.SupportingDocumentContent, error)
+	DeleteSupportingDocument(context.Context, string, domain.AccountType, string) error
+}

@@ -1,0 +1,111 @@
+.panel {
+  display: grid;
+  gap: 16px;
+  padding: 20px;
+  border: 1px solid var(--border, #d7dce2);
+  border-radius: 12px;
+  background: var(--surface, #fff);
+}
+
+.panel h2,
+.panel h3,
+.panel p {
+  margin: 0;
+}
+
+.upload,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px;
+}
+
+.upload label {
+  display: grid;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.panel button,
+.actions a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 1px solid var(--border, #aeb8c2);
+  border-radius: 8px;
+  color: #26384a;
+  background: #fff;
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.panel button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.list,
+.suggestions {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.list > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--border, #d7dce2);
+  border-radius: 8px;
+}
+
+.list > li > div:first-child {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.list span {
+  color: var(--muted, #536170);
+  font-size: 0.9rem;
+}
+
+.review {
+  display: grid;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border, #d7dce2);
+}
+
+.suggestions li label {
+  display: grid;
+  grid-template-columns: auto minmax(130px, 1fr) minmax(0, 2fr);
+  align-items: start;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid var(--border, #d7dce2);
+  border-radius: 8px;
+}
+
+.suggestions strong {
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}
+
+@media (max-width: 640px) {
+  .suggestions li label {
+    grid-template-columns: auto 1fr;
+  }
+
+  .suggestions strong {
+    grid-column: 2;
+  }
+}

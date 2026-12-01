@@ -40,6 +40,7 @@ func (h *ProfileHandler) RegisterRoutes(group *gin.RouterGroup) {
 	group.PATCH("/candidates/me", CandidateAuth(h.validator), h.updateCandidate)
 	group.PATCH("/companies/me", CompanyAuth(h.validator, writeSessionError), h.updateCompany)
 	group.GET("/companies/me/interviewers", CompanyAuth(h.validator, writeSessionError), h.listCompanyInterviewers)
+	group.GET("/companies/me/applications/:applicationId/candidate-profile", CompanyAuth(h.validator, writeSessionError), h.getCompanyCandidateProfile)
 	group.GET("/companies/:companyId", h.getPublicCompany)
 	group.GET("/interviewers/me", AuthenticatedAuth(h.validator), h.getOwnInterviewer)
 	group.PATCH("/interviewers/me", AuthenticatedAuth(h.validator), h.updateInterviewer)
@@ -189,6 +190,25 @@ func (h *ProfileHandler) getPublicCompany(c *gin.Context) {
 		return
 	}
 	writeJSON(c.Writer, http.StatusOK, makeCompanyProfileResponse(profile))
+}
+
+func (h *ProfileHandler) getCompanyCandidateProfile(c *gin.Context) {
+	identity, ok := Identity(c)
+	if !ok {
+		writeProblem(c.Writer, http.StatusInternalServerError, "internal_error", "An internal server error occurred.")
+		return
+	}
+	profile, err := h.service.GetCandidateForCompanyApplication(c.Request.Context(), identity.AccountID, c.Param("applicationId"))
+	if err != nil {
+		writeProfileError(c.Writer, err)
+		return
+	}
+	writeJSON(c.Writer, http.StatusOK, employerCandidateProfileResponse{
+		AnonymousIdentifier: profile.AnonymousIdentifier, CandidateID: profile.CandidateID,
+		Name: profile.Name, Biography: profile.Biography, YearsOfExperience: profile.YearsOfExperience,
+		GithubProfile: profile.GithubProfile, LinkedinProfile: profile.LinkedinProfile,
+		PortfolioLink: profile.PortfolioLink, Amarat: profile.Amarat, IdentityHidden: profile.IdentityHidden,
+	})
 }
 
 func (h *ProfileHandler) getOwnInterviewer(c *gin.Context) {
@@ -376,16 +396,27 @@ func makeCandidateProfileResponse(p domain.CandidateProfile) candidateProfileRes
 }
 
 type companyProfileResponse struct {
-	ID              string  `json:"id"`
-	LegalName       string  `json:"legalName"`
-	DisplayName     *string `json:"displayName"`
-	Description     *string `json:"description"`
-	WebsiteLink     *string `json:"websiteLink"`
-	LogoURL         *string `json:"logoUrl"`
-	ContactPhone    *string `json:"contactPhone"`
-	ContactEmail    *string `json:"contactEmail"`
-	LinkedinProfile *string `json:"linkedinProfile"`
-	Approved        bool    `json:"approved"`
+	ID              string                         `json:"id"`
+	LegalName       string                         `json:"legalName"`
+	DisplayName     *string                        `json:"displayName"`
+	Description     *string                        `json:"description"`
+	WebsiteLink     *string                        `json:"websiteLink"`
+	LogoURL         *string                        `json:"logoUrl"`
+	ContactPhone    *string                        `json:"contactPhone"`
+	ContactEmail    *string                        `json:"contactEmail"`
+	LinkedinProfile *string                        `json:"linkedinProfile"`
+	Approved        bool                           `json:"approved"`
+	Postings        []publicCompanyPostingResponse `json:"postings,omitempty"`
+}
+
+type publicCompanyPostingResponse struct {
+	ID             string    `json:"id"`
+	Title          string    `json:"title"`
+	Description    *string   `json:"description,omitempty"`
+	Location       *string   `json:"location,omitempty"`
+	SeniorityLevel *string   `json:"seniorityLevel,omitempty"`
+	EmploymentType *string   `json:"employmentType,omitempty"`
+	PublishedAt    time.Time `json:"publishedAt"`
 }
 
 type interviewerProfileResponse struct {
@@ -398,6 +429,19 @@ type interviewerProfileResponse struct {
 	UpdatedAt     *time.Time `json:"updatedAt,omitempty"`
 }
 
+type employerCandidateProfileResponse struct {
+	AnonymousIdentifier string   `json:"anonymousIdentifier"`
+	CandidateID         *string  `json:"candidateId,omitempty"`
+	Name                *string  `json:"name,omitempty"`
+	Biography           *string  `json:"biography,omitempty"`
+	YearsOfExperience   *int     `json:"yearsOfExperience,omitempty"`
+	GithubProfile       *string  `json:"githubProfile,omitempty"`
+	LinkedinProfile     *string  `json:"linkedinProfile,omitempty"`
+	PortfolioLink       *string  `json:"portfolioLink,omitempty"`
+	Amarat              []string `json:"amarat"`
+	IdentityHidden      bool     `json:"identityHidden"`
+}
+
 func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
@@ -405,12 +449,23 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 }
 
 func makeCompanyProfileResponse(profile domain.CompanyProfile) companyProfileResponse {
-	return companyProfileResponse{
+	response := companyProfileResponse{
 		ID: profile.ID, LegalName: profile.LegalName, DisplayName: profile.DisplayName,
 		Description: profile.Description, WebsiteLink: profile.WebsiteLink, LogoURL: profile.LogoURL,
 		ContactPhone: profile.ContactPhone, ContactEmail: profile.ContactEmail,
 		LinkedinProfile: profile.LinkedinProfile, Approved: profile.Approved,
 	}
+	if profile.Postings != nil {
+		response.Postings = make([]publicCompanyPostingResponse, 0, len(profile.Postings))
+		for _, posting := range profile.Postings {
+			response.Postings = append(response.Postings, publicCompanyPostingResponse{
+				ID: posting.ID, Title: posting.Title, Description: posting.Description,
+				Location: posting.Location, SeniorityLevel: posting.SeniorityLevel,
+				EmploymentType: posting.EmploymentType, PublishedAt: posting.PublishedAt,
+			})
+		}
+	}
+	return response
 }
 
 func makeInterviewerProfileResponse(profile domain.InterviewerProfile) interviewerProfileResponse {

@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { Calendar, localDateKey } from "@/shared/ui/calendar";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { resourceId } from "@/shared/lib/api-client";
 import { apiRequest } from "@/shared/lib/api-client";
 import { useApiResource } from "@/shared/lib/use-api-resource";
@@ -35,10 +35,38 @@ export function CandidateInterview({ id }: { id: string }) {
     ...new Set(slots.map((slot) => localDateKey(new Date(slot.startAt)))),
   ];
   const status = interview.data?.status;
-  const canSchedule = status === "pending_confirmation" || status === "confirmed";
+  const bookingPending = interview.data?.bookingStatus === "pending";
+  const canSchedule = !bookingPending && (status === "pending_confirmation" || status === "confirmed");
+  const reloadInterview = interview.reload;
+  const reloadAvailability = availability.reload;
+  useEffect(() => {
+    if (!bookingPending) return;
+    const request = new AbortController();
+    let timer: number;
+    async function pollBooking() {
+      try {
+        const latest = await apiRequest<Interview>(`/v1/interviews/${resourceId(id)}`, { signal: request.signal });
+        if (latest.bookingStatus !== "pending" && !request.signal.aborted) {
+          reloadInterview();
+          reloadAvailability();
+          return;
+        }
+      } catch {
+        // A temporary connection failure does not end the booking request.
+      }
+      if (!request.signal.aborted) timer = window.setTimeout(pollBooking, 5_000);
+    }
+    timer = window.setTimeout(pollBooking, 5_000);
+    return () => {
+      request.abort();
+      window.clearTimeout(timer);
+    };
+  }, [bookingPending, id, reloadInterview, reloadAvailability]);
   const statusLabel =
-    status === "pending_confirmation"
-      ? "Waiting for availability"
+    bookingPending
+      ? "Confirming your interview"
+      : status === "pending_confirmation"
+      ? "Choose an available time"
       : status === "confirmed"
         ? "Interview scheduled"
         : status === "completed"
@@ -69,7 +97,13 @@ export function CandidateInterview({ id }: { id: string }) {
           <h2>Meet the hiring team</h2>
           {status && <StatusBadge>{statusLabel}</StatusBadge>}
         </div>
-        {status === "pending_confirmation" && (
+        {bookingPending && (
+          <p role="status">We’re confirming your selected time with Google Calendar. We’ll notify you when it’s ready or if you need to choose another time.</p>
+        )}
+        {interview.data?.bookingStatus === "choose_another_slot" && (
+          <p role="status">We couldn’t confirm your selected time. Choose another offered time below.</p>
+        )}
+        {status === "pending_confirmation" && !interview.data?.bookingStatus && (
           <p>Meeting details will appear here after you confirm a time.</p>
         )}
         {interview.data &&
@@ -227,7 +261,7 @@ export function CandidateInterview({ id }: { id: string }) {
           }
           description={
             selected
-              ? `You selected ${new Date(selected.startAt).toLocaleString()}. Confirming reserves this interview slot.`
+              ? `You selected ${new Date(selected.startAt).toLocaleString()}. We’ll check the calendar and confirm the meeting.`
               : "Review your interview time before continuing."
           }
           confirmLabel={dialog === "reschedule" ? "Reschedule" : "Confirm time"}
@@ -237,6 +271,7 @@ export function CandidateInterview({ id }: { id: string }) {
             await apiRequest(`/v1/interviews/${resourceId(id)}/${dialog === "reschedule" ? "reschedules" : "confirmation"}`, {
               method: "POST", body: { slot: selected },
             });
+            setSelected(undefined);
             interview.reload();
             availability.reload();
           }}

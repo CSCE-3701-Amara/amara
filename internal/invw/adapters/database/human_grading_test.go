@@ -1,8 +1,9 @@
 package database
 
 import (
-	"github.com/CSCE-3701-Amara/amara/internal/testutil"
 	"testing"
+
+	"github.com/CSCE-3701-Amara/amara/internal/testutil"
 )
 
 func TestHumanGradingQueueReturnsWholeCompanyAttempt(t *testing.T) {
@@ -45,6 +46,13 @@ func TestHumanGradingQueueReturnsWholeCompanyAttempt(t *testing.T) {
 	}
 	var reviewer string
 	if err := pool.QueryRow(ctx, `SELECT md5('hreviewer')::uuid::text`).Scan(&reviewer); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.AssignHumanGrader(ctx, company, page.Data[0].AttemptID, reviewer); err != ErrAssessmentConflict {
+		t.Fatalf("reviewer outside the stage could be assigned: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO assessment_stage_graders(stage_id,interviewer_id,assigned_by_company_id)
+		VALUES(md5('hs')::uuid,$1::uuid,$2::uuid)`, reviewer, company); err != nil {
 		t.Fatal(err)
 	}
 	if err := repo.AssignHumanGrader(ctx, company, page.Data[0].AttemptID, reviewer); err != nil {

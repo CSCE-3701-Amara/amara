@@ -21,7 +21,9 @@ type postingPreview struct {
 	Currency                 *string              `json:"currency"`
 	SeniorityLevel           string               `json:"seniority_level"`
 	EmploymentType           string               `json:"employment_type"`
+	WorkMode                 *string              `json:"work_mode"`
 	Location                 *string              `json:"location"`
+	Tags                     []string             `json:"tags"`
 	SalaryMin                *int32               `json:"salary_min"`
 	SalaryMax                *int32               `json:"salary_max"`
 	SalaryVisible            *bool                `json:"salary_visible"`
@@ -67,7 +69,8 @@ func RegisterPostingPreviewRoutes(group *gin.RouterGroup, service *application.P
 		c.JSON(http.StatusOK, postingPreview{
 			ID: saved.ID, CompanyID: saved.CompanyID, Title: content.Title,
 			Description: content.Description, Language: content.Language, Currency: content.Currency,
-			SeniorityLevel: content.SeniorityLevel, EmploymentType: content.EmploymentType, Location: content.Location,
+			SeniorityLevel: content.SeniorityLevel, EmploymentType: content.EmploymentType,
+			WorkMode: content.WorkMode, Location: content.Location, Tags: content.Tags,
 			SalaryMin: content.SalaryMin, SalaryMax: content.SalaryMax, SalaryVisible: content.SalaryVisible,
 			OpenPositions: content.OpenPositions, ApplicationOpening: content.ApplicationOpening,
 			ApplicationDeadline: content.ApplicationDeadline, Requirements: content.Requirements,

@@ -27,21 +27,31 @@ func RegisterEvaluationReports(v1 *gin.RouterGroup, reports *application.Evaluat
 		})
 	group.POST("", func(c *gin.Context) {
 		identity, _ := authhttp.Identity(c)
-		data, err := reports.Generate(c.Request.Context(), identity.AccountID, c.Param("application_id"))
+		applicationID := c.Param("application_id")
+		format := c.DefaultQuery("format", "pdf")
+		if format != "pdf" && format != "json" {
+			writeReportError(c, http.StatusBadRequest, "invalid_report_format", "The report format must be pdf or json.")
+			return
+		}
+		if format == "json" {
+			data, err := reports.GenerateJSON(c.Request.Context(), identity.AccountID, applicationID)
+			if err != nil {
+				writeReportGenerationError(c, err)
+				return
+			}
+			c.Header("Content-Disposition", `attachment; filename="candidate-evaluation.json"`)
+			c.Data(http.StatusOK, "application/json", data)
+			return
+		}
+		data, err := reports.Generate(c.Request.Context(), identity.AccountID, applicationID)
 		switch {
 		case err == nil:
 			c.Header("Content-Disposition", `attachment; filename="candidate-evaluation.pdf"`)
 			c.Data(http.StatusOK, "application/pdf", data)
-		case errors.Is(err, domain.ErrReportNotFound):
-			writeReportError(c, http.StatusNotFound, "application_not_found", "The application is unavailable.")
-		case errors.Is(err, domain.ErrReportMetricsPending):
-			writeReportError(c, http.StatusConflict, "metrics_pending", "The submitted coding assessments must be scored before export.")
-		case errors.Is(err, domain.ErrReportIntegrityReview):
-			writeReportError(c, http.StatusConflict, "integrity_review_required", "Complete the assessment integrity review before export.")
 		case errors.Is(err, application.ErrReportRender):
 			writeReportError(c, http.StatusServiceUnavailable, "report_generation_failed", "The evaluation report could not be generated.")
 		default:
-			writeReportError(c, http.StatusInternalServerError, "report_unavailable", "The evaluation report is temporarily unavailable.")
+			writeReportGenerationError(c, err)
 		}
 	})
 	group.GET("/notification", func(c *gin.Context) {
@@ -56,6 +66,21 @@ func RegisterEvaluationReports(v1 *gin.RouterGroup, reports *application.Evaluat
 			writeReportError(c, http.StatusInternalServerError, "report_unavailable", "The report notification is temporarily unavailable.")
 		}
 	})
+}
+
+func writeReportGenerationError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, domain.ErrReportNotFound):
+		writeReportError(c, http.StatusNotFound, "application_not_found", "The application is unavailable.")
+	case errors.Is(err, domain.ErrReportMetricsPending):
+		writeReportError(c, http.StatusConflict, "metrics_pending", "The submitted coding assessments must be scored before export.")
+	case errors.Is(err, domain.ErrReportIntegrityReview):
+		writeReportError(c, http.StatusConflict, "integrity_review_required", "Complete the assessment integrity review before export.")
+	case errors.Is(err, application.ErrReportRender):
+		writeReportError(c, http.StatusServiceUnavailable, "report_generation_failed", "The evaluation report could not be generated.")
+	default:
+		writeReportError(c, http.StatusInternalServerError, "report_unavailable", "The evaluation report is temporarily unavailable.")
+	}
 }
 
 func writeReportError(c *gin.Context, status int, code, message string) {

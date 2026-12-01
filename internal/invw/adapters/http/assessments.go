@@ -44,6 +44,8 @@ func (h *AssessmentHandler) RegisterRoutes(v1 *gin.RouterGroup) {
 	v1.GET("/grading/submissions", authhttp.AuthenticatedAuth(h.sessions), h.pendingGrading)
 	v1.PUT("/assessment-attempts/:attemptId/reviewer-assignment", company, h.assignReviewer)
 	v1.DELETE("/assessment-attempts/:attemptId/reviewer-assignment", company, h.unassignReviewer)
+	v1.PUT("/assessment-attempts/:attemptId/questions/:questionId/reviewer-assignment", company, h.assignQuestionReviewer)
+	v1.DELETE("/assessment-attempts/:attemptId/questions/:questionId/reviewer-assignment", company, h.unassignQuestionReviewer)
 	v1.GET("/pipeline-executions/:executionId/rejection-feedback", company, h.rejectionFeedback)
 	v1.PUT("/pipeline-executions/:executionId/rejection-feedback", company, h.rejectionFeedback)
 	v1.POST("/pipeline-executions/:executionId/rejection-feedback/release", company, h.rejectionFeedback)
@@ -165,6 +167,56 @@ func (h *AssessmentHandler) unassignReviewer(c *gin.Context) {
 	}
 	identity, _ := authhttp.Identity(c)
 	if err := h.repo.UnassignHumanGrader(c.Request.Context(), identity.CompanyID, id); err != nil {
+		writeAssessment(c, nil, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func (h *AssessmentHandler) assignQuestionReviewer(c *gin.Context) {
+	attempt, ok := assessmentID(c, "attemptId")
+	if !ok {
+		return
+	}
+	question, ok := assessmentID(c, "questionId")
+	if !ok {
+		return
+	}
+	var body struct {
+		ReviewerID      string `json:"reviewerId"`
+		AssignToManager bool   `json:"assignToManager"`
+	}
+	if c.ShouldBindJSON(&body) != nil || (body.AssignToManager == (body.ReviewerID != "")) {
+		writeError(c, http.StatusBadRequest, "invalid_reviewer", "Choose one stage-authorized interviewer or assign this answer to the hiring manager.")
+		return
+	}
+	if !body.AssignToManager {
+		var reviewer pgtype.UUID
+		if reviewer.Scan(body.ReviewerID) != nil || !reviewer.Valid {
+			writeError(c, http.StatusBadRequest, "invalid_reviewer", "Choose a valid interviewer.")
+			return
+		}
+		body.ReviewerID = reviewer.String()
+	}
+	identity, _ := authhttp.Identity(c)
+	if err := h.repo.AssignHumanQuestionGrader(c.Request.Context(), identity.CompanyID, attempt, question, body.ReviewerID); err != nil {
+		writeAssessment(c, nil, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func (h *AssessmentHandler) unassignQuestionReviewer(c *gin.Context) {
+	attempt, ok := assessmentID(c, "attemptId")
+	if !ok {
+		return
+	}
+	question, ok := assessmentID(c, "questionId")
+	if !ok {
+		return
+	}
+	identity, _ := authhttp.Identity(c)
+	if err := h.repo.UnassignHumanQuestionGrader(c.Request.Context(), identity.CompanyID, attempt, question); err != nil {
 		writeAssessment(c, nil, err)
 		return
 	}
@@ -323,10 +375,7 @@ func (h *AssessmentHandler) evaluate(c *gin.Context) {
 	var err error
 	switch identity.AccountType {
 	case authdomain.AccountTypeCompany:
-		err = h.repo.FinalizeEvidence(c.Request.Context(), id, identity.CompanyID, body.Evidence)
-		if err == database.ErrAssessmentConflict {
-			err = h.repo.SaveMixedEvidence(c.Request.Context(), id, identity.CompanyID, body.Evidence)
-		}
+		err = h.repo.SaveQuestionReviewEvidence(c.Request.Context(), id, identity.CompanyID, "company", identity.CompanyID, body.Evidence)
 	case authdomain.AccountTypeInterviewer:
 		err = h.repo.FinalizeAssignedEvidence(c.Request.Context(), id, identity.CompanyID, identity.AccountID, body.Evidence)
 		if err == database.ErrAssessmentConflict {

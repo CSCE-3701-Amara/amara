@@ -12,16 +12,16 @@ export function EvaluationReportDownload({ applicationId }: { applicationId: str
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
-  async function download() {
+  async function download(format: "pdf" | "json") {
     if (busy) return;
     setBusy(true);
     setMessage("");
     try {
-      const response = await fetch(endpoint, {
+      const response = await fetch(`${endpoint}?format=${format}`, {
         method: "POST",
         credentials: "include",
         cache: "no-store",
-        headers: { Accept: "application/pdf, application/json" },
+        headers: { Accept: format === "pdf" ? "application/pdf" : "application/json" },
       });
       if (!response.ok) {
         const problem = await response.json().catch(() => null);
@@ -39,14 +39,15 @@ export function EvaluationReportDownload({ applicationId }: { applicationId: str
         notification.reload();
         return;
       }
-      if (response.headers.get("content-type")?.split(";")[0] !== "application/pdf") {
-        setMessage("The service did not return a PDF.");
+      const expectedType = format === "pdf" ? "application/pdf" : "application/json";
+      if (response.headers.get("content-type")?.split(";")[0] !== expectedType) {
+        setMessage(`The service did not return ${format.toUpperCase()}.`);
         return;
       }
       const url = URL.createObjectURL(await response.blob());
       const link = document.createElement("a");
       link.href = url;
-      link.download = "candidate-evaluation.pdf";
+      link.download = `candidate-evaluation.${format}`;
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       notification.reload();
@@ -59,8 +60,11 @@ export function EvaluationReportDownload({ applicationId }: { applicationId: str
 
   return (
     <div>
-      <button type="button" disabled={busy} onClick={() => void download()}>
+      <button type="button" disabled={busy} onClick={() => void download("pdf")}>
         {busy ? "Preparing report…" : "Download evaluation PDF"}
+      </button>
+      <button type="button" disabled={busy} onClick={() => void download("json")}>
+        {busy ? "Preparing report…" : "Download evaluation JSON"}
       </button>
       {message ? (
         <p role="status">{message}</p>

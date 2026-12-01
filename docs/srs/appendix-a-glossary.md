@@ -31,7 +31,7 @@ This glossary defines terms used across the SRS. Epic-specific behavior and auth
 | Screened Out | An application that does not satisfy one or more Must-have criteria and is not admitted to the interview pipeline. JOB records the failed criteria. |
 | Admitted application | An accepted application that satisfies the Must-have criteria and is handed from JOB to INVW. If no pipeline is published, it may wait in **Awaiting Pipeline** state. |
 | Interview pipeline | A posting-specific, directed acyclic graph (DAG) of assessment and interview stages configured by a Hiring Manager. |
-| Pipeline version | A saved configuration of a posting's pipeline. INVW publishes one version at a time and defines migration behavior for in-progress applications. |
+| Pipeline version | A saved configuration of a posting's pipeline. INVW publishes one version at a time; each application remains pinned to its assigned version when a newer version is published. |
 | Stage | A named node in a pipeline, with a module or live interview and one advancement rule. A stage may have incoming and outgoing links. |
 | Entry stage | A pipeline stage with no incoming links. An admitted application begins at every entry stage. |
 | Assessment module | Configured assessment content and scoring behavior associated with an individual assessment stage. |

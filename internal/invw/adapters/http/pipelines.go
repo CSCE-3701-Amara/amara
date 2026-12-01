@@ -1,6 +1,7 @@
 package http
 
 import (
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -41,7 +42,84 @@ func (h *PipelineHandler) RegisterRoutes(v1 *gin.RouterGroup) {
 	v1.POST("/jobs/:id/pipeline", company, h.create)
 	v1.GET("/pipeline-versions/:versionId/stages", company, h.stages)
 	v1.PUT("/pipeline-versions/:versionId/stages", company, h.replaceStages)
+	v1.GET("/pipeline-versions/:versionId/migration-preview", company, h.migrationPreview)
 	v1.POST("/pipeline-versions/:versionId/publish", company, h.publish)
+	v1.GET("/pipelines/:pipelineId", company, h.getPolicy)
+	v1.PATCH("/pipelines/:pipelineId", company, h.updatePolicy)
+}
+
+func (h *PipelineHandler) getPolicy(c *gin.Context) {
+	id, ok := pipelineID(c, "pipelineId")
+	if !ok {
+		return
+	}
+	identity, _ := authhttp.Identity(c)
+	policy, err := h.repo.GetPolicy(c.Request.Context(), identity.CompanyID, id)
+	writePipelineResult(c, http.StatusOK, policy, err)
+}
+
+func (h *PipelineHandler) updatePolicy(c *gin.Context) {
+	id, ok := pipelineID(c, "pipelineId")
+	if !ok {
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<10)
+	var fields map[string]json.RawMessage
+	if c.ShouldBindJSON(&fields) != nil || len(fields) == 0 {
+		writeError(c, http.StatusBadRequest, "invalid_pipeline_policy", "Provide at least one pipeline policy field.")
+		return
+	}
+	var update domain.PipelinePolicyUpdate
+	for name, raw := range fields {
+		switch name {
+		case "anonymityEnabled":
+			var value bool
+			if json.Unmarshal(raw, &value) != nil {
+				writeError(c, http.StatusBadRequest, "invalid_pipeline_policy", "Anonymity must be true or false.")
+				return
+			}
+			update.AnonymityEnabled = &value
+		case "identityRevealPoint":
+			update.IdentityRevealSet = true
+			if string(raw) != "null" {
+				var value string
+				if json.Unmarshal(raw, &value) != nil {
+					writeError(c, http.StatusBadRequest, "invalid_pipeline_policy", "Identity reveal point must be stage, finalist, or null.")
+					return
+				}
+				update.IdentityRevealPoint = &value
+			}
+		case "revealStageId":
+			update.RevealStageSet = true
+			if string(raw) != "null" {
+				var value string
+				if json.Unmarshal(raw, &value) != nil {
+					writeError(c, http.StatusBadRequest, "invalid_pipeline_policy", "Reveal stage ID must be a UUID or null.")
+					return
+				}
+				ids := []string{value}
+				if !normalizeIDs(ids) {
+					writeError(c, http.StatusBadRequest, "invalid_pipeline_policy", "Reveal stage ID must be a UUID or null.")
+					return
+				}
+				value = ids[0]
+				update.RevealStageID = &value
+			}
+		case "rejectionFeedbackMode":
+			var value string
+			if json.Unmarshal(raw, &value) != nil {
+				writeError(c, http.StatusBadRequest, "invalid_pipeline_policy", "Choose a supported rejection-feedback mode.")
+				return
+			}
+			update.RejectionFeedbackMode = &value
+		default:
+			writeError(c, http.StatusBadRequest, "invalid_pipeline_policy", "The request contains an unknown or read-only field.")
+			return
+		}
+	}
+	identity, _ := authhttp.Identity(c)
+	policy, err := h.repo.UpdatePolicy(c.Request.Context(), identity.CompanyID, id, update)
+	writePipelineResult(c, http.StatusOK, policy, err)
 }
 
 func (h *PipelineHandler) publish(c *gin.Context) {
@@ -74,6 +152,16 @@ func (h *PipelineHandler) publish(c *gin.Context) {
 		return
 	}
 	c.Status(http.StatusNoContent)
+}
+
+func (h *PipelineHandler) migrationPreview(c *gin.Context) {
+	version, ok := pipelineID(c, "versionId")
+	if !ok {
+		return
+	}
+	identity, _ := authhttp.Identity(c)
+	preview, err := h.repo.MigrationPreview(c.Request.Context(), identity.CompanyID, version)
+	writePipelineResult(c, http.StatusOK, preview, err)
 }
 
 func (h *PipelineHandler) get(c *gin.Context) {
@@ -121,7 +209,7 @@ func (h *PipelineHandler) replaceStages(c *gin.Context) {
 		return
 	}
 	for _, stage := range stages {
-		if !normalizeIDs(stage.ModuleIDs) || (stage.Interview != nil && !normalizeIDs(stage.Interview.InterviewerIDs)) {
+		if !normalizeIDs(stage.ModuleIDs) || !normalizeIDs(stage.GraderIDs) || (stage.Interview != nil && !normalizeIDs(stage.Interview.InterviewerIDs)) {
 			writeError(c, http.StatusUnprocessableEntity, "invalid_pipeline", "Module and interviewer IDs must be UUIDs.")
 			return
 		}
@@ -162,6 +250,8 @@ func writePipelineResult(c *gin.Context, status int, result any, err error) {
 		writeError(c, http.StatusConflict, "pipeline_exists", err.Error())
 	case errors.Is(err, domain.ErrPipelineLocked):
 		writeError(c, http.StatusConflict, "pipeline_locked", err.Error())
+	case errors.Is(err, domain.ErrPipelinePolicyConflict):
+		writeError(c, http.StatusConflict, "pipeline_policy_conflict", err.Error())
 	case errors.As(err, &invalid):
 		writeError(c, http.StatusUnprocessableEntity, "invalid_pipeline", invalid.Reason)
 	default:
