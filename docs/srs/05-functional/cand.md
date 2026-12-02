@@ -48,18 +48,18 @@ The Candidate Subsystem includes the following functional areas:
 
 | ID | Requirement | Use Case | Related Functional Requirement | Jira |
 |---|---|---|---|---|
-| **FR-CAND-001** | The system **SHALL** display currently available job postings to candidates. | UC-CAND-001 — Browse Job Postings | FR-JOB-048 | TBD |
-| **FR-CAND-002** | The system **SHALL** display the essential information associated with each job posting. | UC-CAND-001 — Browse Job Postings | FR-JOB-049 | TBD |
-| **FR-CAND-003** | The system **SHALL** exclude job postings that are no longer available for application. | UC-CAND-001 — Browse Job Postings | FR-JOB-048 | TBD |
+| **FR-CAND-001** | The system **SHALL** display currently available job postings to candidates. | UC-CAND-001 — Browse Job Postings | FR-JOB-027 | TBD |
+| **FR-CAND-002** | The system **SHALL** display the essential information associated with each job posting. | UC-CAND-001 — Browse Job Postings | FR-JOB-027 | TBD |
+| **FR-CAND-003** | The system **SHALL** exclude job postings that are no longer available for application. | UC-CAND-001 — Browse Job Postings | FR-JOB-027 | TBD |
 
 #### 5.2.3.2 Filter Job Postings
 
 | ID | Requirement | Use Case | Related Function Requirement | Jira |
 |---|---|---|---|---|
-| **FR-CAND-004** | The system **SHALL** allow candidates to filter postings by offered compensation. | UC-CAND-002 — Filter Job Postings | FR-JOB-055, FR-JOB-057 | TBD |
-| **FR-CAND-005** | The system **SHALL** allow candidates to filter postings by position. | UC-CAND-002 — Filter Job Postings | FR-JOB-055 | TBD |
-| **FR-CAND-006** | The system **SHALL** allow candidates to filter postings by job grade. | UC-CAND-002 — Filter Job Postings | FR-JOB-055 | TBD |
-| **FR-CAND-007** | The system **SHALL** allow candidates to filter postings by company. | UC-CAND-002 — Filter Job Postings | FR-JOB-055 | TBD |
+| **FR-CAND-004** | The system **SHALL** allow candidates to filter postings by offered compensation. | UC-CAND-002 — Filter Job Postings | FR-JOB-029 | TBD |
+| **FR-CAND-005** | The system **SHALL** allow candidates to search posting titles and descriptions by keyword. | UC-CAND-002 — Filter Job Postings | FR-JOB-027 | TBD |
+| **FR-CAND-006** | The system **SHALL** allow candidates to filter postings by job grade. | UC-CAND-002 — Filter Job Postings | FR-JOB-027 | TBD |
+| **FR-CAND-007** | The system **SHALL** allow candidates to filter postings by company. | UC-CAND-002 — Filter Job Postings | FR-JOB-027 | TBD |
 | **FR-CAND-008** | The system **SHALL** allow candidates to combine multiple filter criteria. | UC-CAND-002 — Filter Job Postings | — | TBD |
 | **FR-CAND-009** | The system **SHALL** update the displayed postings according to the selected criteria. | UC-CAND-002 — Filter Job Postings | — | TBD |
 
@@ -110,7 +110,7 @@ The Candidate Subsystem includes the following functional areas:
 | ID | Requirement | Use Case | Jira |
 |---|---|---|---|
 | **FR-CAND-027** | The Candidate **SHALL** be able to submit an accept or decline response to a pending offer in the platform; INVW validates the deadline and owns response recording and status transitions. | UC-CAND-008 — Accept Offer | TBD |
-| **FR-CAND-028** | The system **SHALL** display the accepted-offer status in the Candidate's profile using the status supplied by INVW. | UC-CAND-008 — Accept Offer | TBD |
+| **FR-CAND-028** | The system **SHALL** display the updated offer and application status after a response. | UC-CAND-008 — Accept Offer | TBD |
 
 #### 5.2.3.9 View Earned Crests
 
@@ -146,13 +146,13 @@ The Candidate Subsystem includes the following functional areas:
 
 | ID | Requirement | Use Case | Related Functional Requirement | Jira |
 |---|---|---|---|---|
-| **FR-CAND-043** | The Candidate **SHOULD** be able to follow a company for later postings. | UC-CAND-013 — Following Company | FR-JOB-077 | TBD |
+| **FR-CAND-043** | The Candidate **SHOULD** be able to follow a company for later postings. | UC-CAND-013 — Following Company | FR-JOB-027 | TBD |
 
 #### 5.2.3.14 Saving Posting
 
 | ID | Requirement | Use Case | Related Functional Requirement | Jira |
 |---|---|---|---|---|
-| **FR-CAND-044** | The Candidate **SHOULD** be able to save a posting for later application. | UC-CAND-014 — Save Job Posting | FR-JOB-073 | TBD |
+| **FR-CAND-044** | The Candidate **SHOULD** be able to save a posting for later application. | UC-CAND-014 — Save Job Posting | FR-JOB-027 | TBD |
 
 ---
 
@@ -167,7 +167,7 @@ The following business rules govern the behavior of the Candidate Subsystem:
 - Personally identifiable candidate information shall remain hidden during pipeline stages configured for anonymous evaluation.
 - Candidate identity shall only become available to authorized employer users at the configured identity-disclosure stage.
 - Assessment results and feedback shall only be visible to candidates when disclosure is permitted by the assessment configuration.
-- A Candidate cannot submit another application for a posting when an application is already active or an existing application has status Rejected or Withdrawn; JOB validates this rule (FR-JOB-101).
+- A Candidate cannot submit another application for a posting when an application is already active or an existing application has status Rejected or Withdrawn; JOB validates this rule (FR-JOB-043).
 
 ---
 
@@ -176,7 +176,7 @@ The following business rules govern the behavior of the Candidate Subsystem:
 The system shall provide appropriate feedback when:
 
 - A candidate attempts to apply to an unavailable job posting.
-- A Candidate attempts to submit another application when an application is already active or an existing application has status Rejected or Withdrawn for that posting (FR-JOB-101).
+- A Candidate attempts to submit another application when an application is already active or an existing application has status Rejected or Withdrawn for that posting (FR-JOB-043).
 - A candidate attempts to access an assessment that is not yet available.
 - A candidate attempts to submit an incomplete assessment where completion is required.
 - An uploaded professional document does not meet the supported file requirements.

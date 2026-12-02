@@ -75,7 +75,7 @@ The INVW epic covers how Hiring Managers design and run a multi-stage interview 
 | FR-INVW-017 | The system *SHALL* allow the Hiring Manager to build a custom test module in a design studio using multiple-choice, short-text, long-text, and code questions. | UC-INVW-003 |
 | FR-INVW-018 | The system *SHALL* offer AI assistance in the design studio that drafts questions from the Hiring Manager's description of the skill and difficulty. | UC-INVW-003 |
 | FR-INVW-019 | The system *SHALL* not make AI-drafted questions available to Candidates until the Hiring Manager has reviewed and approved each one. | UC-INVW-003 |
-| FR-INVW-119 | The system *SHALL* let a Hiring Manager request a complete pipeline graph from the job description, one or more seniority levels, and optional natural-language instructions; the system shall use only modules owned by the company and interviewers selected by that manager, return a connected valid graph to the editor as an unsaved draft, and leave every stage on manual advancement until the manager edits, saves, and publishes it. | UC-INVW-018 |
+| FR-INVW-119 | In development with AI assistance enabled, the system *SHALL* let a Hiring Manager generate a connected graph from the posting, with optional seniority overrides, instructions, company modules, and selected interviewers. The system can use shared starter assessments, saves the graph as an unpublished draft, and leaves stages on manual advancement for the manager to review before publication. | UC-INVW-018 |
 | FR-INVW-120 | Before each employer-facing AI authoring or recommendation request, the system *SHALL* require explicit confirmation that the displayed job, role, module, or question data will be sent to the configured external provider; generation failure shall leave the current editor state unchanged. | UC-INVW-003, UC-INVW-018 |
 | FR-INVW-121 | The system *SHALL* require a Candidate's explicit opt-in before sending a submitted written or code response, its question, and its evaluation criteria to an AI provider for reviewer assistance; the system shall exclude system-held identity fields and private coding tests, generate no score or hiring decision, queue the work for a worker, and require human review and company approval before candidate-facing feedback is released. | UC-INVW-019 |
 | FR-INVW-122 | The system *SHALL* recommend coding questions only from eligible published company or platform question versions, send no private test cases or expected outputs to the provider, and require a manager to choose recommended versions before they are added to a module draft. | UC-INVW-003 |
@@ -100,7 +100,7 @@ The INVW epic covers how Hiring Managers design and run a multi-stage interview 
 | FR-INVW-024 | The system *SHALL* allow the Hiring Manager to define an evaluation rubric for a live-interview stage as a list of criteria, each scored from 1 to 5. | UC-INVW-004 |
 | FR-INVW-025 | The system *SHALL* allow an assigned Interviewer to publish available time slots for a live interview. | UC-INVW-004 |
 | FR-INVW-026 | The system *SHALL* allow the Candidate to select one published slot that starts and ends within the live-interview stage's scheduled start and end times, and *SHALL* then create the online meeting through the external provider and confirm the slot. | UC-INVW-004 |
-| FR-INVW-027 | The system *SHALL* send the meeting time and join link to the Candidate and the assigned Interviewer by email and in the platform within 10 minutes of confirmation. | UC-INVW-004 |
+| FR-INVW-027 | The system *SHALL* queue an in-app notice and email with the meeting time and join link for the Candidate and assigned Interviewers after confirmation. | UC-INVW-004 |
 | FR-INVW-028 | The system *SHALL* remind the Candidate and the Interviewer 24 hours and 1 hour before a live interview starts. | UC-INVW-004 |
 | FR-INVW-029 | The system *SHALL* show every meeting time in the time zone of the person viewing it. | UC-INVW-004 |
 | FR-INVW-030 | The system *SHALL* allow a Candidate to reschedule a live interview up to 2 times, no later than 24 hours before its start and within the live-interview stage's scheduled date range. | UC-INVW-004 |
@@ -125,7 +125,7 @@ The INVW epic covers how Hiring Managers design and run a multi-stage interview 
 |---|---|---|
 | FR-INVW-037 | The system *SHALL* allow the Hiring Manager to save multiple versions of a posting's pipeline, each with a sequential version number. | UC-INVW-005 |
 | FR-INVW-038 | The system *SHALL* keep exactly one version published once a first version has been published, and *SHALL* unpublish the previously published version when another is published. | UC-INVW-005 |
-| FR-INVW-039 | The system *SHALL* permit publication of a version only if it passes the checks in FR-INVW-005, FR-INVW-006, FR-INVW-007, FR-INVW-072, FR-INVW-082, FR-INVW-094, and FR-INVW-095, and *SHALL* list every failed check. | UC-INVW-005 |
+| FR-INVW-039 | The system *SHALL* permit publication of a version only if it passes the checks in FR-INVW-005, FR-INVW-006, FR-INVW-007, FR-INVW-072, FR-INVW-082, FR-INVW-094, and FR-INVW-095, and *SHALL* list the validation issues. | UC-INVW-005 |
 | FR-INVW-040 | The system *SHALL* create a new draft version when the Hiring Manager edits the published version, and *SHALL* keep the published version in force until the new version is published. | UC-INVW-005 |
 | FR-INVW-041 | The system *SHALL* record, for every application in the pipeline, the pipeline version it is running on and its current stage or stages. | UC-INVW-005 |
 | FR-INVW-042 | The system *SHALL* show the Hiring Manager, for each version, the Candidates running on it and the stage each one is in. | UC-INVW-005 |
@@ -179,7 +179,6 @@ The INVW epic covers how Hiring Managers design and run a multi-stage interview 
 | FR-INVW-066 | The system *SHALL* allow the Hiring Manager to record pass and reject decisions (FR-INVW-052) directly from the dashboard. | UC-INVW-007 |
 | FR-INVW-067 | The system *SHALL* show the Hiring Manager the number of active Candidates compared with the posting's finalist target when that target is configured in JOB. | UC-INVW-007 |
 | FR-INVW-068 | The system *SHALL* suggest, for a selected stage, a cut-off score expected to bring the number of active Candidates to the finalist target, and show how many would pass at that cut-off. | UC-INVW-007 |
-| FR-INVW-069 | The system *SHALL* allow the Hiring Manager to compare up to 4 selected Candidates side by side. | UC-INVW-007 |
 
 ### 3.7 Anonymity
 
@@ -192,7 +191,7 @@ The INVW epic covers how Hiring Managers design and run a multi-stage interview 
 
 | ID | Requirement | Related Use Case |
 |---|---|---|
-| FR-INVW-070 | The system *SHALL* allow the Hiring Manager to enable anonymity for a pipeline and to select an identity-reveal point: a stage of the pipeline or the Finalist list. | UC-INVW-008 |
+| FR-INVW-070 | The company pipeline policy API *SHALL* allow the owning company to enable anonymity and choose a stage or the Finalist list as the reveal point. | UC-INVW-008 |
 | FR-INVW-071 | The system *SHALL*, before a Candidate reaches the reveal point, replace the Candidate's name, photo, email, phone number, personal links, date of birth, gender, nationality, and address with a system-assigned anonymous identifier for Hiring Managers and Interviewers in every view, including resume copies, the dashboard, scorecards, and notes. | UC-INVW-008 |
 | FR-INVW-072 | When anonymity is enabled, the system *SHALL* require the identity-reveal point to occur strictly before every live-interview or video-recorded response stage on every path, and *SHALL* reject a pipeline if any path reaches an incompatible stage at or before the reveal point. | UC-INVW-008 |
 | FR-INVW-073 | The system *SHALL* reveal a Candidate's identity when the Candidate reaches the reveal point, *SHALL* not hide it again, and *SHALL* record the time of the reveal. | UC-INVW-008 |
@@ -200,7 +199,7 @@ The INVW epic covers how Hiring Managers design and run a multi-stage interview 
 
 ### 3.8 Feedback and Notifications
 
-**Feature Description:** Candidates receive feedback after each module, an email when they advance, and a detailed feedback report if they are rejected. Feedback can be written by a person, generated by AI, or both.
+**Feature Description:** Hiring Managers release assessment results with available feedback and may author and release rejection summaries. Development AI assistance can suggest feedback for eligible assessment responses with Candidate consent.
 
 **Preconditions:**
 * The Candidate has completed a module, advanced, or been rejected.
@@ -210,12 +209,12 @@ The INVW epic covers how Hiring Managers design and run a multi-stage interview 
 | ID | Requirement | Related Use Case |
 |---|---|---|
 | FR-INVW-075 | The system *SHALL* require the Hiring Manager to choose, for each stage, a feedback mode: human-written, AI-generated, or AI-generated with human approval before release (default). | UC-INVW-009 |
-| FR-INVW-076 | The system *SHALL* release module feedback to the Candidate by email and in the platform within 10 minutes of module completion (AI-generated mode) or of the author's approval or submission (the other modes). | UC-INVW-009 |
+| FR-INVW-076 | The system *SHALL* disclose a scored assessment result and its available feedback when the Hiring Manager explicitly releases it, then queue a candidate notification for the inbox and configured email delivery. | UC-INVW-009 |
 | FR-INVW-077 | The system *SHALL* exclude from all feedback the test questions, answer keys, thresholds, and the data or identity of other Candidates. | UC-INVW-009 |
 | FR-INVW-078 | The system *SHALL* label AI-generated feedback as AI-generated when shown to the Candidate. | UC-INVW-009 |
-| FR-INVW-079 | The system *SHALL* email the Candidate within 10 minutes of being passed to a next stage, naming that stage. | UC-INVW-009 |
-| FR-INVW-080 | The system *SHALL*, within 24 hours of a rejection, produce rejection feedback containing an overall summary, the outcome of each completed module with at least one strength or one area for improvement drawn from that module's results, and at least one recommended action. | UC-INVW-009 |
-| FR-INVW-081 | The system *SHALL* require the Hiring Manager to choose a rejection-feedback mode per pipeline (the same three modes as FR-INVW-075) and *SHALL* release rejection feedback by email and in the platform according to it. | UC-INVW-009 |
+| FR-INVW-079 | The system *SHALL* queue an advancement notice when the Candidate advances to a next stage. | UC-INVW-009 |
+| FR-INVW-080 | The system *SHALL* mark rejection feedback pending when an application is rejected. A Hiring Manager can write and release the summary through the rejection-feedback workflow. | UC-INVW-009 |
+| FR-INVW-081 | The system *SHALL* persist the pipeline rejection-feedback policy. The manager authoring and release workflow supports human-written summaries under the human and approval modes. | UC-INVW-009 |
 
 ### 3.9 Assessment Test Execution and Scoring
 
@@ -239,10 +238,9 @@ The INVW epic covers how Hiring Managers design and run a multi-stage interview 
 | FR-INVW-089 | A test instance with open-ended written answers *SHALL* remain pending human grading until every answer has been graded; the system *SHALL NOT* mark it fully scored or evaluate an automatic advancement rule before grading is complete. | UC-INVW-010 |
 | FR-INVW-090 | The system *SHALL* accept one final submission per test instance and make its responses uneditable after submission or automatic submission. | UC-INVW-010 |
 | FR-INVW-091 | The system *SHALL* let the Hiring Manager configure question-based English, programming-language, asynchronous behavioral, and aptitude modules by setting the question count and selecting or authoring each question, its response format, and its scoring method. | UC-INVW-002, UC-INVW-010 |
-| FR-INVW-092 | The system *COULD* provide an LLM-paired programming module that presents a configured coding task, lets the Candidate exchange text with the LLM during the active time limit, and saves the conversation and final code with the test instance. The LLM supports the Candidate and does not determine the assessment score. | UC-INVW-013 |
 | FR-INVW-093 | For a video-recorded response module, the system *SHALL* present each configured prompt, let the Candidate record and submit a video response for each prompt within the time limits, and attach each recording to the test instance for assigned human grading. | UC-INVW-002, UC-INVW-010 |
 | FR-INVW-094 | The system *SHALL* require the Hiring Manager to set a scheduled start and end time for every assessment stage, including live-interview stages, and *SHALL* require the end time to be later than the start time. Candidates may start an assessment or select a live-interview slot only within this interval; a started individual test may finish under its Candidate-specific deadline or an extension recorded under FR-INVW-015. | UC-INVW-001, UC-INVW-004, UC-INVW-005, UC-INVW-010 |
-| FR-INVW-095 | The system *SHALL* prevent pipeline publication unless the scheduled start time of each first individual assessment stage on every path through the pipeline is later than the posting's application deadline (FR-JOB-091). Live-interview stages are not individual assessment stages for this check. | UC-INVW-005 |
+| FR-INVW-095 | The system *SHALL* prevent pipeline publication unless the scheduled start time of each first individual assessment stage on every path through the pipeline is later than the posting's application deadline (FR-JOB-033). Live-interview stages are not individual assessment stages for this check. | UC-INVW-005 |
 | FR-INVW-096 | The system *SHALL* let the Hiring Manager apply a new score threshold, including the suggested cut-off in FR-INVW-068, to a threshold-based stage from the dashboard after reviewing Candidate performance insights; the system *SHALL* preview the affected Candidates, record the previous and new threshold and change time, and recalculate outcomes for Candidates still waiting at that stage. The system *SHALL NOT* reverse a previously granted pass or reopen a terminal decision. | UC-INVW-006, UC-INVW-007 |
 
 ### 3.10 Candidate Pipeline Progress View
@@ -294,7 +292,7 @@ The INVW epic covers how Hiring Managers design and run a multi-stage interview 
 | FR-INVW-109 | The system *SHALL* allow the Hiring Manager to create an offer for a Finalist containing the job title from the posting, a compensation summary, a proposed start date, a response deadline later than the offer-creation time, and an optional message; on creation, the system *SHALL* set the offer and application status to "Offer Pending". | UC-INVW-017 |
 | FR-INVW-110 | The system *SHALL* deliver each offer to the Candidate by email and in the platform. | UC-INVW-017 |
 | FR-INVW-111 | The system *SHALL* allow a Candidate to accept or decline a pending offer in the platform before its response deadline. | UC-INVW-017 |
-| FR-INVW-112 | The system *SHALL* record the Candidate's offer response and timestamp, set the offer and application status to "Offer Accepted" or "Offer Declined", and notify the Hiring Manager within 10 minutes. | UC-INVW-017 |
+| FR-INVW-112 | The system *SHALL* record the Candidate’s response and timestamp, set the offer and application status to Offer Accepted or Offer Declined, and queue a notice for the Hiring Manager. | UC-INVW-017 |
 | FR-INVW-113 | When a pending offer reaches its response deadline without a response, the system *SHALL* set the offer and application status to "Offer Expired" and notify the Candidate and Hiring Manager. | UC-INVW-017 |
 | FR-INVW-114 | The system *SHALL* allow the Hiring Manager to extend the response deadline of a pending offer to a later time, provided the current response deadline has not passed. | UC-INVW-017 |
 | FR-INVW-115 | The system *SHALL* allow the Hiring Manager to withdraw a pending offer, set the offer status to "Withdrawn", return the application status to "Finalist", and notify the Candidate. | UC-INVW-017 |
@@ -306,11 +304,11 @@ The INVW epic covers how Hiring Managers design and run a multi-stage interview 
 ## 4. Business Rules
 
 * **Pipeline responsibility:** The Hiring Manager configures and administers the pipeline and makes manual advancement decisions. Interviewers provide assigned notes and scorecards but do not decide advancement (AUTH; FR-INVW-032, FR-INVW-034, FR-INVW-053).
-* **Ownership boundaries:** JOB owns posting criteria, including locking Must-have criteria after the first application (FR-JOB-097). Initial screening and pipeline admission belong to JOB. INVW begins after JOB admits a Candidate to the published pipeline. Application status names and transitions are owned by INVW.
+* **Ownership boundaries:** JOB owns posting criteria, including locking Must-have criteria after the first application (FR-JOB-039). Initial screening and pipeline admission belong to JOB. INVW begins after JOB admits a Candidate to the published pipeline. Application status names and transitions are owned by INVW.
 * **Scoring and advancement:** They are separate decisions. Closed questions use answer keys (FR-INVW-020); coding uses the external evaluator (FR-INVW-087); open-ended responses, video responses, and live interviews use human grading or scorecards (FR-INVW-021, FR-INVW-034, FR-INVW-093). AI drafting, insights, and feedback do not score Candidates or decide outcomes (FR-INVW-018, FR-INVW-064, FR-INVW-076). Advancement uses the rule configured for the stage (FR-INVW-051, FR-INVW-052, FR-INVW-054, FR-INVW-055, FR-INVW-056).
 * **Assessment dates:** Each assessment stage has a valid scheduled start/end interval; the first exam on every pipeline path starts after the posting deadline (FR-INVW-039, FR-INVW-094, FR-INVW-095).
 * **Pipeline versions:** Exactly one version is published at a time. Existing applications remain pinned to their assigned version when a new version is published (FR-INVW-043–050).
-* **Identity and feedback:** Identity visibility follows the anonymity and reveal rules (FR-INVW-071, FR-INVW-072, FR-INVW-073). Feedback uses the configured mode and respects its content restrictions (FR-INVW-075, FR-INVW-077, FR-INVW-078, FR-INVW-081).
+* **Identity and feedback:** Identity visibility follows the anonymity and reveal rules (FR-INVW-071, FR-INVW-072, FR-INVW-073). Released assessment feedback follows the stage policy and respects its content restrictions (FR-INVW-075, FR-INVW-077, FR-INVW-078, FR-INVW-081).
 * **Finalist qualification:** A Candidate becomes a Finalist only after passing every assessment stage on every path in the Candidate's published pipeline (FR-INVW-107). The JOB finalist target is a planning target and does not limit the number of Candidates added to the Finalist list.
 * **Posting capacity and offers:** JOB owns the posting's open-position capacity; INVW reads that value and does not configure it. Capacity checks count pending and accepted offers, not declined, expired, or withdrawn offers (FR-INVW-109, FR-INVW-113, FR-INVW-115, FR-INVW-116). An over-capacity offer may proceed only after the Hiring Manager explicitly confirms the warning.
 * **Finalist and offer status transitions:** Passing every stage sets the application to Finalist; issuing an offer sets it to Offer Pending; acceptance, decline, or expiry sets it to Offer Accepted, Offer Declined, or Offer Expired, respectively. Withdrawing a pending offer sets the offer status to Withdrawn and returns the application to Finalist. The Hiring Manager may separately set a Finalist's application to Rejected (FR-INVW-107, FR-INVW-109, FR-INVW-112, FR-INVW-113, FR-INVW-115, FR-INVW-117).
@@ -319,7 +317,7 @@ The INVW epic covers how Hiring Managers design and run a multi-stage interview 
 
 ## 5. Error Handling
 
-* **Invalid pipeline:** block publication and list every failed check with the stage or link concerned (FR-INVW-039).
+* **Invalid pipeline:** block publication and list the validation issues with the stage or link concerned (FR-INVW-039).
 * **Pipeline publication:** show the read-only impact preview, then publish the new version for new applications; active applications remain pinned (FR-INVW-043–050).
 * **Meeting creation failure:** retry 3 times within 15 minutes. If it still fails, keep the slot unconfirmed and notify the Candidate and Interviewer to pick another time.
 * **Code-evaluation provider failure:** retain submitted code and keep the assessment pending; do not interpret an unavailable or invalid provider result as a failed test case (FR-INVW-087; provider interface details are tracked in `docs/srs/TBD.md` (TBD-004)).
@@ -328,8 +326,8 @@ The INVW epic covers how Hiring Managers design and run a multi-stage interview 
 * **Offer deadline elapsed:** reject an accept, decline, extension, or withdrawal request submitted at or after the response deadline; expire the pending offer and apply the expiry notifications and statuses (FR-INVW-111, FR-INVW-113, FR-INVW-114, FR-INVW-115).
 * **Offer already pending:** do not create a second pending offer for the same Candidate and posting; show the Hiring Manager the existing offer and its status (FR-INVW-118).
 * **Posting capacity unavailable:** do not send an offer if the posting's open-position capacity cannot be read; identify the posting and report that its capacity is unavailable.
-* **AI generation failure (feedback, insights, design-studio drafts):** do not release partial output. Hold the item and notify the Hiring Manager to write it manually.
+* **AI generation failure:** the authoring interface reports the error. Review jobs retry eligible failures and keep manual review available.
 * **Two simultaneous decisions on the same Candidate and stage:** record the first, reject the second, and show the second decider the recorded decision.
-* **Access to identity before the reveal point:** deny the request and log the attempt (FR-INVW-071).
+* **Access to identity before the reveal point:** deny the request (FR-INVW-071).
 
 ---

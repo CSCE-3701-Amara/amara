@@ -1,10 +1,12 @@
 ## CAND — Candidates & Dynamic Resume
 
-### Component view
+### Original logical design
 
 ![Figure 1. CAND components and dependencies](../img/01-epic-CAND.png)
 
 Figure 1. CAND logical components and dependencies. [PlantUML source](../src/01-epic-CAND.puml).
+
+The figure records the original design. The following responsibilities describe the current workflow.
 
 ### Components and responsibilities
 
@@ -25,7 +27,7 @@ Figure 1. CAND logical components and dependencies. [PlantUML source](../src/01-
 
 ### Interactions and decisions
 
-- CAND owns candidate-facing presentation and saved/followed state described in CAND. JOB supplies posting records and owns application submission, immutable resume snapshots, screening, and admission.
+- CAND owns candidate-facing presentation and saved/followed state described in CAND. JOB supplies posting records and owns application submission, screening, and admission.
 - INVW supplies admitted-application progress, assessment disclosures, Amara awards, final decisions, and offer states. CAND calls INVW-owned operations for Candidate offer responses and never independently changes these statuses.
 - AUTH owns account and profile data and authorizes Candidate access. CAND queries only the signed-in Candidate's permitted records.
 - Dynamic-resume generation is a projection over profile and verified-achievement data. It must not alter source profile, assessment, or award records.

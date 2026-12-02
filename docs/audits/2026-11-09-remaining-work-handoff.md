@@ -1,5 +1,7 @@
 # Remaining work handoff — 9 November 2026
 
+> Historical audit snapshot. See the [current scope](../srs/09-scope-feasibility.md) and [December 2 verification](../integration-verification-2026-12-02.md) for the later checkout.
+
 Report for the next engineer/agent continuing after the prior session hit its execution limit. Read it together with the [codebase audit](2026-11-09-codebase-audit.md), its [DAG/execution follow-up](2026-11-09-dag-execution-followup.md) and the machine-readable verification records (`*-verification.json` in this directory). The prior session's Docker-verify notes in this report come from its last recorded message: it had verified the lightweight sandbox against real Docker, found the official Judge0 image still missing, and stopped its PostgreSQL/Redis containers cleanly before the limit was reached.
 
 ## Start here: repository state

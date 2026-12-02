@@ -4,18 +4,18 @@ Owner: Yousef Abood | Status: In Review | Last updated: 2026-10-14 | Jira: AMARA
 
 ### 5.4.1 Overview
 
-This section defines the functional requirements of the JOB epic. JOB covers the life of a job posting as a published offering (creating, configuring, publishing, archiving, republishing, and deleting it), the posting data used by candidate discovery, and how a candidate's application to it is submitted, screened against the Must-have criteria, and handed to the interview workflow after admission. Its actors are the **Hiring Manager**, which is the employer (the company, not a single person), and the **candidate**; Admins also act on postings. Posting management also covers previewing postings, autosaving drafts with warnings, handling banned companies, posting language and currency, and optionally switching the employer interface language. Candidate discovery, saved postings, followed companies, candidate-facing posting details, and candidate notifications are owned by CAND or AUTH and are referenced here only where they depend on posting data.
+This section defines the functional requirements of the JOB epic. JOB covers the life of a job posting as a published offering (creating, configuring, publishing, archiving, republishing, and deleting it), the posting data used by candidate discovery, and how a candidate's application to it is submitted, screened against the Must-have criteria, and handed to the interview workflow after admission. Its actors are the **Hiring Manager**, which is the employer (the company, not a single person), and the **candidate**; Admins also act on postings. Posting management also covers previewing postings, autosaving drafts with warnings, handling banned companies, and posting language and currency. Candidate discovery, saved postings, followed companies, candidate-facing posting details, and candidate notifications are owned by CAND or AUTH and are referenced here only where they depend on posting data.
 
 JOB ends at the admission decision. What happens to an admitted application (pipelines, assessments, interviews, feedback, offers, and candidate tracking of later stages) is outside this section and is not repeated here in INVW phase.
 
 ### 5.4.2 Scope
 
 **In scope**
-- Posting creation, editing, preview, language and currency, autosave and warnings, and optional employer interface language switching
+- Posting creation, editing, preview, language and currency, autosave and warnings
 - Publication, archiving, republishing, deletion, handling of banned companies, and the company posting list
 - Posting tags
-- Posting data supplied to CAND for the jobs feed, filtering, sorting, search, posting details, saved postings, followed companies, recommendations, saved searches, and sharing
-- Hiring configuration of a posting: content, dates, capacity, criteria, and application questions
+- Posting data supplied to CAND for the jobs feed, filtering, sorting, search, posting details, saved postings and followed companies
+- Hiring configuration of a posting: content, dates, capacity and screening criteria
 - Submitting an application
 - Screening against Must-have criteria and admission to the pipeline
 
@@ -23,7 +23,7 @@ JOB ends at the admission decision. What happens to an admitted application (pip
 - Processing of admitted applications: pipelines and their stages, test modules, live interviews, advancement, feedback, offers, and candidate tracking of later stages
 - Company registration and verification, roles and permissions, company public profile page, job preferences, document upload, reporting, and admin management of users and taxonomies (AUTH)
 - Candidate resume and profile (CAND)
-- Candidate discovery, candidate-facing posting details, saved postings, followed companies, recommendations, saved searches, sharing, and candidate notifications (CAND; AUTH for the public company profile)
+- Candidate discovery, candidate-facing posting details, saved postings, followed companies, and candidate notifications (CAND; AUTH for the public company profile)
 - Company-level analytics and cross-posting (ANA)
 
 ### 5.4.3 Features and Functional Requirements
@@ -37,11 +37,8 @@ JOB ends at the admission decision. What happens to an admitted application (pip
 | FR-JOB-003 | The system **SHOULD** warn the Hiring Manager before leaving the posting editor with unsaved changes, and **SHOULD** offer to save, discard, or stay. | UC-JOB-01 | TBD |
 | FR-JOB-004 | The system **SHALL** not restrict the language in which a posting is written and **SHALL** display the posting text as written, without translating it. | UC-JOB-01 | TBD |
 | FR-JOB-005 | The system **SHALL** not restrict the currency of a posting's salary range and **SHALL** display the amount in the chosen currency, without converting it. | UC-JOB-01 | TBD |
-| FR-JOB-006 | The system **COULD** allow a Hiring Manager to duplicate a posting into a new Draft that copies its content and criteria but not its applications or dates. | UC-JOB-01 | TBD |
 | FR-JOB-007 | The system **SHOULD** allow the Hiring Manager to preview a posting, including a Draft and unsaved edits, as a candidate will see it in the jobs feed and on the detail page. | UC-JOB-02 | TBD |
 | FR-JOB-008 | The system **SHALL** allow only Hiring Manager accounts permitted to manage postings, and Admins, to create, edit, archive, republish, or delete a posting of a company. | UC-JOB-01, UC-JOB-05 | TBD |
-| FR-JOB-009 | The system **COULD** allow the Hiring Manager to switch the language of the employer-side interface at any time among the supported interface languages (NFR-COMP-004; detailed locale rules are tracked in `docs/srs/TBD.md` (TBD-006)). | UC-JOB-08 | TBD |
-| FR-JOB-010 | The system **COULD** keep the chosen language for the Hiring Manager's later sessions. | UC-JOB-08 | TBD |
 
 #### 5.4.3.2 Publication and Lifecycle
 
@@ -98,17 +95,14 @@ JOB ends at the admission decision. What happens to an admitted application (pip
 | FR-JOB-034 | The system **SHOULD** allow the Hiring Manager to extend the application deadline of a posting at any time before the deadline passes, and **SHOULD** not allow the deadline to be extended once it has passed. | UC-JOB-01 | TBD |
 | FR-JOB-035 | The system **SHALL** allow the Hiring Manager to set a maximum number of applications for a posting and **SHALL** stop accepting applications once that number has been accepted. | UC-JOB-01, UC-JOB-03 | TBD |
 | FR-JOB-036 | The system **SHALL** require the Hiring Manager to classify each criterion of a posting as exactly one of Must-have or Nice-to-have. | UC-JOB-01 | TBD |
-| FR-JOB-037 | The system **SHALL** require each Must-have criterion to be a checkable condition on a structured resume field (minimum years of experience, minimum education level, minimum language proficiency level, or location eligibility) and **SHALL** not accept free-text Must-have criteria. | UC-JOB-01 | TBD |
+| FR-JOB-037 | The system **SHALL** require each Must-have criterion to be a checkable condition on a the Candidate profile’s years-of-experience field and **SHALL** not accept free-text Must-have criteria. | UC-JOB-01 | TBD |
 | FR-JOB-038 | The system **SHALL** allow the Hiring Manager to set a list of Nice-to-have criteria for a posting; Nice-to-have criteria **SHALL** not affect whether an application is admitted. | UC-JOB-01 | TBD |
 | FR-JOB-039 | The system **SHALL** not allow the Must-have criteria of a posting to be added, changed, or removed once the posting has received its first application. | UC-JOB-01 | TBD |
-| FR-JOB-040 | The system **SHOULD** allow the Hiring Manager to add application questions to a posting, each marked required or optional. | UC-JOB-01 | TBD |
 
 #### 5.4.3.13 Submitting an Application
 
 | ID | Requirement | Related Use Case | Jira |
 |---|---|---|---|
-| FR-JOB-041 | The system **SHALL** require answers to all required application questions before accepting a submission, and **SHALL** list the questions left unanswered. | UC-JOB-09 | TBD |
-| FR-JOB-042 | The system **SHALL** retain an unchangeable copy of the resume and answers as submitted, so that later resume edits do not alter the application. | UC-JOB-09 | TBD |
 | FR-JOB-043 | The system **SHALL** reject a submission from a Candidate who already has an active application, or an application with status Rejected or Withdrawn, for the same posting; application status transitions are owned by INVW. | UC-JOB-09 | TBD |
 | FR-JOB-044 | The system **SHALL** reject a submission made before the opening date, after the deadline, after the application cap is reached, or while the posting is Archived, **SHALL** tell the candidate which reason applies, and **SHALL** keep nothing partial. | UC-JOB-03, UC-JOB-09 | TBD |
 | FR-JOB-045 | The system **SHOULD** show the candidate a confirmation with an application reference after a submission is accepted; notification delivery is owned by INVW. | UC-JOB-09 | TBD |
@@ -117,8 +111,7 @@ JOB ends at the admission decision. What happens to an admitted application (pip
 
 | ID | Requirement | Related Use Case | Jira |
 |---|---|---|---|
-| FR-JOB-046 | The system **SHALL** evaluate every accepted submission against each Must-have criterion of the posting, using the structured resume fields as submitted. | UC-JOB-09, UC-JOB-10 | TBD |
-| FR-JOB-047 | The system **COULD** show the candidate, before the application is submitted, which Must-have criteria their resume does not currently satisfy. | UC-JOB-09 | TBD |
+| FR-JOB-046 | The system **SHALL** evaluate every accepted submission against the posting’s configured minimum-experience criterion, using the Candidate’s recorded years of experience at submission. | UC-JOB-09, UC-JOB-10 | TBD |
 | FR-JOB-048 | The system **SHALL** admit to the pipeline an application that satisfies all Must-have criteria. | UC-JOB-09, UC-JOB-10 | TBD |
 | FR-JOB-049 | The system **SHALL** screen out an application that fails any Must-have criterion, **SHALL** not admit it to the pipeline, and **SHALL** record each failed criterion. | UC-JOB-09, UC-JOB-10 | TBD |
 | FR-JOB-050 | The system **SHALL** hand an admitted application to INVW, which starts the candidate at every entry stage when a pipeline is published. | UC-JOB-09, UC-JOB-10 | TBD |
@@ -137,7 +130,6 @@ JOB ends at the admission decision. What happens to an admitted application (pip
 - Archiving stops new applications and preserves existing application records.
 - Candidates can apply only during the application window and before any application cap is reached.
 - Must-have criteria determine screening outcomes; Nice-to-have criteria do not exclude applicants.
-- A submitted application retains the resume and answers as submitted.
 - CAND owns candidate discovery and saved jobs; AUTH owns company accounts; INVW owns downstream interview stages and notifications.
 
 ### 5.4.5 Error Handling

@@ -23,7 +23,7 @@ This glossary defines terms used across the SRS. Epic-specific behavior and auth
 |---|---|
 | Job posting / posting | A Company's published description of a role, its requirements, hiring configuration, open-position count, and application window. JOB owns posting content and lifecycle. |
 | Posting states | JOB posting lifecycle values: **Draft**, **Published**, and **Archived**. Only JOB-defined transitions are valid. |
-| Application | A Candidate's submission to one posting, including the immutable resume and answers captured at submission. JOB owns submission, initial screening, and pipeline admission; INVW owns progression after admission. |
+| Application | A Candidate's submission to one posting. JOB owns submission, initial screening, and pipeline admission; INVW owns progression after admission. |
 | Application cap | The maximum number of accepted submissions that JOB will accept for a posting. It limits application intake. It is not the number of open positions. |
 | Open-position capacity | The number of job positions configured on a posting by JOB. INVW reads this value when reviewing pending and accepted offers. |
 | Finalist target | A planning target for the desired number of candidates still active in the hiring pipeline. It is not a limit on how many Candidates qualify as Finalists. |

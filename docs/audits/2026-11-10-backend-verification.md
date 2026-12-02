@@ -1,5 +1,7 @@
 # Backend verification — 10 November 2026
 
+> Historical audit snapshot. See the [current scope](../srs/09-scope-feasibility.md) and [December 2 verification](../integration-verification-2026-12-02.md) for the later checkout.
+
 Verified on `FIXING` after merge `85632c9` and frontend fix `2a74db3`.
 
 ## Fixes

@@ -1,5 +1,7 @@
 ## 6. Non-functional requirements
 
+These are quality targets for the indicated planning horizons. See [scope and verification](09-scope-feasibility.md) for implementation evidence and [future directions](../future-directions.md) for delivery gaps.
+
 Owner: Ziad Eliwa | Status: Draft | Last updated: 2026-10-10 | Jira: AMARA-17
 
 Each NFR *SHALL* be measurable (a number, a condition, or a standard) and is identified by `NFR-<AREA>-nnn` (see `docs/conventions/requirements.md`).
