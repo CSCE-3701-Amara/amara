@@ -91,6 +91,9 @@ func (h *RegistrationHandler) ServeHTTP(writer http.ResponseWriter, request *htt
 			status, code = http.StatusUnprocessableEntity, "company_association_not_verified"
 		}
 		detail := strings.TrimPrefix(err.Error(), "invalid registration: ")
+		if errors.Is(err, domain.ErrCompanyNotFound) {
+			detail = "The company invitation code is invalid or has been replaced. Ask your company for its current code."
+		}
 		if status >= http.StatusInternalServerError {
 			slog.ErrorContext(request.Context(), "registration failed", "error", err)
 			detail = "An internal server error occurred."

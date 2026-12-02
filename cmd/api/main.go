@@ -293,6 +293,7 @@ func run() error {
 			authhttp.RegisterManagedCredentialRoutes(group, authRepo, managedCredentials)
 		},
 		profileHandler.RegisterRoutes,
+		authhttp.NewInterviewerCodeHandler(authapplication.NewInterviewerCodeService(authRepo), authRepo).RegisterRoutes,
 		entityReportHandler.RegisterRoutes,
 		supportingDocumentHandler.RegisterRoutes,
 		func(group *gin.RouterGroup) {

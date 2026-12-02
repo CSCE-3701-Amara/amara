@@ -8,6 +8,9 @@ import (
 // ErrAssistanceUnavailable means that manual authoring and review remain available.
 var ErrAssistanceUnavailable = errors.New("assessment assistance is unavailable")
 
+// ErrAssistanceQuotaExceeded requires a provider quota reset or account change.
+var ErrAssistanceQuotaExceeded = errors.New("assessment assistance quota exceeded")
+
 // AssistanceProvider returns proposals only. Callers must validate and review them
 // before storing published questions or finalizing assessment evidence.
 type AssistanceProvider interface {

@@ -26,6 +26,7 @@ export function HiringOffer({ id }: { id?: string }) {
     responseDeadline: string;
     message: string;
   }>();
+  const [capacityPostingId, setCapacityPostingId] = useState("");
   const [capacityExceeded, setCapacityExceeded] = useState(false);
   const [extensionDeadline, setExtensionDeadline] = useState("");
   const [notice, setNotice] = useState("");
@@ -157,7 +158,7 @@ export function HiringOffer({ id }: { id?: string }) {
             </button>
           )}
           {(create || pending) && <button type="submit" className={e.primary} disabled={create && !applicationId}>
-            {create ? "Review offer" : "Review deadline extension"}
+            {create ? "Send offer" : "Review deadline extension"}
           </button>}
         </div>
       </form>
@@ -209,6 +210,10 @@ export function HiringOffer({ id }: { id?: string }) {
               });
               router.push(`/employer/offers/${resourceId(offer.id)}`);
             } catch (error) {
+              if (error instanceof ApiError && error.code === "offer_capacity_unavailable") {
+                const postingId = error.problem?.postingId;
+                if (typeof postingId === "string") setCapacityPostingId(postingId);
+              }
               if (error instanceof ApiError && error.code === "offer_capacity_exceeded") {
                 setCapacityExceeded(true);
               }
@@ -225,6 +230,9 @@ export function HiringOffer({ id }: { id?: string }) {
           } : undefined}
           onClose={() => setDialog(null)}
         >
+          {capacityPostingId && (
+            <p><Link href={`/employer/jobs/${resourceId(capacityPostingId)}`}>Set open positions on the posting</Link></p>
+          )}
           {existingOffer && (
             <p>
               <Link href={`/employer/offers/${resourceId(existingOffer.id)}`}>

@@ -14,6 +14,7 @@ var ErrInvalidAssessmentResultQuery = errors.New("invalid assessment result quer
 type AssessmentResultItem struct {
 	AssessmentID string                            `json:"assessment_id"`
 	Status       domain.AssessmentEvaluationStatus `json:"status"`
+	Released     bool                              `json:"released"`
 	Score        *int32                            `json:"score,omitempty"`
 	Outcome      *AssessmentOutcome                `json:"outcome,omitempty"`
 	Feedback     *AssessmentFeedback               `json:"feedback,omitempty"`
@@ -65,7 +66,10 @@ func (s *AssessmentResults) List(ctx context.Context, candidateID, applicationID
 }
 
 func mapAssessmentResult(result domain.AssessmentResult) AssessmentResultItem {
-	item := AssessmentResultItem{AssessmentID: result.AssessmentID, Status: result.Status, Score: result.Score}
+	item := AssessmentResultItem{
+		AssessmentID: result.AssessmentID, Status: result.Status,
+		Released: result.Released, Score: result.Score,
+	}
 	if result.Outcome != nil {
 		item.Outcome = &AssessmentOutcome{Passed: result.Outcome.Passed}
 	}

@@ -194,7 +194,10 @@ function AuthScreen({
   function backToForm() {
     setState("form");
     setError("");
+    setFieldErrors({});
     setCode("");
+    setResetCode("");
+    setNewPassword("");
   }
 
   async function submitVerification(event: FormEvent<HTMLFormElement>) {
@@ -534,7 +537,7 @@ function AuthScreen({
           <header className={styles.heading} key={kind}>
             <h1 className={registration ? styles.registrationTitle : undefined}>
               {registration
-                ? `Create a ${company ? "company" : interviewer ? "interviewer" : "candidate"} account`
+                ? `Create ${interviewer ? "an" : "a"} ${company ? "company" : interviewer ? "interviewer" : "candidate"} account`
                 : company
                   ? "Log in to your company"
                   : interviewer
@@ -812,7 +815,7 @@ function AuthScreen({
               </div>
             </section>
           )}
-          {!registration && interviewer && isMfa && (
+          {!registration && interviewer && isMfa && !emailMfa && (
             <InterviewerMFASetup email={email} password={password} />
           )}
         </>
@@ -862,7 +865,7 @@ function AuthScreen({
                 Back to sign-in
               </button>
             </form>
-          ) : state === "reset-password" ? (
+          ) : state === "reset-requested" || state === "reset-password" ? (
             <form onSubmit={submitPasswordReset} noValidate aria-busy={busy}>
               <FormField
                 id="resetCode"
@@ -901,7 +904,7 @@ function AuthScreen({
               <button className={styles.stateAction} type="submit" disabled={busy}>
                 {busy ? "Updating…" : "Update password"}
               </button>
-              <Link className={styles.stateBack} href={loginHref}>
+              <Link className={styles.stateBack} href={loginHref} onClick={backToForm}>
                 Back to sign-in
               </Link>
             </form>
@@ -911,7 +914,7 @@ function AuthScreen({
                 id="mfaCode"
                 hint={
                   emailMfa
-                    ? "Enter the six-digit code sent to your company email. It expires after 10 minutes."
+                    ? "Enter the six-digit code sent to your email. It expires after 10 minutes."
                     : "Enter the six-digit code from your authenticator."
                 }
                 error={
@@ -993,7 +996,7 @@ function AuthScreen({
               >
                 {busy ? "Verifying…" : "Verify account"}
               </button>
-              <Link className={styles.stateBack} href={loginHref}>
+              <Link className={styles.stateBack} href={loginHref} onClick={backToForm}>
                 Back to sign-in
               </Link>
             </form>
@@ -1001,13 +1004,9 @@ function AuthScreen({
             <button
               className={styles.stateAction}
               onClick={() => {
-                if (
-                  registration ||
-                  state === "reset-requested" ||
-                  state === "reset-complete"
-                )
+                backToForm();
+                if (registration || state === "reset-complete")
                   router.push(loginHref);
-                else backToForm();
               }}
             >
               {verified || state === "reset-complete"

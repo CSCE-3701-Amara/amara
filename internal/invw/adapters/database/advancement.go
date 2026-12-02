@@ -412,13 +412,31 @@ func decideStages(ctx context.Context, pool *pgxpool.Pool, ids []string, company
 	// Serialize decisions on the same application, including parallel stages.
 	// Acquire locks in application order for bulk requests. NO KEY UPDATE is
 	// compatible with foreign-key checks when the worker creates attempts.
-	if _, err = tx.Exec(ctx, `
- SELECT a.id FROM applications a JOIN pipeline_executions pe ON pe.application_id=a.id
+	// Automatic sweeps defer busy applications instead of blocking unrelated
+	// candidates. Manual decisions still wait for their application lock.
+	lockClause := " FOR NO KEY UPDATE OF a"
+	if decision == "" {
+		lockClause += " SKIP LOCKED"
+	}
+	rows, err := tx.Query(ctx, `
+ SELECT a.id::text FROM applications a JOIN pipeline_executions pe ON pe.application_id=a.id
  JOIN stage_executions se ON se.pipeline_execution_id=pe.id
  JOIN job_postings j ON j.id=a.posting_id
  WHERE se.id=ANY($1::text[]::uuid[]) AND ($2='' OR j.company_id::text=$2)
- ORDER BY a.id FOR NO KEY UPDATE OF a`, ids, company); err != nil {
+ ORDER BY a.id`+lockClause, ids, company)
+	if err != nil {
 		return nil, err
+	}
+	locked, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, err
+	}
+	lockedApplications := make(map[string]bool, len(locked))
+	for _, application := range locked {
+		lockedApplications[application] = true
+	}
+	if len(locked) == 0 && decision == "" {
+		return nil, tx.Commit(ctx)
 	}
 
 	// A manual decision is never answered with a different outcome. If the stage
@@ -431,6 +449,9 @@ func decideStages(ctx context.Context, pool *pgxpool.Pool, ids []string, company
 		s, err := readAdvancement(ctx, tx, id, company, stage)
 		if err != nil {
 			return nil, err
+		}
+		if !lockedApplications[s.application] {
+			continue
 		}
 		if s.active() {
 			d := s.automaticDecision()

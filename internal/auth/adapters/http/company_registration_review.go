@@ -109,7 +109,7 @@ func writeCompanyReviewError(c *gin.Context, err error) {
 	case errors.Is(err, domain.ErrCompanyRegistrationReviewed):
 		writeProblem(c.Writer, http.StatusConflict, "company_registration_reviewed", "Company registration request already has a final decision.")
 	case errors.Is(err, domain.ErrInvalidCompanyReview):
-		writeProblem(c.Writer, http.StatusUnprocessableEntity, "invalid_review", "Select a valid decision and provide a reason between 1 and 2000 characters.")
+		writeProblem(c.Writer, http.StatusUnprocessableEntity, "invalid_review", "Confirm the requester’s identity to approve. Rejection and information requests require a reason. Review text must stay within the allowed lengths.")
 	default:
 		slog.ErrorContext(c.Request.Context(), "company registration review failed", "error", err)
 		writeProblem(c.Writer, http.StatusInternalServerError, "company_registration_review_unavailable", "Company registration review is temporarily unavailable.")

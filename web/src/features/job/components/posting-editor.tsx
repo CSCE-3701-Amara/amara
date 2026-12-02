@@ -1,4 +1,5 @@
 "use client";
+import { employmentChoice, employmentOptions } from "../lib/employment-options";
 import { toDateTimeLocal } from "@/shared/lib/date-time";
 import { toError } from "@/shared/lib/errors";
 import Link from "next/link";
@@ -48,17 +49,15 @@ function PostingForm({
 }) {
   const router = useRouter();
   const grades = useApiResource<TaxonomyList>(activeTaxonomyPath("job-grades"));
-  const types = useApiResource<TaxonomyList>(activeTaxonomyPath("job-types"));
   const [grade, setGrade] = useState(initial?.seniority_level ?? "");
-  const [employmentType, setEmploymentType] = useState(initial?.employment_type ?? "");
-  const taxonomyLoading = grades.loading || types.loading;
-  const taxonomyReady = !!grades.data && !!types.data;
+  const [employmentType, setEmploymentType] = useState(employmentChoice(initial?.employment_type));
+  const taxonomyLoading = grades.loading;
+  const taxonomyReady = !!grades.data;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error>();
   const [message, setMessage] = useState("");
   const pending = useRef(false);
   const errorId = useId();
-  const skillsHelpId = useId();
   const [invalidField, setInvalidField] = useState("");
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -188,7 +187,7 @@ function PostingForm({
       aria-busy={busy}
     >
       <p>
-        Title, seniority level, employment type, and application start date are
+        Title, seniority level, employment type, work mode, open positions, and application start date are
         required.
       </p>
       <h2>Role details</h2>
@@ -221,17 +220,17 @@ function PostingForm({
           <select
             name="employment_type"
             required
-            disabled={!types.data}
             value={employmentType}
             onChange={(event) => setEmploymentType(event.target.value)}
           >
-            <TaxonomyOptions values={types.data?.values ?? []} current={initial?.employment_type} />
+            <option value="" disabled>Select an option</option>
+            {employmentOptions.map(({ code, label }) => <option key={code} value={code}>{label}</option>)}
           </select>
         </label>
         <label className={e.field}>
           Work mode
-          <select name="work_mode" defaultValue={initial?.work_mode ?? ""}>
-            <option value="">Unspecified</option>
+          <select name="work_mode" required defaultValue={initial?.work_mode ?? ""}>
+            <option value="" disabled>Select a work mode</option>
             <option value="onsite">On-site</option>
             <option value="hybrid">Hybrid</option>
             <option value="remote">Remote</option>
@@ -263,6 +262,7 @@ function PostingForm({
             {label}
             <input
               name={name}
+              required={name === "open_positions"}
               aria-invalid={invalidField === name || undefined}
               aria-describedby={invalidField === name ? errorId : undefined}
               type="number"
@@ -314,14 +314,9 @@ function PostingForm({
         Amarat (optional), one per line
         <textarea
           name="amarat"
-          aria-describedby={skillsHelpId}
           defaultValue={initial?.amarat.map((item) => item.title).join("\n")}
           placeholder={"React\nTypeScript"}
         />
-        <span id={skillsHelpId} className={s.muted}>
-          A skill must match by name, regardless of capitalization, to pass
-          automatic screening.
-        </span>
       </label>
       <label className={e.field}>
         Tags (up to 10, one per line)
@@ -358,7 +353,6 @@ function PostingForm({
       )}
       <BusyState loading={taxonomyLoading} />
       <ApiFeedback error={grades.error} retry={grades.reload} />
-      <ApiFeedback error={types.error} retry={types.reload} />
       <button type="submit" className={s.primary} disabled={busy || !taxonomyReady}>
         {busy ? "Saving…" : initial ? "Save posting" : "Create draft"}
       </button>

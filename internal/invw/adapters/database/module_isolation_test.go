@@ -30,11 +30,20 @@ func TestModuleLibraryCompanyIsolationPostgres(t *testing.T) {
 		want    int
 	}{{owner, 1}, {other, 0}} {
 		modules, err := repo.List(ctx, c.company, true)
-		if err != nil || len(modules) != c.want {
+		if err != nil {
+			t.Fatal(err)
+		}
+		privateCount := 0
+		for _, module := range modules {
+			if !module.Shared {
+				privateCount++
+			}
+		}
+		if privateCount != c.want {
 			t.Fatalf("list: %v %v", modules, err)
 		}
 		problems, err := repo.Problems(ctx, c.company)
-		if err != nil || len(problems) != c.want {
+		if err != nil || len(problems) != 24+c.want {
 			t.Fatalf("problems: %v %v", problems, err)
 		}
 	}

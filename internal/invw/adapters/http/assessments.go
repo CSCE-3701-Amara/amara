@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
@@ -42,6 +43,7 @@ func NewAssessmentHandlerWithAssistance(repo *database.AssessmentRepository, ses
 func (h *AssessmentHandler) RegisterRoutes(v1 *gin.RouterGroup) {
 	company := authhttp.CompanyAuth(h.sessions, writeError)
 	v1.GET("/grading/submissions", authhttp.AuthenticatedAuth(h.sessions), h.pendingGrading)
+	v1.GET("/grading/assessment-results/pending-decision", company, h.pendingAssessmentDecisions)
 	v1.PUT("/assessment-attempts/:attemptId/reviewer-assignment", company, h.assignReviewer)
 	v1.DELETE("/assessment-attempts/:attemptId/reviewer-assignment", company, h.unassignReviewer)
 	v1.PUT("/assessment-attempts/:attemptId/questions/:questionId/reviewer-assignment", company, h.assignQuestionReviewer)
@@ -79,6 +81,7 @@ func (h *AssessmentHandler) RegisterRoutes(v1 *gin.RouterGroup) {
 	v1.GET("/assessment-attempts/:attemptId/ai-feedback-draft", authhttp.AuthenticatedAuth(h.sessions), h.aiFeedbackDraft)
 	v1.PUT("/assessment-attempts/:attemptId/ai-feedback-draft", authhttp.AuthenticatedAuth(h.sessions), h.saveAIFeedbackDraft)
 	v1.GET("/grading/ai-feedback-drafts", authhttp.CompanyAuth(h.sessions, writeError), h.pendingAIFeedbackDrafts)
+	v1.GET("/grading/assessment-results/pending-release", authhttp.CompanyAuth(h.sessions, writeError), h.pendingAssessmentResultReleases)
 	v1.GET("/assessment-assistance-capabilities", authhttp.AuthenticatedAuth(h.sessions), func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"schemaVersion": "v1", "responseReview": h.assistance != nil, "candidateOptInRequired": true, "provider": "Google AI Studio / Gemini", "mode": "local_demo_paid_data_terms"})
 	})
@@ -409,11 +412,11 @@ func (h *AssessmentHandler) releaseResult(c *gin.Context) {
 	}
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
 	var body struct {
-		Feedback    string `json:"feedback" binding:"required"`
+		Feedback    string `json:"feedback"`
 		AIGenerated bool   `json:"aiGenerated"`
 	}
-	if c.ShouldBindJSON(&body) != nil || strings.TrimSpace(body.Feedback) == "" {
-		writeError(c, http.StatusBadRequest, "invalid_assessment_feedback", "Candidate-facing feedback is required.")
+	if c.ShouldBindJSON(&body) != nil || utf8.RuneCountInString(body.Feedback) > 5000 {
+		writeError(c, http.StatusBadRequest, "invalid_assessment_feedback", "Candidate-facing feedback must not exceed 5,000 characters.")
 		return
 	}
 	identity, _ := authhttp.Identity(c)

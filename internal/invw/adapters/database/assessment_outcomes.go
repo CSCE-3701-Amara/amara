@@ -341,15 +341,17 @@ func persistAssessmentResult(ctx context.Context, tx pgx.Tx, attemptID string) e
 		INSERT INTO assessment_results (
 			id, instance_id, passed, score, is_disclosed, attempt_id, scored_at
 		)
-		SELECT gen_random_uuid(), i.id, se.status = 'passed', t.final_score, false, t.id, t.evaluated_at
+		SELECT gen_random_uuid(), i.id,
+			CASE WHEN se.status = 'passed' THEN true WHEN se.status = 'rejected' THEN false END,
+			t.final_score, false, t.id, t.evaluated_at
 		FROM assessment_attempts t
 		JOIN assessment_instances i ON i.id = t.instance_id
 		JOIN stage_executions se ON se.id = t.stage_execution_id
 		WHERE t.id = $1::uuid
 			AND t.status = 'scored' AND t.evaluated_at IS NOT NULL
-			AND se.status IN ('passed', 'rejected')
+			AND se.status IN ('passed', 'rejected', 'held', 'pending_grading')
 		ON CONFLICT (instance_id) DO UPDATE SET
-			passed = EXCLUDED.passed,
+			passed = coalesce(EXCLUDED.passed, assessment_results.passed),
 			score = EXCLUDED.score,
 			attempt_id = EXCLUDED.attempt_id,
 			scored_at = EXCLUDED.scored_at
@@ -357,10 +359,85 @@ func persistAssessmentResult(ctx context.Context, tx pgx.Tx, attemptID string) e
 	return err
 }
 
-func (r *AssessmentRepository) ReleaseAssessmentResult(ctx context.Context, attemptID, company, feedback string, aiGenerated bool) error {
-	if strings.TrimSpace(feedback) == "" {
-		return ErrAssessmentConflict
+type AssessmentResultRelease struct {
+	AttemptID           string    `json:"attemptId"`
+	AnonymousIdentifier string    `json:"anonymousIdentifier"`
+	Draft               string    `json:"draft"`
+	FeedbackMode        string    `json:"feedbackMode"`
+	AIGenerated         bool      `json:"aiGenerated"`
+	CanRelease          bool      `json:"canRelease"`
+	UpdatedAt           time.Time `json:"updatedAt"`
+}
+
+// PendingAssessmentDecisions is independent of candidate disclosure: releasing
+// a score must not remove the hiring manager's outstanding stage decision.
+func (r *AssessmentRepository) PendingAssessmentDecisions(ctx context.Context, company string, limit, offset int) (json.RawMessage, error) {
+	var result json.RawMessage
+	err := r.pool.QueryRow(ctx, `
+		SELECT jsonb_build_object('data', coalesce(jsonb_agg(item ORDER BY evaluated_at, id), '[]'::jsonb))
+		FROM (
+			SELECT a.evaluated_at, a.id, jsonb_build_object(
+				'attemptId', a.id, 'stageExecutionId', se.id, 'stageId', s.id,
+				'postingId', posting.id, 'postingTitle', posting.title, 'stageName', s.name,
+				'anonymousIdentifier', pe.anonymous_identifier,
+				'status', se.status, 'score', a.final_score,
+				'resultReleased', coalesce(ar.disclosed_at <= statement_timestamp(), ar.is_disclosed, false)
+			) AS item
+			FROM assessment_attempts a
+			JOIN stage_executions se ON se.id = a.stage_execution_id
+			JOIN pipeline_stages s ON s.id = se.stage_id
+			JOIN pipeline_executions pe ON pe.id = se.pipeline_execution_id
+			JOIN applications app ON app.id = pe.application_id
+			JOIN job_postings posting ON posting.id = app.posting_id
+			LEFT JOIN assessment_results ar ON ar.instance_id = a.instance_id
+			WHERE posting.company_id = $1::uuid
+				AND a.status = 'scored' AND a.evaluated_at IS NOT NULL
+				AND se.status = 'held' AND pe.status = 'active' AND app.status = 'admitted'
+			ORDER BY a.evaluated_at, a.id LIMIT $2 OFFSET $3
+		) pending`, company, limit, offset).Scan(&result)
+	return result, err
+}
+
+func (r *AssessmentRepository) PendingAssessmentResultReleases(ctx context.Context, company string, limit, offset int) ([]AssessmentResultRelease, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT a.id::text, pe.anonymous_identifier::text,
+			CASE WHEN s.feedback_mode = 'human' THEN '' ELSE coalesce(d.candidate_feedback_draft, '') END,
+			s.feedback_mode,
+			(s.feedback_mode = 'ai' OR (s.feedback_mode = 'ai_with_approval' AND d.attempt_id IS NOT NULL)),
+			true, coalesce(d.updated_at, a.evaluated_at)
+		FROM assessment_attempts a
+		JOIN stage_executions se ON se.id = a.stage_execution_id
+		JOIN pipeline_stages s ON s.id = se.stage_id
+		JOIN pipeline_executions pe ON pe.id = se.pipeline_execution_id
+		JOIN applications app ON app.id = pe.application_id
+		JOIN job_postings posting ON posting.id = app.posting_id
+		JOIN assessment_results ar ON ar.instance_id = a.instance_id
+		LEFT JOIN assessment_ai_feedback_drafts d ON d.attempt_id = a.id AND d.company_id = $1::uuid
+		WHERE posting.company_id = $1::uuid
+			AND a.status = 'scored' AND a.evaluated_at IS NOT NULL
+			AND coalesce(ar.disclosed_at <= statement_timestamp(), ar.is_disclosed) IS NOT TRUE
+		ORDER BY coalesce(d.updated_at, a.evaluated_at) DESC, a.id
+		LIMIT $2 OFFSET $3`, company, limit, offset)
+	if err != nil {
+		return nil, fmt.Errorf("query pending assessment result releases: %w", err)
 	}
+	defer rows.Close()
+	results := make([]AssessmentResultRelease, 0)
+	for rows.Next() {
+		var item AssessmentResultRelease
+		if err := rows.Scan(&item.AttemptID, &item.AnonymousIdentifier, &item.Draft, &item.FeedbackMode,
+			&item.AIGenerated, &item.CanRelease, &item.UpdatedAt); err != nil {
+			return nil, fmt.Errorf("scan pending assessment result release: %w", err)
+		}
+		results = append(results, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read pending assessment result releases: %w", err)
+	}
+	return results, nil
+}
+
+func (r *AssessmentRepository) ReleaseAssessmentResult(ctx context.Context, attemptID, company, feedback string, aiGenerated bool) error {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -370,11 +447,14 @@ func (r *AssessmentRepository) ReleaseAssessmentResult(ctx context.Context, atte
 	var releasedAt time.Time
 	err = tx.QueryRow(ctx, `
 		UPDATE assessment_results ar
-		SET feedback = $3,
-			feedback_is_ai_generated = $4,
-			feedback_approved_at = CASE WHEN s.feedback_mode='ai'
-				THEN ar.feedback_approved_at ELSE coalesce(ar.feedback_approved_at, statement_timestamp()) END,
-			disclosed_at = coalesce(ar.disclosed_at, statement_timestamp()),
+		SET feedback = NULLIF($3, ''),
+			feedback_is_ai_generated = CASE WHEN $3 = '' THEN false ELSE $4 END,
+			feedback_approved_at = CASE
+				WHEN $3 = '' THEN NULL
+				WHEN s.feedback_mode='ai' THEN ar.feedback_approved_at
+				ELSE coalesce(ar.feedback_approved_at, statement_timestamp()) END,
+			disclosed_at = CASE WHEN ar.disclosed_at IS NULL OR ar.disclosed_at > statement_timestamp()
+				THEN statement_timestamp() ELSE ar.disclosed_at END,
 			is_disclosed = true
 		FROM assessment_attempts t
 		JOIN assessment_instances i ON i.id = t.instance_id
@@ -387,12 +467,12 @@ func (r *AssessmentRepository) ReleaseAssessmentResult(ctx context.Context, atte
 		WHERE t.id = $1::uuid AND j.company_id::text = $2
 			AND ar.instance_id = i.id
 			AND t.status = 'scored' AND t.evaluated_at IS NOT NULL
-			AND se.status IN ('passed', 'rejected')
-			AND (s.feedback_mode='ai_with_approval' OR (s.feedback_mode='ai' AND $4) OR (s.feedback_mode='human' AND NOT $4))
-			AND ar.passed = (se.status = 'passed')
+			AND ($3 = '' OR s.feedback_mode='ai_with_approval'
+				OR (s.feedback_mode='ai' AND $4) OR (s.feedback_mode='human' AND NOT $4))
 			AND (
 				(ar.disclosed_at IS NULL AND ar.is_disclosed IS NOT TRUE)
-				OR (ar.feedback IS NOT DISTINCT FROM $3 AND ar.feedback_is_ai_generated = $4)
+				OR (ar.feedback IS NOT DISTINCT FROM NULLIF($3, '') AND ar.feedback_is_ai_generated =
+					CASE WHEN $3 = '' THEN false ELSE $4 END)
 			)
 		RETURNING ar.id::text,app.cand_id::text,i.application_id::text,i.id::text,j.title,
 			coalesce(c.email,''),ar.disclosed_at
@@ -405,8 +485,13 @@ func (r *AssessmentRepository) ReleaseAssessmentResult(ctx context.Context, atte
 		return fmt.Errorf("release candidate assessment result: %w", err)
 	}
 	body := "Your assessment results and feedback for " + postingTitle + " are available."
+	title, emailSubject := "Assessment feedback is ready", "Your assessment feedback is ready"
+	if feedback == "" {
+		body = "Your assessment result for " + postingTitle + " is available."
+		title, emailSubject = "Assessment result is ready", "Your assessment result is ready"
+	}
 	metadataValues := map[string]any{
-		"aiGenerated":   aiGenerated,
+		"aiGenerated":   feedback != "" && aiGenerated,
 		"applicationId": applicationID,
 		"factLabel":     "Role",
 		"factValue":     postingTitle,
@@ -414,6 +499,8 @@ func (r *AssessmentRepository) ReleaseAssessmentResult(ctx context.Context, atte
 	if len([]rune(feedback)) <= 5000 && strings.TrimSpace(feedback) != "" {
 		metadataValues["quote"] = feedback
 		metadataValues["detail"] = "This feedback was approved by the hiring team. Open AMARA to view your full assessment result."
+	} else if feedback == "" {
+		metadataValues["detail"] = "Your assessment result is available in AMARA."
 	} else {
 		metadataValues["detail"] = "Your approved feedback and assessment result are available in AMARA."
 	}
@@ -433,11 +520,11 @@ func (r *AssessmentRepository) ReleaseAssessmentResult(ctx context.Context, atte
 			resource_id,source_revision,email_to,email_subject,email_status,email_next_attempt_at
 		)
 		VALUES ('candidate',$1::uuid,$2,'assessment.feedback.released',
-			'Assessment feedback is ready',$3,$4,$5::jsonb,$6::uuid,$7,$8,
-			'Your assessment feedback is ready',$9,
+			$10,$3,$4,$5::jsonb,$6::uuid,$7,$8,
+			$11,$9,
 			CASE WHEN $9='pending' THEN statement_timestamp() ELSE NULL END)
 		ON CONFLICT(event_key) DO NOTHING`, candidateID, "assessment.result:"+resultID+":feedback", body, actionURL,
-		metadata, resultID, releasedAt.UTC().Format(time.RFC3339Nano), recipient, emailStatus)
+		metadata, resultID, releasedAt.UTC().Format(time.RFC3339Nano), recipient, emailStatus, title, emailSubject)
 	if err != nil {
 		return fmt.Errorf("queue assessment feedback notification: %w", err)
 	}
@@ -543,7 +630,7 @@ func (r *AssessmentRepository) ReviewEvaluation(ctx context.Context, attempt, co
 			'evidence', coalesce(a.final_evidence, a.non_code_evidence),
 			'questions', coalesce((
 				SELECT jsonb_agg(jsonb_build_object('id', q.id, 'moduleId', q.module_id,
-					'prompt', q.question->'prompt', 'format', q.question->'format',
+					'prompt', q.question->'prompt', 'format', q.question->'format', 'options', q.question->'options',
 					'response', a.saved_responses->q.id::text) ORDER BY q.module_ordinal, q.question_ordinal)
 				FROM (`+snapshotQuestions+`) q
 			), '[]'::jsonb))

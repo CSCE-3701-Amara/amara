@@ -16,8 +16,8 @@ var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 const activeCompany = `c.deleted_at IS NULL AND c.deactivated_at IS NULL AND COALESCE(c.banned, FALSE) = FALSE`
 const feedCompanyName = `COALESCE(NULLIF(c.display_name, ''), c.legal_name)`
 
+// Publication controls discovery; the application opening time is enforced by admission.
 const visiblePosting = `status = 'published' AND deleted_at IS NULL AND published_at IS NOT NULL
-	AND (application_opening IS NULL OR application_opening <= (now() AT TIME ZONE 'UTC'))
 	AND (application_deadline IS NULL OR application_deadline > (now() AT TIME ZONE 'UTC'))
 	AND EXISTS (SELECT 1 FROM companies c WHERE c.id = job_postings.company_id AND ` + activeCompany + `)`
 

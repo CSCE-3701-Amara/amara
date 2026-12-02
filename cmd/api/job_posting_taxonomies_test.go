@@ -92,9 +92,9 @@ func TestJobPostingTaxonomyAdministrationPostgres(t *testing.T) {
 		t.Fatalf("renamed public label missing: %s", body)
 	}
 
-	const postingBody = `{"title":"Role","seniority_level":"INTERIM","employment_type":"contract","application_opening":"2026-12-01T10:00:00Z","amarat":[{"title":"Go"}]}`
+	const postingBody = `{"title":"Role","seniority_level":"INTERIM","employment_type":"full-time","work_mode":"hybrid","open_positions":1,"application_opening":"2026-12-01T10:00:00Z","amarat":[{"title":"Go"}]}`
 	var posting jobdomain.Posting
-	if err := json.Unmarshal(request(http.MethodPost, "/jobs", "company", postingBody, 201), &posting); err != nil || posting.ID == "" || posting.SeniorityLevel != "interim" || posting.EmploymentType != "contract" {
+	if err := json.Unmarshal(request(http.MethodPost, "/jobs", "company", postingBody, 201), &posting); err != nil || posting.ID == "" || posting.SeniorityLevel != "interim" || posting.EmploymentType != "full-time" {
 		t.Fatalf("unexpected posting %+v (%v)", posting, err)
 	}
 
@@ -116,7 +116,7 @@ func TestJobPostingTaxonomyAdministrationPostgres(t *testing.T) {
 		t.Fatalf("previously stored value was changed: %s", body)
 	}
 	request(http.MethodPost, jobPath+"/publish", "company", "", 200)
-	feed, err := canddb.NewJobFeedRepository(pool).ListPublished(ctx, candports.JobFeedQuery{SeniorityLevel: "interim", EmploymentType: "CONTRACT", Limit: 10})
+	feed, err := canddb.NewJobFeedRepository(pool).ListPublished(ctx, candports.JobFeedQuery{SeniorityLevel: "interim", EmploymentType: "FULL-TIME", Limit: 10})
 	if err != nil || len(feed.Postings) != 1 || feed.Postings[0].ID != posting.ID {
 		t.Fatalf("filtering with retired grade = %+v (%v)", feed, err)
 	}

@@ -150,7 +150,7 @@ func TestCandidateAssessmentResultsDisclosurePostgres(t *testing.T) {
 		{name: "private"},
 		{name: "approved without disclosure", update: "UPDATE assessment_results SET feedback_approved_at = now()"},
 		{name: "disclosed without approval", update: "UPDATE assessment_results SET disclosed_at = now(), feedback_approved_at = NULL", outcome: true},
-		{name: "approved and disclosed", update: "UPDATE assessment_results SET feedback_approved_at = now()", outcome: true, feedback: true},
+		{name: "approved and disclosed", update: "UPDATE assessment_results SET disclosed_at = now(), feedback_approved_at = now()", outcome: true, feedback: true},
 	} {
 		t.Run(check.name, func(t *testing.T) {
 			if check.update != "" {
@@ -202,6 +202,9 @@ func TestCandidateAssessmentResultsReportCompletedEvaluationBeforeDisclosure(t *
 		VALUES (md5('completed-attempt')::uuid, md5('completed-stage-execution')::uuid,
 			'00000000-0000-0000-0000-000000000101', md5('completed-instance')::uuid, 'scored',
 			now() + interval '1 hour', now(), '[]', now(), 62);
+		INSERT INTO assessment_results(id,instance_id,passed,score,is_disclosed,attempt_id,scored_at)
+		VALUES(md5('completed-result')::uuid,md5('completed-instance')::uuid,NULL,62,false,
+			md5('completed-attempt')::uuid,now());
 	`); err != nil {
 		t.Fatal(err)
 	}
@@ -213,8 +216,19 @@ func TestCandidateAssessmentResultsReportCompletedEvaluationBeforeDisclosure(t *
 		t.Fatalf("candidate results = %+v, %v, %v", results, found, err)
 	}
 	result := results[0]
-	if result.Status != "evaluated" || result.Score != nil || result.Outcome != nil {
+	if result.Status != "evaluated" || result.Released || result.Score != nil || result.Outcome != nil {
 		t.Fatalf("undisclosed completed result = %+v; expected evaluated status without score or outcome", result)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE assessment_results SET disclosed_at=now(),is_disclosed=true
+		WHERE instance_id=md5('completed-instance')::uuid`); err != nil {
+		t.Fatal(err)
+	}
+	results, found, err = NewAssessmentResultRepository(pool).ListByCandidateApplication(
+		ctx, featureCandidate, featureApplication,
+	)
+	if err != nil || !found || len(results) != 1 || !results[0].Released ||
+		results[0].Score == nil || *results[0].Score != 62 || results[0].Outcome != nil {
+		t.Fatalf("released held result = %+v, %v, %v", results, found, err)
 	}
 }
 

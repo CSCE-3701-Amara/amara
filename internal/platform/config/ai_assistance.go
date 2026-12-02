@@ -42,7 +42,7 @@ func newAIAssistanceConfig(lookup func(string) (string, bool), environment strin
 	cfg := AIAssistanceConfig{
 		Mode:           value("AI_ASSISTANCE_MODE", "demo"),
 		APIKey:         value("GEMINI_API_KEY", ""),
-		Model:          value("GEMINI_MODEL", "gemini-3.8-flash"),
+		Model:          value("GEMINI_MODEL", "gemini-3.5-flash-lite"),
 		ModelsEndpoint: value("GEMINI_MODELS_ENDPOINT", "https://generativelanguage.googleapis.com/v1beta/models"),
 		ConsentVersion: value("AI_ASSISTANCE_CONSENT_VERSION", "gemini-paid-demo-v1"),
 		Timeout:        45 * time.Second,

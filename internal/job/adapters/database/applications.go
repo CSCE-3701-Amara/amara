@@ -29,13 +29,26 @@ func (r *ApplicationRepository) ListForPosting(ctx context.Context, companyID, p
 			SELECT a.id, a.created_at, jsonb_build_object(
 				'application', jsonb_build_object('id', a.id, 'postingId', a.posting_id,
 					'referenceNumber', a.reference_number, 'status', COALESCE(a.status, 'submitted'),
-					'screenedOut', COALESCE(a.screened_out, false), 'identityHidden', true),
+					'screenedOut', COALESCE(a.screened_out, false),
+					'identityHidden', policy.id IS NULL OR
+						(COALESCE(policy.anonymity_enabled, FALSE) AND reveal.id IS NULL)),
+				'anonymousIdentifier', COALESCE(pe.anonymous_identifier, md5(a.id::text || ':application')::uuid),
 				'screeningSummary', CASE
 					WHEN cardinality(a.failed_screening_criteria) > 0 THEN array_to_string(a.failed_screening_criteria, ' ')
 					WHEN cardinality(a.failed_amarat) > 0 THEN 'Previous Amarat screening: ' || array_to_string(a.failed_amarat, ', ')
 					ELSE NULL END
-			) AS entry
+			) || CASE WHEN policy.id IS NOT NULL
+					AND (NOT COALESCE(policy.anonymity_enabled, FALSE) OR reveal.id IS NOT NULL)
+					AND c.deleted_at IS NULL
+				THEN jsonb_build_object('identity', jsonb_build_object('candidateId', c.id, 'name', c.name))
+				ELSE '{}'::jsonb END AS entry
 			FROM owned p JOIN applications a ON a.posting_id = p.id
+			JOIN candidates c ON c.id = a.cand_id
+			LEFT JOIN pipeline_executions pe ON pe.application_id = a.id
+			LEFT JOIN pipeline_versions version ON version.id = pe.pipeline_version_id
+			LEFT JOIN pipelines policy ON policy.id = version.pipeline_id
+			LEFT JOIN identity_reveal_records reveal ON reveal.application_id = a.id
+				AND reveal.candidate_id = a.cand_id AND reveal.revealed_by = $2::uuid
 			WHERE ($3 = '' OR COALESCE(a.status, 'submitted') = $3)
 			  AND ($4::boolean IS NULL OR COALESCE(a.screened_out, false) = $4)
 		), page AS (

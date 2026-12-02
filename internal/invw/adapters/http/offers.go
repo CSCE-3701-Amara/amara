@@ -38,6 +38,7 @@ func (h *OfferHandler) RegisterRoutes(v1 *gin.RouterGroup) {
 	v1.POST("/offers/:offerId/withdrawal", company, h.withdraw)
 	v1.GET("/applications/:application_id/offers", actor, h.list)
 	v1.POST("/applications/:application_id/offers", company, h.create)
+	v1.GET("/applications/:application_id/scorecard", company, h.getApplicationScorecard)
 	v1.GET("/jobs/:id/finalists", company, h.listFinalists)
 	v1.POST("/applications/:application_id/rejection", company, h.rejectFinalist)
 	v1.POST("/jobs/:id/finalist-rejections", company, h.rejectJobFinalists)
@@ -139,6 +140,25 @@ func (h *OfferHandler) listFinalists(c *gin.Context) {
 		}
 	}
 	writeOfferResult(c, http.StatusOK, page, err)
+}
+
+func (h *OfferHandler) getApplicationScorecard(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	ids := []string{c.Param("application_id")}
+	if !normalizeIDs(ids) {
+		writeError(c, http.StatusBadRequest, "invalid_application_id", "The application ID must be a UUID.")
+		return
+	}
+	identity, _ := authhttp.Identity(c)
+	scorecard, err := h.repo.GetApplicationScorecard(c.Request.Context(), identity.CompanyID, ids[0])
+	switch {
+	case err == nil:
+		c.Data(http.StatusOK, "application/json", scorecard)
+	case errors.Is(err, domain.ErrOfferNotFound):
+		writeError(c, http.StatusNotFound, "application_not_found", "The application was not found.")
+	default:
+		writeOfferResult(c, http.StatusOK, nil, err)
+	}
 }
 
 func offerPageBounds(c *gin.Context) (int, int, bool) {
@@ -275,7 +295,12 @@ func writeOfferResult(c *gin.Context, status int, result any, err error) {
 	case errors.Is(err, domain.ErrOfferCapacityExceeded):
 		writeError(c, http.StatusConflict, "offer_capacity_exceeded", err.Error())
 	case errors.Is(err, domain.ErrOfferCapacityUnavailable):
-		writeError(c, http.StatusServiceUnavailable, "offer_capacity_unavailable", err.Error())
+		var capacity *domain.OfferCapacityUnavailableError
+		if errors.As(err, &capacity) {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"code": "offer_capacity_unavailable", "detail": capacity.Error(), "postingId": capacity.PostingID})
+		} else {
+			writeError(c, http.StatusServiceUnavailable, "offer_capacity_unavailable", "Set the number of open positions on the job posting before sending an offer.")
+		}
 	case errors.Is(err, domain.ErrOfferDeadlineInvalid):
 		writeError(c, http.StatusUnprocessableEntity, "invalid_offer_deadline", err.Error())
 	default:

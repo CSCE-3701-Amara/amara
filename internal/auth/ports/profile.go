@@ -27,7 +27,12 @@ type EntityReportRepository interface {
 }
 
 type SupportingDocumentRepository interface {
-	CreateSupportingDocument(context.Context, string, domain.AccountType, string, string, []byte) (domain.SupportingDocument, error)
+	ListCandidateDocuments(context.Context, string, string) ([]domain.SupportingDocument, error)
+	GetCandidateDocument(context.Context, string, string, string) (domain.SupportingDocumentContent, error)
+	UpdateSupportingDocumentVisibility(context.Context, string, string, string) (domain.SupportingDocument, error)
+	ListCompanyDocuments(context.Context, string, string, domain.AccountType) ([]domain.SupportingDocument, error)
+	GetCompanyDocument(context.Context, string, string, string, domain.AccountType) (domain.SupportingDocumentContent, error)
+	CreateSupportingDocument(context.Context, string, domain.AccountType, string, string, []byte, string) (domain.SupportingDocument, error)
 	ListSupportingDocuments(context.Context, string, domain.AccountType) ([]domain.SupportingDocument, error)
 	GetSupportingDocument(context.Context, string, domain.AccountType, string) (domain.SupportingDocumentContent, error)
 	DeleteSupportingDocument(context.Context, string, domain.AccountType, string) error

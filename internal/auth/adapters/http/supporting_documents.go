@@ -33,6 +33,13 @@ func (h *SupportingDocumentHandler) RegisterRoutes(group *gin.RouterGroup) {
 	routes.GET("/:documentId", h.download)
 	routes.DELETE("/:documentId", h.delete)
 	routes.POST("/:documentId/extract", h.extract)
+	routes.PATCH("/:documentId", h.visibility)
+	group.GET("/candidates/:candidateId/documents", h.candidateDocuments)
+	group.GET("/candidates/:candidateId/documents/:documentId", h.candidateDownload)
+	group.GET("/candidates/shared/:token/documents", h.candidateDocuments)
+	group.GET("/candidates/shared/:token/documents/:documentId", h.candidateDownload)
+	group.GET("/companies/:companyId/documents", h.companyDocuments)
+	group.GET("/companies/:companyId/documents/:documentId", h.companyDownload)
 }
 
 func (h *SupportingDocumentHandler) list(c *gin.Context) {
@@ -80,7 +87,7 @@ func (h *SupportingDocumentHandler) upload(c *gin.Context) {
 		return
 	}
 	files := c.Request.MultipartForm.File["document"]
-	if len(files) != 1 || len(c.Request.MultipartForm.File) != 1 || len(c.Request.MultipartForm.Value) != 0 {
+	if len(files) != 1 || len(c.Request.MultipartForm.File) != 1 || (len(c.Request.MultipartForm.Value) > 1 || (len(c.Request.MultipartForm.Value) == 1 && len(c.Request.MultipartForm.Value["visibility"]) != 1)) {
 		writeProblem(c.Writer, http.StatusUnprocessableEntity, "invalid_document_upload", "Upload exactly one PDF or DOCX file using the document field.")
 		return
 	}
@@ -99,7 +106,7 @@ func (h *SupportingDocumentHandler) upload(c *gin.Context) {
 		writeProblem(c.Writer, http.StatusRequestEntityTooLarge, "document_too_large", "Supporting documents must be 10 MB or smaller.")
 		return
 	}
-	document, err := h.service.Upload(c.Request.Context(), identity.AccountID, identity.AccountType, filepath.Base(files[0].Filename), content)
+	document, err := h.service.Upload(c.Request.Context(), identity.AccountID, identity.AccountType, filepath.Base(files[0].Filename), content, c.DefaultPostForm("visibility", domain.DocumentPrivate))
 	if err != nil {
 		writeSupportingDocumentError(c, err)
 		return
@@ -119,6 +126,10 @@ func (h *SupportingDocumentHandler) download(c *gin.Context) {
 		writeSupportingDocumentError(c, err)
 		return
 	}
+	writeDocumentDownload(c, document)
+}
+
+func writeDocumentDownload(c *gin.Context, document domain.SupportingDocumentContent) {
 	filename := mime.FormatMediaType("attachment", map[string]string{"filename": document.Filename})
 	if filename == "" {
 		filename = "attachment"
@@ -162,6 +173,8 @@ func (h *SupportingDocumentHandler) extract(c *gin.Context) {
 
 func writeSupportingDocumentError(c *gin.Context, err error) {
 	switch {
+	case errors.Is(err, domain.ErrInvalidDocumentVisibility):
+		writeProblem(c.Writer, http.StatusUnprocessableEntity, "invalid_document_visibility", "Only company accounts can change document privacy. Candidate documents are always public.")
 	case errors.Is(err, domain.ErrInvalidSupportingDocument):
 		writeProblem(c.Writer, http.StatusUnprocessableEntity, "invalid_supporting_document", "Upload a valid PDF or DOCX file no larger than 10 MB.")
 	case errors.Is(err, domain.ErrDocumentExtractionUnavailable):
@@ -171,4 +184,78 @@ func writeSupportingDocumentError(c *gin.Context, err error) {
 	default:
 		writeProblem(c.Writer, http.StatusInternalServerError, "supporting_documents_unavailable", "The supporting document request could not be completed.")
 	}
+}
+
+func (h *SupportingDocumentHandler) visibility(c *gin.Context) {
+	identity, _ := Identity(c)
+	var body struct {
+		Visibility string `json:"visibility"`
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1024)
+	if c.ShouldBindJSON(&body) != nil {
+		writeSupportingDocumentError(c, domain.ErrInvalidSupportingDocument)
+		return
+	}
+	document, err := h.service.SetVisibility(c.Request.Context(), identity.AccountID, identity.AccountType, c.Param("documentId"), body.Visibility)
+	if err != nil {
+		writeSupportingDocumentError(c, err)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	c.JSON(http.StatusOK, document)
+}
+
+// Anonymous viewers only see public files. Invalid sessions never grant access.
+func (h *SupportingDocumentHandler) documentViewer(c *gin.Context) ports.Identity {
+	cookie, err := c.Request.Cookie(sessionCookieName)
+	if err != nil {
+		return ports.Identity{}
+	}
+	identity, err := h.validator.ValidateSession(c.Request.Context(), cookie.Value)
+	if err != nil {
+		return ports.Identity{}
+	}
+	return identity
+}
+
+func (h *SupportingDocumentHandler) companyDocuments(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	viewer := h.documentViewer(c)
+	documents, err := h.service.CompanyDocuments(c.Request.Context(), c.Param("companyId"), viewer.AccountID, viewer.AccountType)
+	if err != nil {
+		writeSupportingDocumentError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": documents})
+}
+
+func (h *SupportingDocumentHandler) companyDownload(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	viewer := h.documentViewer(c)
+	document, err := h.service.CompanyDocument(c.Request.Context(), c.Param("companyId"), c.Param("documentId"), viewer.AccountID, viewer.AccountType)
+	if err != nil {
+		writeSupportingDocumentError(c, err)
+		return
+	}
+	writeDocumentDownload(c, document)
+}
+
+func (h *SupportingDocumentHandler) candidateDocuments(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	documents, err := h.service.CandidateDocuments(c.Request.Context(), c.Param("candidateId"), c.Param("token"))
+	if err != nil {
+		writeSupportingDocumentError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": documents})
+}
+
+func (h *SupportingDocumentHandler) candidateDownload(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	document, err := h.service.CandidateDocument(c.Request.Context(), c.Param("candidateId"), c.Param("token"), c.Param("documentId"))
+	if err != nil {
+		writeSupportingDocumentError(c, err)
+		return
+	}
+	writeDocumentDownload(c, document)
 }

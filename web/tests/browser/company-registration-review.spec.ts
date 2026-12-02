@@ -21,12 +21,16 @@ test("administrator reviews request details and can retry a failed approval", as
   await page.route(`**/v1/admin/company-registration-requests/${ids.job}/review`, async (route) => {
     expect(route.request().postDataJSON()).toMatchObject({
       decision: "approve",
-      reason: "Registry verified",
+      reason: "",
+      requesterIdentityVerified: true,
+      verificationSource: "",
+      verificationReference: "",
+      requesterIdentityMethod: "",
     });
     approvals += 1;
     if (approvals === 1)
       return route.fulfill({ status: 503, json: { detail: "Review service unavailable" } });
-    return route.fulfill({ json: { ...request, status: "approved", reviewReason: "Registry verified" } });
+    return route.fulfill({ json: { ...request, status: "approved", reviewReason: "Requester identity verified." } });
   });
 
   await page.goto("/admin/dashboard");
@@ -35,15 +39,15 @@ test("administrator reviews request details and can retry a failed approval", as
   await expect(page.getByText("1042", { exact: true })).toBeVisible();
   await expect(page.getByText("Nadia Khoury", { exact: true })).toBeVisible();
   await expect(page.getByText("Submitted", { exact: true })).toBeVisible();
-  await page.getByLabel("Registry or reliable source").fill("Official registry");
-  await page.getByLabel("Source URL or registry reference").fill("registry-1042");
-  await page.getByLabel("Requester identity verification method").fill("Callback to published number");
+  await expect(page.getByRole("button", { name: "Approve request" })).toBeDisabled();
+  await page.getByLabel("I verified the requester’s identity").check();
+  await expect(page.getByRole("button", { name: "Approve request" })).toBeEnabled();
+  await page.getByLabel("I verified the requester’s identity").uncheck();
+  await expect(page.getByRole("button", { name: "Approve request" })).toBeDisabled();
   await page.getByLabel("I verified the requester’s identity").check();
   await page.getByRole("button", { name: "Approve request" }).click();
   const dialog = page.getByRole("dialog");
-  const reasonField = dialog.getByLabel("Decision reason");
-  await expect(reasonField).toHaveAttribute("maxlength", "2000");
-  await reasonField.fill("Registry verified");
+  await expect(dialog.getByLabel("Decision reason")).toHaveCount(0);
   await dialog.getByRole("button", { name: "Approve", exact: true }).click();
   await expect(dialog.getByRole("alert")).toHaveText("Review service unavailable");
   await dialog.getByRole("button", { name: "Approve", exact: true }).click();

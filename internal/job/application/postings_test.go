@@ -44,12 +44,16 @@ func (s *postingPublishRepositoryStub) Publish(_ context.Context, _ string, _ st
 }
 
 func TestPostingManagementCreateRequiresApplicationOpening(t *testing.T) {
+	workMode := "remote"
+	positions := int32(1)
 	repository := &postingCreateRepositoryStub{}
 	service := NewPostingManagement(repository)
 	posting := domain.Posting{
 		Title:          "Engineer",
 		SeniorityLevel: "junior",
 		EmploymentType: "full-time",
+		WorkMode:       &workMode,
+		OpenPositions:  &positions,
 	}
 
 	if _, err := service.Create(context.Background(), "company", posting); !errors.Is(err, domain.ErrInvalidPosting) {
@@ -70,11 +74,15 @@ func TestPostingManagementCreateRequiresApplicationOpening(t *testing.T) {
 }
 
 func TestPostingManagementPublishRequiresApplicationOpening(t *testing.T) {
+	workMode := "remote"
+	positions := int32(1)
 	repository := &postingPublishRepositoryStub{
 		posting: domain.Posting{
 			Title:          "Engineer",
 			SeniorityLevel: "junior",
 			EmploymentType: "full-time",
+			WorkMode:       &workMode,
+			OpenPositions:  &positions,
 		},
 	}
 	service := NewPostingManagement(repository)

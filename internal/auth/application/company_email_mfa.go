@@ -30,7 +30,7 @@ type emailLoginMFA struct {
 	sender     LoginCodeSender
 }
 
-// ConfigureEmailLogin enables email MFA for system administrators and companies without TOTP.
+// ConfigureEmailLogin enables email MFA for administrators, companies, and interviewers without TOTP.
 func (s *MFAService) ConfigureEmailLogin(repository EmailLoginChallengeRepository, sender LoginCodeSender) {
 	s.emailLogin = &emailLoginMFA{repository: repository, sender: sender}
 }
@@ -39,7 +39,7 @@ var emailLoginCode = regexp.MustCompile(`^[0-9]{6}$`)
 
 func (s *MFAService) verifyLogin(ctx context.Context, accountID string, accountType domain.AccountType, email, code string) error {
 	err := s.VerifyLoginCode(ctx, accountID, accountType, code)
-	if (accountType != domain.AccountTypeCompany && accountType != domain.AccountTypeSystemAdmin) || !errors.Is(err, domain.ErrMFARequired) {
+	if (accountType != domain.AccountTypeCompany && accountType != domain.AccountTypeSystemAdmin && accountType != domain.AccountTypeInterviewer) || !errors.Is(err, domain.ErrMFARequired) {
 		return err
 	}
 	return s.verifyEmailChallenge(ctx, accountID, accountType, email, code)

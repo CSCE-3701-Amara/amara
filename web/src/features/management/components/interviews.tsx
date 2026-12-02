@@ -94,6 +94,24 @@ export function Interviews({ interviewer = false }: { interviewer?: boolean }) {
   const resource = useApiResource<InterviewPage>(
     `/v1/interviews?limit=${PAGE_SIZE}&offset=${offset}`,
   );
+  const reloadSchedule = resource.reload;
+  useEffect(() => {
+    const controller = new AbortController();
+    let timer: number;
+    async function refreshSchedule() {
+      try {
+        const latest = await apiRequest<InterviewPage>(`/v1/interviews?limit=${PAGE_SIZE}&offset=${offset}`, { signal: controller.signal });
+        if (!controller.signal.aborted && JSON.stringify(latest) !== JSON.stringify(resource.data)) {
+          reloadSchedule();
+        }
+      } catch {
+        // The schedule remains available during a temporary connection failure.
+      }
+      if (!controller.signal.aborted) timer = window.setTimeout(refreshSchedule, 10_000);
+    }
+    timer = window.setTimeout(refreshSchedule, 10_000);
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [offset, resource.data, reloadSchedule]);
   const assignments = useApiResource<InterviewAssignmentReview[]>(
     !interviewer && selected
       ? `/v1/interviews/${resourceId(selected)}/assignments`
@@ -281,6 +299,12 @@ export function Interviews({ interviewer = false }: { interviewer?: boolean }) {
               <StatusBadge tone={interviewStatus(active).tone}>
                 {interviewStatus(active).label}
               </StatusBadge>
+              <p>Video meeting: Google Meet</p>
+              {active.status === "confirmed" && active.joinUrl && /^https?:\/\//.test(active.joinUrl) ? (
+                <a href={active.joinUrl} target="_blank" rel="noopener noreferrer">Join Google Meet</a>
+              ) : active.status === "pending_confirmation" && (
+                <p>The meeting link will appear when the candidate’s booking is confirmed.</p>
+              )}
               <dl className={s.interviewTimes}>
                 <div>
                   <dt>Starts</dt>

@@ -11,8 +11,9 @@ func int32Pointer(value int32) *int32 { return &value }
 func validPostingForValidation() Posting {
 	opening := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 	deadline := opening.Add(time.Hour)
+	workMode := "remote"
 	return Posting{
-		Title: "Engineer", SeniorityLevel: "junior", EmploymentType: "full-time",
+		Title: "Engineer", SeniorityLevel: "junior", EmploymentType: "full-time", WorkMode: &workMode, OpenPositions: int32Pointer(1),
 		ApplicationOpening: &opening, ApplicationDeadline: &deadline,
 	}
 }
@@ -35,9 +36,14 @@ func TestPostingValidateForSaveBoundaries(t *testing.T) {
 		{"negative minimum salary", func(p *Posting) { p.SalaryMin = int32Pointer(-1) }},
 		{"negative maximum salary", func(p *Posting) { p.SalaryMax = int32Pointer(-1) }},
 		{"minimum salary exceeds maximum", func(p *Posting) { p.SalaryMin, p.SalaryMax = int32Pointer(101), int32Pointer(100) }},
+		{"missing positions", func(p *Posting) { p.OpenPositions = nil }},
 		{"zero positions", func(p *Posting) { p.OpenPositions = int32Pointer(0) }},
 		{"zero application cap", func(p *Posting) { p.MaxApplications = int32Pointer(0) }},
 		{"zero finalist target", func(p *Posting) { p.FinalistTarget = int32Pointer(0) }},
+		{"missing work mode", func(p *Posting) { p.WorkMode = nil }},
+		{"blank work mode", func(p *Posting) { value := "  "; p.WorkMode = &value }},
+		{"legacy combined employment type", func(p *Posting) { p.EmploymentType = "remote full-time" }},
+		{"unsupported employment type", func(p *Posting) { p.EmploymentType = "contract" }},
 		{"invalid work mode", func(p *Posting) { value := "remote-ish"; p.WorkMode = &value }},
 		{"too many tags", func(p *Posting) {
 			p.Tags = []string{"one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven"}
@@ -84,5 +90,18 @@ func TestPostingNormalizationKeepsFirstTagSpellingAndLegacyRequirementMapping(t 
 	}
 	if len(got.Requirements) != 1 || got.Requirements[0].Text != "Degree" || got.Requirements[0].Type != "nice_to_have" {
 		t.Fatalf("normalized requirements = %#v", got.Requirements)
+	}
+}
+
+func TestPostingDraftEmploymentAndWorkModes(t *testing.T) {
+	for _, employment := range []string{"full-time", "part-time"} {
+		for _, mode := range []string{"onsite", "hybrid", "remote"} {
+			posting := validPostingForValidation()
+			posting.EmploymentType = employment
+			posting.WorkMode = &mode
+			if err := posting.ValidateForSave(); err != nil {
+				t.Fatalf("%s/%s: %v", employment, mode, err)
+			}
+		}
 	}
 }

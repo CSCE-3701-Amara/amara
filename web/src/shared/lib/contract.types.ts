@@ -190,6 +190,7 @@ export type GradingSubmissionPage = {
 
 export type Interview = {
   "id": string;
+  "stageId"?: string;
   "stageExecutionId": string;
   "applicationId"?: string;
   "anonymousIdentifier"?: string;

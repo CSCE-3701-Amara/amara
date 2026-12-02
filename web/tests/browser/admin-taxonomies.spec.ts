@@ -71,6 +71,6 @@ test("posting creation waits for taxonomy choices and can retry a failed lookup"
   fail = false;
   await page.getByRole("button", { name: "Try again" }).click();
   await page.getByLabel("Seniority level").selectOption({ label: "Team lead" });
-  await page.getByLabel("Employment type").selectOption({ label: "Hybrid" });
+  await page.getByLabel("Employment type").selectOption({ label: "Part-time" });
   await expect(page.getByRole("button", { name: "Create draft" })).toBeEnabled();
 });

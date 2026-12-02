@@ -119,6 +119,7 @@ SELECT id::text
 FROM companies
 WHERE registration_secret_hash = $1
   AND approved = TRUE
+  AND COALESCE(banned, FALSE) = FALSE
   AND deleted_at IS NULL
   AND deactivated_at IS NULL
 `

@@ -298,7 +298,7 @@ func pipelineVersion(ctx context.Context, tx pgx.Tx, company, version string, lo
 func moduleSnapshot(ctx context.Context, tx pgx.Tx, company, id string) (domain.Definition, error) {
 	module, err := scanModule(tx.QueryRow(ctx, `
 		SELECT `+moduleColumns+` FROM modules WHERE id = $1::text::uuid
-			AND company_id = $2::text::uuid AND authoring_definition IS NOT NULL FOR SHARE`, id, company))
+			AND (company_id = $2::text::uuid OR (platform_template AND published)) AND authoring_definition IS NOT NULL FOR SHARE`, id, company))
 	if errors.Is(err, domain.ErrModuleNotFound) {
 		return domain.Definition{}, &domain.InvalidPipelineError{Reason: fmt.Sprintf("module %s is unavailable to this company", id)}
 	}

@@ -117,10 +117,13 @@ func (p Posting) ValidateForSave() error {
 	if p.SeniorityLevel == "" {
 		return fmt.Errorf("%w: seniority_level is required", ErrInvalidPosting)
 	}
-	if p.EmploymentType == "" {
-		return fmt.Errorf("%w: employment_type is required", ErrInvalidPosting)
+	if p.EmploymentType != "full-time" && p.EmploymentType != "part-time" {
+		return fmt.Errorf("%w: employment_type must be full-time or part-time", ErrInvalidPosting)
 	}
-	if p.WorkMode != nil && *p.WorkMode != "onsite" && *p.WorkMode != "hybrid" && *p.WorkMode != "remote" {
+	if p.WorkMode == nil {
+		return fmt.Errorf("%w: work_mode is required", ErrInvalidPosting)
+	}
+	if *p.WorkMode != "onsite" && *p.WorkMode != "hybrid" && *p.WorkMode != "remote" {
 		return fmt.Errorf("%w: work_mode must be onsite, hybrid, or remote", ErrInvalidPosting)
 	}
 	if len(p.Tags) > 10 {
@@ -135,8 +138,8 @@ func (p Posting) ValidateForSave() error {
 	if p.SalaryMin != nil && p.SalaryMax != nil && *p.SalaryMin > *p.SalaryMax {
 		return fmt.Errorf("%w: salary_min cannot exceed salary_max", ErrInvalidPosting)
 	}
-	if p.OpenPositions != nil && *p.OpenPositions < 1 {
-		return fmt.Errorf("%w: open_positions must be positive", ErrInvalidPosting)
+	if p.OpenPositions == nil || *p.OpenPositions < 1 {
+		return fmt.Errorf("%w: open_positions is required and must be positive", ErrInvalidPosting)
 	}
 	if p.FinalistTarget != nil && *p.FinalistTarget < 1 {
 		return fmt.Errorf("%w: finalist_target must be positive", ErrInvalidPosting)

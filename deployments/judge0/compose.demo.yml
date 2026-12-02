@@ -1,6 +1,12 @@
 services:
   server:
     image: mrkushalsm/judge0@sha256:d60605ad448453ac3754629bc7121d379cf691e0c091aabbc03ff2886b2626b2
+    user: "0:0"
+    cgroup: private
+    entrypoint: ["/bin/bash", "/usr/local/bin/amara-judge0-start"]
+    command: ["./scripts/server"]
+    volumes:
+      - ./start-cgroup-v2.sh:/usr/local/bin/amara-judge0-start:ro
     networks:
       default:
       amara:
@@ -8,6 +14,11 @@ services:
           - judge0-demo
   workers:
     image: mrkushalsm/judge0@sha256:d60605ad448453ac3754629bc7121d379cf691e0c091aabbc03ff2886b2626b2
+    user: "0:0"
+    cgroup: private
+    entrypoint: ["/bin/bash", "/usr/local/bin/amara-judge0-start"]
+    volumes:
+      - ./start-cgroup-v2.sh:/usr/local/bin/amara-judge0-start:ro
 networks:
   amara:
     external: true

@@ -12,6 +12,7 @@ const (
 type AssessmentResult struct {
 	AssessmentID string
 	Status       AssessmentEvaluationStatus
+	Released     bool
 	Score        *int32
 	Outcome      *AssessmentOutcome
 	Feedback     *AssessmentFeedback

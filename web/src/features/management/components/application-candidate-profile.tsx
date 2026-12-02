@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { CandidateDocuments } from "@/features/auth/components/candidate-documents";
 import { resourceId } from "@/shared/lib/api-client";
 import { useApiResource } from "@/shared/lib/use-api-resource";
 import { ApiFeedback, BusyState } from "@/shared/ui/workspace";
@@ -87,6 +88,7 @@ export function ApplicationCandidateProfile({
               </div>
             )}
           </dl>
+          {!value.identityHidden && value.candidateId && <CandidateDocuments candidateId={value.candidateId} />}
           <div className={e.actions}>
             <Link href={`/employer/applications/${resourceId(applicationId)}/scorecard`}>
               Back to application

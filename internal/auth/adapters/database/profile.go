@@ -176,14 +176,16 @@ func (r *ProfileRepository) GetCandidateForCompanyApplication(ctx context.Contex
 	var years pgtype.Int4
 	err = r.pool.QueryRow(ctx, `SELECT
 		COALESCE(pe.anonymous_identifier, md5(a.id::text || ':profile')::uuid)::text,
-		CASE WHEN NOT (COALESCE(p.anonymity_enabled,FALSE) AND r.id IS NULL) AND c.deleted_at IS NULL THEN c.id::text END,
-		CASE WHEN NOT (COALESCE(p.anonymity_enabled,FALSE) AND r.id IS NULL) AND c.deleted_at IS NULL THEN c.name END,
+		CASE WHEN p.id IS NOT NULL AND (NOT COALESCE(p.anonymity_enabled,FALSE) OR r.id IS NOT NULL)
+			AND c.deleted_at IS NULL THEN c.id::text END,
+		CASE WHEN p.id IS NOT NULL AND (NOT COALESCE(p.anonymity_enabled,FALSE) OR r.id IS NOT NULL)
+			AND c.deleted_at IS NULL THEN c.name END,
 		c.biography, c.years_of_experience,
-		CASE WHEN NOT (COALESCE(p.anonymity_enabled,FALSE) AND r.id IS NULL) THEN c.github_profile END,
-		CASE WHEN NOT (COALESCE(p.anonymity_enabled,FALSE) AND r.id IS NULL) THEN c.linkedin_profile END,
-		CASE WHEN NOT (COALESCE(p.anonymity_enabled,FALSE) AND r.id IS NULL) THEN c.portfolio_link END,
+		CASE WHEN p.id IS NOT NULL AND (NOT COALESCE(p.anonymity_enabled,FALSE) OR r.id IS NOT NULL) THEN c.github_profile END,
+		CASE WHEN p.id IS NOT NULL AND (NOT COALESCE(p.anonymity_enabled,FALSE) OR r.id IS NOT NULL) THEN c.linkedin_profile END,
+		CASE WHEN p.id IS NOT NULL AND (NOT COALESCE(p.anonymity_enabled,FALSE) OR r.id IS NOT NULL) THEN c.portfolio_link END,
 		ARRAY(SELECT DISTINCT ca.amara_title FROM candidate_amarat ca WHERE ca.cand_id=c.id ORDER BY ca.amara_title)::text[],
-		COALESCE(p.anonymity_enabled,FALSE) AND r.id IS NULL AS identity_hidden
+		p.id IS NULL OR (COALESCE(p.anonymity_enabled,FALSE) AND r.id IS NULL) AS identity_hidden
 		FROM applications a JOIN candidates c ON c.id=a.cand_id
 		JOIN job_postings j ON j.id=a.posting_id
 		LEFT JOIN pipeline_executions pe ON pe.application_id=a.id

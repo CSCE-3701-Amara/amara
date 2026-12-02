@@ -68,13 +68,84 @@ test("self-serve password reset requests a generic email and redeems the code", 
   ).toBeVisible();
   expect(requestCount).toBe(1);
 
-  await page.goto("/reset-password");
+  await expect(page.getByLabel("Password reset code")).toBeVisible();
+  await expect(page.getByLabel("New password", { exact: true })).toBeVisible();
   await page.getByLabel("Password reset code").fill(code);
   await page.getByLabel("New password", { exact: true }).fill("new-correct-horse");
   await page.getByRole("button", { name: "Update password" }).click();
   await expect(page.getByRole("heading", { name: "Password updated" })).toBeVisible();
   await page.getByRole("button", { name: "Continue to sign-in" }).click();
   await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByRole("button", { name: "Log in to amara" })).toBeVisible();
+});
+
+for (const accountQuery of ["", "?account=company", "?account=interviewer"]) {
+  test(`password reset returns to sign-in on the same URL ${accountQuery}`, async ({ page }) => {
+    await page.route("**/v1/auth/password-reset-requests", (route) =>
+      route.fulfill({ status: 202, json: {} }),
+    );
+    await page.goto(`/login${accountQuery}`);
+    await page.getByLabel("Email", { exact: true }).fill("candidate@example.com");
+    await page.getByRole("button", { name: "Forgot password?" }).click();
+    await page.getByRole("button", { name: "Back to sign-in" }).click();
+    await expect(page.getByRole("button", { name: "Log in to amara" })).toBeVisible();
+
+    await page.getByRole("button", { name: "Forgot password?" }).click();
+    await page.getByRole("button", { name: "Send reset instructions" }).click();
+    await expect(page.getByLabel("Password reset code")).toBeVisible();
+    await page.getByRole("button", { name: "Update password" }).click();
+    await page.getByRole("link", { name: "Back to sign-in" }).click();
+    await expect(page).toHaveURL(`/login${accountQuery}`);
+    await expect(page.getByRole("button", { name: "Log in to amara" })).toBeVisible();
+    await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
+  });
+}
+
+test("direct password reset returns to the sign-in route", async ({ page }) => {
+  await page.goto("/reset-password");
+  await page.getByRole("link", { name: "Back to sign-in" }).click();
+  await expect(page).toHaveURL("/login");
+  await expect(page.getByRole("button", { name: "Log in to amara" })).toBeVisible();
+});
+
+test("password reset remains available directly and allows retrying a rejected code", async ({
+  page,
+}) => {
+  const code = "c".repeat(64);
+  let attempts = 0;
+  await page.route("**/v1/auth/credential-verifications", async (route) => {
+    attempts++;
+    expect(route.request().postDataJSON()).toEqual({
+      code: attempts === 1 ? "b".repeat(64) : code,
+      newPassword: "new-correct-horse",
+    });
+    await route.fulfill(
+      attempts === 1
+        ? {
+            status: 400,
+            json: {
+              code: "invalid_credential_code",
+              detail: "This reset code is invalid or expired.",
+            },
+          }
+        : { status: 204 },
+    );
+  });
+
+  await page.goto("/reset-password");
+  await page.getByRole("button", { name: "Update password" }).click();
+  await expect(page.getByLabel("Password reset code")).toBeFocused();
+  expect(attempts).toBe(0);
+
+  await page.getByLabel("Password reset code").fill("b".repeat(64));
+  await page.getByLabel("New password", { exact: true }).fill("new-correct-horse");
+  await page.getByRole("button", { name: "Update password" }).click();
+  await expect(page.getByText("This reset code is invalid or expired.")).toBeVisible();
+  await expect(page.getByLabel("Password reset code")).toBeFocused();
+  await page.getByLabel("Password reset code").fill(code);
+  await page.getByRole("button", { name: "Update password" }).click();
+  await expect(page.getByRole("heading", { name: "Password updated" })).toBeVisible();
+  expect(attempts).toBe(2);
 });
 
 for (const [role, destination] of [

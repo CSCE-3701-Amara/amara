@@ -2,7 +2,9 @@ package http
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -19,6 +21,7 @@ import (
 type ApplicationTrackingReader interface {
 	List(ctx context.Context, candidateID string, filter domain.ApplicationFilter) (domain.ApplicationPage, error)
 	Get(ctx context.Context, candidateID, applicationID string) (domain.ApplicationDetail, error)
+	Withdraw(ctx context.Context, candidateID, applicationID, reason string) (domain.ApplicationDetail, error)
 }
 
 type ApplicationTrackingHandler struct {
@@ -34,6 +37,7 @@ func (h *ApplicationTrackingHandler) RegisterRoutes(group *gin.RouterGroup) {
 	candidateAuth := authhttp.CandidateAuthWithErrorWriter(h.sessions, writeTrackingError)
 	group.GET("/candidates/me/applications", candidateAuth, h.list)
 	group.GET("/applications/:application_id", candidateAuth, h.get)
+	group.POST("/applications/:application_id/withdrawal", candidateAuth, h.withdraw)
 }
 
 func (h *ApplicationTrackingHandler) list(c *gin.Context) {
@@ -71,6 +75,47 @@ func (h *ApplicationTrackingHandler) get(c *gin.Context) {
 		writeTrackingError(c, http.StatusNotFound, "application_not_found", "The application was not found.")
 	case err != nil:
 		writeTrackingError(c, http.StatusInternalServerError, "application_unavailable", "The application could not be loaded.")
+	default:
+		c.JSON(http.StatusOK, detail)
+	}
+}
+
+func (h *ApplicationTrackingHandler) withdraw(c *gin.Context) {
+	id := c.Param("application_id")
+	var uuid pgtype.UUID
+	if uuid.Scan(id) != nil || !strings.EqualFold(uuid.String(), id) {
+		writeTrackingError(c, http.StatusBadRequest, "invalid_application_id", "id must be a UUID.")
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<10)
+	var request struct {
+		Reason string `json:"reason"`
+	}
+	decoder := json.NewDecoder(c.Request.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&request); err != nil {
+		writeTrackingError(c, http.StatusBadRequest, "invalid_withdrawal_request", "A nonempty reason is required.")
+		return
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); err != io.EOF {
+		writeTrackingError(c, http.StatusBadRequest, "invalid_withdrawal_request", "Provide exactly one JSON object.")
+		return
+	}
+	request.Reason = strings.TrimSpace(request.Reason)
+	if request.Reason == "" || len(request.Reason) > 2000 {
+		writeTrackingError(c, http.StatusBadRequest, "invalid_withdrawal_request", "The reason must contain between 1 and 2000 characters.")
+		return
+	}
+	identity, _ := authhttp.Identity(c)
+	detail, err := h.reader.Withdraw(c.Request.Context(), identity.AccountID, id, request.Reason)
+	switch {
+	case errors.Is(err, domain.ErrApplicationNotFound):
+		writeTrackingError(c, http.StatusNotFound, "application_not_found", "The application was not found.")
+	case errors.Is(err, domain.ErrApplicationWithdrawalConflict):
+		writeTrackingError(c, http.StatusConflict, "application_withdrawal_conflict", "This application can no longer be withdrawn.")
+	case err != nil:
+		writeTrackingError(c, http.StatusInternalServerError, "application_withdrawal_unavailable", "The application could not be withdrawn.")
 	default:
 		c.JSON(http.StatusOK, detail)
 	}

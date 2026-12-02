@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { useAssessmentAIReviews } from "@/features/invw/hooks/use-assessment-ai-reviews";
 import { apiRequest, resourceId } from "@/shared/lib/api-client";
 import { toError, type RequestError } from "@/shared/lib/errors";
 import { useApiResource } from "@/shared/lib/use-api-resource";
@@ -15,13 +16,6 @@ type ReviewedQuestion = {
   response: CodeAnswer | null;
 };
 type Evaluation = { questions: ReviewedQuestion[] };
-type AIReview = {
-  id: string;
-  questionId: string;
-  status: "queued" | "processing" | "completed" | "failed";
-  observations: { criterion: string; evidence: string; suggested_feedback: string }[];
-  lastErrorCode?: string;
-};
 
 export function AssessmentAICodeReview({ attemptId }: { attemptId: string }) {
   const [actionError, setActionError] = useState<Error>();
@@ -38,17 +32,9 @@ export function AssessmentAICodeReview({ attemptId }: { attemptId: string }) {
     () => evaluation.data?.questions.filter((question) => question.format === "code" && question.response?.code) ?? [],
     [evaluation.data],
   );
-  const reviews = useApiResource<{ data: AIReview[] }>(
-    codeQuestions.length ? `/v1/assessment-attempts/${resourceId(attemptId)}/ai-reviews` : null,
+  const reviews = useAssessmentAIReviews(
+    codeQuestions.length ? attemptId : null,
   );
-  const reloadReviews = reviews.reload;
-  const inFlight = reviews.data?.data.some((item) => item.status === "queued" || item.status === "processing") ?? false;
-
-  useEffect(() => {
-    if (!inFlight) return;
-    const timer = window.setTimeout(reloadReviews, 2500);
-    return () => window.clearTimeout(timer);
-  }, [attemptId, inFlight, reviews.data, reloadReviews]);
 
   async function requestReview(questionId: string) {
     if (requestingQuestion) return;

@@ -3,6 +3,7 @@ import { useId } from "react";
 import { resourceId } from "@/shared/lib/api-client";
 import { StatusBadge } from "@/shared/ui/product-ui";
 import type { AssessmentInstance } from "../types/product.types";
+import type { Interview } from "@/shared/lib/contract.types";
 import styles from "./candidate-pipeline.module.css";
 import { assessmentNavigation } from "../lib/assessment-navigation";
 
@@ -20,10 +21,12 @@ export type CandidatePipelineData = {
 export function CandidatePipeline({
   data,
   assessments,
+  interviews,
   applicationId,
 }: {
   data: CandidatePipelineData;
   assessments: AssessmentInstance[];
+  interviews: Interview[];
   applicationId: string;
 }) {
   const arrowId = useId();
@@ -180,6 +183,7 @@ export function CandidatePipeline({
                 {group.map((stage) => {
                   const prerequisites = incoming.get(stage.id)!;
                   const instances = byStage.get(stage.id) ?? [];
+                  const stageInterviews = interviews.filter((interview) => interview.stageId === stage.id);
                   const label =
                     stage.status === "active"
                       ? "Available or in progress"
@@ -226,7 +230,18 @@ export function CandidatePipeline({
                           </div>
                         );
                       })}
-                      {!instances.length && stage.status !== "completed" && (
+                      {stageInterviews.map((interview) => (
+                        <div className={styles.assessment} key={interview.id}>
+                          <span>{interview.status.replaceAll("_", " ")}</span>
+                          {interview.status === "confirmed" && (
+                            <p>{new Date(interview.scheduledStartAt).toLocaleString()}</p>
+                          )}
+                          <Link href={`/candidate/interviews/${resourceId(interview.id)}`}>
+                            {interview.status === "pending_confirmation" ? "Schedule interview" : "View interview details"}
+                          </Link>
+                        </div>
+                      ))}
+                      {!instances.length && !stageInterviews.length && stage.status !== "completed" && (
                         <p>
                           {stage.status === "active"
                             ? "The hiring team will share the next action here."

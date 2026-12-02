@@ -12,6 +12,7 @@ on:
       - "Dockerfile"
       - "docker-compose.yml"
       - "supabase/migrations/**"
+      - "tests/database/**"
       - ".github/workflows/backend-ci.yml"
 
 permissions:
@@ -55,6 +56,11 @@ jobs:
             echo "Applying $migration"
             docker exec -i "$POSTGRES_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 --single-transaction --file=- < "$migration"
           done
+
+      - name: Verify database schema constraints
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: docker exec -i "$POSTGRES_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 --file=- < tests/database/schema_integrity.sql
 
       - name: Unit and PostgreSQL integration tests
         env:

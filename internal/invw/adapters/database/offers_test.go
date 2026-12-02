@@ -74,6 +74,18 @@ func TestOfferOwnershipCapacityAndTransitionsPostgres(t *testing.T) {
 		t.Fatalf("cross-company finalists: %v", err)
 	}
 
+	if _, err := pool.Exec(ctx, `UPDATE job_postings SET open_positions=NULL WHERE id=$1`, posting); err != nil {
+		t.Fatal(err)
+	}
+	_, capacityErr := repo.Create(ctx, issuer, first, request)
+	var unavailable *domain.OfferCapacityUnavailableError
+	if !errors.As(capacityErr, &unavailable) || unavailable.PostingID != posting {
+		t.Fatalf("missing capacity error: %v", capacityErr)
+	}
+	assertApplicationStatus(first, "finalist")
+	if _, err := pool.Exec(ctx, `UPDATE job_postings SET open_positions=1 WHERE id=$1`, posting); err != nil {
+		t.Fatal(err)
+	}
 	offer, err := repo.Create(ctx, issuer, first, request)
 	if err != nil || offer.Status != "pending" || offer.JobTitle != "Engineer" {
 		t.Fatalf("create offer = %+v, %v", offer, err)

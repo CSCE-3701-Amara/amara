@@ -19,11 +19,11 @@ func NewModuleRepository(pool *pgxpool.Pool) *ModuleRepository {
 	return &ModuleRepository{pool: pool}
 }
 
-const moduleColumns = "id::text, company_id::text, copied_from_module_id::text, published, authoring_definition"
+const moduleColumns = "id::text, COALESCE(company_id::text, ''), copied_from_module_id::text, published, authoring_definition, platform_template"
 
 func scanModule(row pgx.Row) (domain.Module, error) {
 	var module domain.Module
-	err := row.Scan(&module.ID, &module.CompanyID, &module.CopiedFrom, &module.Published, &module.Definition)
+	err := row.Scan(&module.ID, &module.CompanyID, &module.CopiedFrom, &module.Published, &module.Definition, &module.Shared)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = domain.ErrModuleNotFound
 	}
@@ -41,7 +41,7 @@ func (r *ModuleRepository) Create(ctx context.Context, company string, d domain.
 func (r *ModuleRepository) Get(ctx context.Context, company, id string) (domain.Module, error) {
 	return scanModule(r.pool.QueryRow(ctx, `
 		SELECT `+moduleColumns+` FROM modules
-		WHERE id = $1::text::uuid AND company_id = $2::text::uuid AND authoring_definition IS NOT NULL`, id, company))
+		WHERE id = $1::text::uuid AND (company_id = $2::text::uuid OR (platform_template AND published)) AND authoring_definition IS NOT NULL`, id, company))
 }
 
 func (r *ModuleRepository) Update(ctx context.Context, company, id string, d domain.Definition) (domain.Module, error) {
@@ -88,18 +88,19 @@ type ModuleSummary struct {
 	Description  string   `json:"description"`
 	Type         string   `json:"type"`
 	Published    bool     `json:"published"`
+	Shared       bool     `json:"shared"`
 	AmaratTitles []string `json:"amaratTitles,omitempty"`
 }
 
 func (r *ModuleRepository) List(ctx context.Context, company string, library bool) ([]ModuleSummary, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT id::text, name, COALESCE(description, ''), type, published,
+		SELECT id::text, name, COALESCE(description, ''), type, published, platform_template,
 			ARRAY(SELECT award->>'name' FROM jsonb_array_elements(
 				COALESCE(NULLIF(authoring_definition->'amarat','null'::jsonb),'[]'::jsonb)) award
 				WHERE award->>'name' <> '')
 		FROM modules
 		WHERE authoring_definition IS NOT NULL AND
-			company_id = $1::text::uuid AND (NOT $2 OR published)
+			(company_id = $1::text::uuid OR (platform_template AND published)) AND (NOT $2 OR published)
 		ORDER BY name, id`, company, library)
 	if err != nil {
 		return nil, err
@@ -108,7 +109,7 @@ func (r *ModuleRepository) List(ctx context.Context, company string, library boo
 	items := make([]ModuleSummary, 0)
 	for rows.Next() {
 		var item ModuleSummary
-		if err := rows.Scan(&item.ID, &item.Name, &item.Description, &item.Type, &item.Published, &item.AmaratTitles); err != nil {
+		if err := rows.Scan(&item.ID, &item.Name, &item.Description, &item.Type, &item.Published, &item.Shared, &item.AmaratTitles); err != nil {
 			return nil, err
 		}
 		items = append(items, item)
@@ -122,7 +123,7 @@ func (r *ModuleRepository) Copy(ctx context.Context, company, id string) (domain
 			published, authoring_definition, copied_from_module_id)
 		SELECT gen_random_uuid(), $2::text::uuid, name, description, type, active_time_limit, completion_window,
 			false, authoring_definition, id
-		FROM modules WHERE id = $1::text::uuid AND company_id = $2::text::uuid AND published AND authoring_definition IS NOT NULL
+		FROM modules WHERE id = $1::text::uuid AND (company_id = $2::text::uuid OR platform_template) AND published AND authoring_definition IS NOT NULL
 		RETURNING `+moduleColumns, id, company))
 }
 
@@ -140,7 +141,7 @@ func listProblems(ctx context.Context, db problemQuerier, company string) ([]dom
 		FROM modules m
 		CROSS JOIN LATERAL jsonb_array_elements(m.authoring_definition->'questions')
 			WITH ORDINALITY AS q(item, position)
-		WHERE m.company_id = $1::text::uuid AND m.published AND q.item->>'format' = 'code'
+		WHERE (m.company_id = $1::text::uuid OR m.platform_template) AND m.published AND q.item->>'format' = 'code'
 		ORDER BY m.id, q.position`, company)
 	if err != nil {
 		return nil, err
