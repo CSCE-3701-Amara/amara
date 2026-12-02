@@ -21,8 +21,8 @@ This subsystem offers the following functionality:
 |-------------|-------------|------------------|------|
 | FR-AUTH-001 | The system **SHALL** create the account when all validations succeed. | UC-AUTH-001, UC-AUTH-002, UC-AUTH-013 | TBD |
 | FR-AUTH-002 | The system **SHALL** create an authenticated session upon successful login. | UC-AUTH-003 | TBD |
-| FR-AUTH-003 | The system **SHALL** display an appropriate error message when authentication, validation, or verification fail. | UC-AUTH-001, UC-AUTH-002, UC-AUTH-003, UC-AUTH-004, UC-AUTH-005, UC-AUTH-006, UC-AUTH-007, UC-AUTH-008, UC-AUTH-009, UC-AUTH-010, UC-AUTH-011, UC-AUTH-012, UC-AUTH-013, UC-AUTH-014, UC-AUTH-015, UC-AUTH-016, UC-AUTH-017, UC-AUTH-018 | TBD |
-| FR-AUTH-004 | The system **SHALL** implement a Role-Based Access Control (RBAC) system to avoid unauthorized access to resources and services. | UC-AUTH-003 to UC-AUTH-018 | TBD |
+| FR-AUTH-003 | The system **SHALL** display an appropriate error message when authentication, validation, or verification fail. | UC-AUTH-001, UC-AUTH-002, UC-AUTH-003, UC-AUTH-004, UC-AUTH-005, UC-AUTH-006, UC-AUTH-007, UC-AUTH-008, UC-AUTH-010, UC-AUTH-011, UC-AUTH-012, UC-AUTH-013, UC-AUTH-014, UC-AUTH-015, UC-AUTH-016, UC-AUTH-017, UC-AUTH-018 | TBD |
+| FR-AUTH-004 | The system **SHALL** implement a Role-Based Access Control (RBAC) system to avoid unauthorized access to resources and services. | UC-AUTH-003–008, UC-AUTH-010–018 | TBD |
 | FR-AUTH-005 | The system **SHALL** validate passwords according to the defined password policy. | UC-AUTH-001, UC-AUTH-010, UC-AUTH-013 | TBD |
 | FR-AUTH-006 | The system **SHALL** allow all users, including interviewers, to log out at any time, upon which their authenticated session **SHALL** be terminated. | UC-AUTH-011 | TBD |
 | FR-AUTH-007 | The system **SHOULD** allow all user accounts to set up MFA. | UC-AUTH-001, UC-AUTH-003 | TBD |
@@ -45,8 +45,7 @@ This subsystem offers the following functionality:
 |     ID      | Requirement | Related Use Case(s) | Jira |
 |-------------|-------------|------------------|------|
 | FR-AUTH-013 | The system **SHALL** record valid company account creation requests as pending manual review and retain the submitted company details and requester contact information for administrators. | UC-AUTH-002 | TBD |
-| FR-AUTH-014 | The system **SHALL** require an authorized system admin to manually verify the company information using reliable sources, such as an official registry where available, and accept or reject the request. | UC-AUTH-002, UC-AUTH-015 | TBD |
-| FR-AUTH-015 | The system **SHOULD** verify the identity of the person requesting to create a company account to avoid impersonation. | UC-AUTH-002 | TBD |
+| FR-AUTH-014 | The system **SHALL** require an authorized administrator to confirm manual identity verification and accept or reject the company request. | UC-AUTH-002, UC-AUTH-015 | TBD |
 
 #### 5.1.3.5 Candidate and Interviewer Login
 |     ID      | Requirement | Related Use Case(s) | Jira |
@@ -60,13 +59,11 @@ This subsystem offers the following functionality:
 |-------------|-------------|------------------|------|
 | FR-AUTH-019 | The system **SHALL** allow hiring managers to log in only using MFA. | UC-AUTH-003 | TBD |
 
-#### 5.1.3.7 Reporting and Rating
+#### 5.1.3.7 Trust Reporting
 |     ID      | Requirement | Related Use Case(s) | Jira |
 |-------------|-------------|------------------|------|
 | FR-AUTH-020 | The system **SHOULD** allow candidates to report fake companies to system admins. | UC-AUTH-004 | TBD |
 | FR-AUTH-021 | The system **SHOULD** allow companies to report fake candidates to system admins. | UC-AUTH-004 | TBD |
-| FR-AUTH-022 | The system **COULD** allow candidates to rate the companies being tested by. | UC-AUTH-009 | TBD |
-| FR-AUTH-023 | The system **COULD** allow companies to rate the candidates they test. | UC-AUTH-009 | TBD |
 
 #### 5.1.3.8 Profile Management
 |     ID      | Requirement | Related Use Case(s) | Jira |
@@ -76,7 +73,6 @@ This subsystem offers the following functionality:
 | FR-AUTH-026 | The system **SHOULD** allow candidates to share their profiles via links/QR codes. | UC-AUTH-007 | TBD |
 | FR-AUTH-027 | The system **SHOULD** allow users to reset their passwords. | UC-AUTH-010, UC-AUTH-013 | TBD |
 | FR-AUTH-028 | The system **SHALL** provide a public company profile page that shows the information related to the company and their job postings. | UC-AUTH-012, UC-AUTH-018 | TBD |
-| FR-AUTH-029 | The system **COULD** allow candidates to set job preferences that the system can use to recommend job positions. | UC-AUTH-005 | TBD |
 
 #### 5.1.3.9 Account Activation
 |     ID      | Requirement | Related Use Case(s) | Jira |

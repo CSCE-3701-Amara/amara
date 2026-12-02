@@ -50,7 +50,6 @@ internal/integration/
 ├── email/
 ├── llm/
 ├── meetings/
-├── storage/
 └── doc.go
 ```
 
@@ -72,7 +71,9 @@ internal/integration/
 `cmd/api/main.go` and `cmd/worker/main.go` load validated configuration,
 create the logger, initialize the shared `database.Service` (fail fast on
 unreachability), and run until a signal arrives. The API then starts its HTTP
-server; the worker currently has no queue consumption and exits after shutdown.
+server. The worker polls PostgreSQL for assessment release and grading,
+notification delivery and deadlines, retention cleanup, and configured Google
+Calendar booking and AI review tasks.
 
 - `platform/config/config.go` reads process environment variables. Infisical
   injects secrets before startup; the API does not load `.env` files.

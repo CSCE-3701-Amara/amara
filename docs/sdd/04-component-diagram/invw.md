@@ -1,10 +1,12 @@
 ## INVW — Pipeline & Interviews & Tests
 
-### Component view
+### Original logical design
 
 ![Figure 1. INVW components and dependencies](../img/05-epic-INVW.png)
 
 Figure 1. INVW logical components and dependencies. [PlantUML source](../src/05-epic-INVW.puml).
+
+The figure records the original design. The following responsibilities describe the current workflow.
 
 ### Components and responsibilities
 
@@ -39,4 +41,4 @@ INVW combines related workflow operations in one bounded module because assessme
 
 ### Related SRS use cases
 
-Pipeline, assessment, interview, and advancement: `UC-INVW-001`–`UC-INVW-010`; optional/future cases: `UC-INVW-011`–`UC-INVW-013`; Candidate progress and Amara cases: `UC-INVW-014`–`UC-INVW-016`; finalist/offer flow: `UC-INVW-017`. See [`docs/srs/04-use-cases.md`](../../srs/04-use-cases.md) and [`docs/srs/05-functional/invw.md`](../../srs/05-functional/invw.md).
+Pipeline, assessment, interview, and advancement: `UC-INVW-001`–`UC-INVW-010`; Candidate progress and Amara cases: `UC-INVW-014`–`UC-INVW-016`; finalist/offer flow: `UC-INVW-017`; AI assistance: `UC-INVW-018`–`UC-INVW-019`. See [`docs/srs/04-use-cases.md`](../../srs/04-use-cases.md) and [`docs/srs/05-functional/invw.md`](../../srs/05-functional/invw.md).

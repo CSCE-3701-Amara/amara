@@ -38,9 +38,9 @@ Make time-sensitive candidate, interviewer, and employer work visible in the pro
 ## Implementation boundaries
 - Reuse the existing 15-second worker and SMTP configuration. The posting archiver also runs from the worker, so application closing dates do not depend on a user opening the feed.
 - Require HTTPS for `WEB_APP_URL` in staging and production so email actions always point to the secure workspace.
-- Add migrations for the notification outbox, indexes, and row-level access controls, then wire the repository, authenticated API, worker schedules, and shared workspace inbox UI.
+- PostgreSQL stores the notification outbox and delivery history. Authorized API routes supply the workspace inbox, and the worker processes due reminders and email deliveries.
 - Reuse existing pipeline attempt deadlines and live-interview schedule/assignment records. Do not introduce per-user preferences, SMS, push, or a second provider in this release.
-- Validate with formatting, SQL/OpenAPI review, and targeted static checks. Automated tests are intentionally not run in this implementation session.
+- The [integration verification report](integration-verification-2026-12-02.md) records the scope of the automated checks and limits of provider verification.
 
 ## Acceptance criteria
 - Every due reminder is created once and is scoped to its intended account; read state is private to that account.

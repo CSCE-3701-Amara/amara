@@ -1,5 +1,7 @@
 # Codebase audit — 9 November 2026
 
+> Historical audit snapshot. See the [current scope](../srs/09-scope-feasibility.md) and [December 2 verification](../integration-verification-2026-12-02.md) for the later checkout.
+
 **Verdict: REQUEST CHANGES before production release.** Sixteen confirmed issues were fixed. The remaining defects and verification limits below prevent a clean release recommendation. Passing checks do not establish that the project is bug-free.
 
 The checkout was clean at the start. No existing user changes were overwritten. No functionality was removed, no production data or credentials were used, and no remote migrations, deployment, or commits were performed.

@@ -54,7 +54,7 @@ This is a working register of important requirements, design, and verification w
 
 ## 4. Deferred product decisions
 
-- Confirm which optional capabilities are included in the current release, such as social login, AI-assisted generation/feedback, recommendations, and long-term multi-person or cheating-detection use cases.
+- See the [current scope](09-scope-feasibility.md) for implemented social sign-in and development AI assistance. Product extensions are tracked in [future directions](../future-directions.md).
 - Confirm whether regional deployments beyond Egypt are in scope after T1; no production multi-region topology is specified yet.
 - Confirm any commercial/pricing model if it is in the product scope. The NFR cloud-spend limit is an engineering budget constraint, not a user pricing decision.
 

@@ -1,10 +1,12 @@
 ## AUTH — Accounts, Identity & Trust
 
-### Component view
+### Original logical design
 
 ![Figure 1. AUTH components and dependencies](../img/04-epic-AUTH.png)
 
 Figure 1. AUTH logical components and dependencies. [PlantUML source](../src/04-epic-AUTH.puml).
+
+The figure records the original design. The following responsibilities describe the current workflow.
 
 ### Components and responsibilities
 
@@ -12,7 +14,7 @@ Figure 1. AUTH logical components and dependencies. [PlantUML source](../src/04-
 |---|---|
 | Registration Service | Validates Candidate, Interviewer, and Hiring Manager registration commands and starts activation/verification flows. |
 | Account Activation | Verifies activation codes and controls whether an account can sign in. |
-| Company Registration & Verification | Stores company registration requests and coordinates official-registry and admin review. |
+| Company Registration & Verification | Stores company registration requests and records manual administrative decisions. |
 | Authentication & Session Manager | Authenticates direct/social-login credentials and establishes sessions with role and company context. |
 | MFA Manager | Manages optional account MFA and the mandatory Hiring Manager/Interviewer rules in AUTH. |
 | Password Manager | Applies the password policy, reset workflow, and session invalidation on credential change. |
@@ -29,7 +31,7 @@ Figure 1. AUTH logical components and dependencies. [PlantUML source](../src/04-
 ### Interactions and decisions
 
 - Registration, activation, password reset, and notification messages are commands/events handled by AUTH and its worker-facing adapters. Email delivery failures do not roll back a committed account or reset state.
-- Company checks use the registry adapter and may be completed through the admin review path when needed. A failed/unavailable registry check is not treated as proof that a company is verified.
+- Administrators review the submitted company and requester information and confirm manual identity verification before approval.
 - Login produces identity, role, activation state, and company context. The shared access-control contract is consumed by CAND, JOB, INVW, and ANA; company-scoped data access is enforced by the receiving module as well as the shared policy.
 - Hiring Managers must use MFA; Interviewer login enforces the interviewer MFA requirement. These AUTH rules are the source of truth rather than duplicating MFA policy in other epics.
 - Administrative actions against postings, tests, or other epic-owned entities are delegated through the owning module's operation so AUTH does not become a cross-epic table writer.

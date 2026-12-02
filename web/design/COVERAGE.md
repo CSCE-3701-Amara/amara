@@ -1,5 +1,7 @@
 # Full-file Figma coverage
 
+> Historical audit snapshot. See the [current scope](../../docs/srs/09-scope-feasibility.md) and [December 2 verification](../../docs/integration-verification-2026-12-02.md) for the later checkout.
+
 **Inventory verified; implementation and live API verification remain incomplete.**
 
 All five pages enumerated recursively through Figma MCP on 2026-11-07, including dialog collection children.

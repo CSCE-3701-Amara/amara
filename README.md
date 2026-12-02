@@ -1,6 +1,8 @@
 # Amara
 
-Amara's backend is a Go modular monolith using Gin. Business modules live under
+Amara is a hiring platform with a Next.js web client and a Go/Gin backend. See the [documentation guide](docs/README.md) for current scope and future directions.
+
+The backend is a modular monolith. Business modules live under
 `internal/`; shared HTTP, configuration, and logging code lives under
 `internal/platform/`. See [backend module boundaries](internal/README.md).
 
@@ -53,9 +55,7 @@ infisical run --env=dev --path=/backend -- docker compose up
 ```
 
 `docker-compose.yml` interpolates consuming variables from the injected
-environment (for example `DATABASE_URL: ${DATABASE_URL}`); a local `.env` file
-stays non-secret. Future provider integrations add their variables to the
-same environment block.
+environment (for example `DATABASE_URL: ${DATABASE_URL}`); a local `.env` file, if used, stays non-secret.
 
 For the Google Calendar/Meet and SMTP localhost walkthrough, including the
 development OAuth callback and real booking checks, see
@@ -64,7 +64,7 @@ development OAuth callback and real booking checks, see
 ## AI assessment assistance (local demo)
 
 AI assistance is disabled by default and only starts when `APP_ENV=development`.
-It uses Gemini 3.8 Flash for behavioral question drafts, coding-question
+Its default model ID is `gemini-3.5-flash-lite`. AI assistance supports behavioral question drafts, coding-question
 recommendations, response-review suggestions, and complete pipeline graph
 drafts. The pipeline editor’s “Create pipeline with AI” button creates and saves
 an unpublished graph using the job listing and shared starter assessments.
@@ -77,11 +77,9 @@ and 18 behavioral starters as shared, read-only assessment modules. Companies ca
 use these modules directly or copy them into their workspace; company-private
 modules remain isolated. The shared catalog also supplies the coding problem library.
 
-Google's unpaid Gemini tier may use submitted prompts and responses to improve
-its products. Because this project requires a no-training processor, enable this
-integration only with a Google AI Studio project that has billing activated so
-the paid-service data terms apply. The explicit configuration confirmation
-below is required before either the API or worker will start AI assistance.
+The API and worker require the operator to confirm paid data processing before
+enabling Gemini. Use a billing-enabled Google AI Studio project when setting the
+confirmation below.
 Use synthetic candidate answers for local verification. The candidate response
 review feature also requires each candidate to opt in before starting the
 assessment.
@@ -178,7 +176,7 @@ Hiring managers can download an evaluation PDF from the application scorecard
 after submitted coding attempts have been scored. If an attempt exceeds the
 integrity threshold, the review must be marked complete before export. The PDF
 uses the anonymous candidate reference until the pipeline's identity reveal.
-Behavioral scoring appears as unavailable until its separate data source ships.
+The PDF includes technical and available integrity data.
 
 The report routes require the analytics scorecard, execution, integrity, and
 report notification migrations. If rendering fails, Amara retries up to three
@@ -203,7 +201,7 @@ the owner deletes the upload or the account is deleted.
 
 ## Configuration
 
-[.env.example](.env.example) lists non-secret settings and development values.
+The table below lists common settings. See [Compose](docker-compose.yml) for the settings passed to the containers.
 Defaults apply when a variable is absent; invalid values fail startup.
 An explicitly empty origin or proxy list disables that feature.
 
@@ -218,7 +216,7 @@ An explicitly empty origin or proxy list disables that feature.
 | `HTTP_IDLE_TIMEOUT` | `60s` | Keep-alive idle timeout |
 | `HTTP_SHUTDOWN_TIMEOUT` | `10s` | Time allowed to drain requests after SIGINT or SIGTERM |
 | `GEMINI_TIMEOUT` | `45s` | Gemini request deadline, configurable from `1s` to `60s` |
-| `CORS_ALLOWED_ORIGINS` | Local Vite origins in development | Comma-separated exact HTTP(S) origins; empty by default in other environments |
+| `CORS_ALLOWED_ORIGINS` | Local port 5173 origins in development | Comma-separated exact HTTP(S) origins; empty by default in other environments |
 | `HTTP_TRUSTED_PROXIES` | Empty | Comma-separated trusted proxy IP addresses or CIDR ranges |
 | `DATABASE_URL` | Required | PostgreSQL connection string; secrets arrive through Infisical. Use the Supavisor session pooler URL for local runs |
 | `JUDGE0_URL` | Optional | Judge0 CE base URL. Set on the worker to enable automatic code grading |
@@ -345,9 +343,9 @@ same credentials with the MFA code delivered to that email.
 Candidates can opt in separately for each active coding attempt. The service
 accepts only event timestamps, event kinds, and paste sizes. Paste sizes are
 measured in UTF-16 code units and capped at 65,536. It associates
-events with the authenticated candidate's attempt. The browser retains pending
-events in memory during a connection interruption and retries while the
-workspace is open. Disabling telemetry deletes stored events for that attempt.
+events with the authenticated candidate's attempt. The browser queues pending events in memory and uses browser storage when
+available to restore the queue after reload. It retries while the workspace
+is open. Disabling telemetry deletes stored events for that attempt.
 
 Raw events expire seven days after receipt. The worker sweeps expired data
 hourly and removes expired consent records. Raw events are available to the
