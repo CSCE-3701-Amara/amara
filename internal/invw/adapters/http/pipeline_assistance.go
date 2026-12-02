@@ -2,6 +2,7 @@ package http
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -71,6 +72,7 @@ func (h *PipelineHandler) draftGraphWithAI(c *gin.Context) {
 	}
 	modules, err := h.modules.List(c.Request.Context(), identity.CompanyID, false)
 	if err != nil {
+		slog.ErrorContext(c.Request.Context(), "AI pipeline module catalog failed", "error", err)
 		writeError(c, http.StatusInternalServerError, "module_catalog_unavailable", "Assessment modules could not be loaded for the AI draft.")
 		return
 	}
@@ -106,6 +108,11 @@ func (h *PipelineHandler) draftGraphWithAI(c *gin.Context) {
 	}
 	proposal, err := h.assistance.DraftPipeline(c.Request.Context(), request)
 	if err != nil {
+		slog.ErrorContext(c.Request.Context(), "AI pipeline drafting failed", "error", err)
+		if errors.Is(err, ports.ErrAssistanceQuotaExceeded) {
+			writeError(c, http.StatusServiceUnavailable, "ai_quota_exhausted", "The AI provider's request quota has been reached. Wait for the quota to reset or ask your administrator to check the AI project's billing and quota. Your current graph was not changed.")
+			return
+		}
 		writeError(c, http.StatusServiceUnavailable, "ai_assistance_unavailable", "AI could not draft the pipeline right now. Your current graph was not changed.")
 		return
 	}

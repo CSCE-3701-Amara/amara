@@ -40,10 +40,16 @@ func TestApplicationTrackingPostgres(t *testing.T) {
 		VALUES ('00000000-0000-0000-0000-000000000040', '00000000-0000-0000-0000-000000000021', true, 'finalist');
 		INSERT INTO pipeline_versions (id, version_number, pipeline_id)
 		VALUES ('00000000-0000-0000-0000-000000000041', 1, '00000000-0000-0000-0000-000000000040');
+		INSERT INTO pipeline_stages (id, version_id, name, module_type, stage_order, advancement_rule)
+		VALUES ('00000000-0000-0000-0000-000000000061', '00000000-0000-0000-0000-000000000041', 'Active stage', 'assessment', 1, 'completion'),
+		       ('00000000-0000-0000-0000-000000000062', '00000000-0000-0000-0000-000000000041', 'Completed stage', 'assessment', 2, 'completion');
 		INSERT INTO pipeline_executions (id, application_id, pipeline_version_id, status, rejection_feedback, feedback_released_at)
 		VALUES
 		('00000000-0000-0000-0000-000000000051', '00000000-0000-0000-0000-000000000031', '00000000-0000-0000-0000-000000000041', 'rejected', '{"summary":"Try again"}', now() + interval '1 hour'),
 		('00000000-0000-0000-0000-000000000052', '00000000-0000-0000-0000-000000000032', '00000000-0000-0000-0000-000000000041', 'active', NULL, NULL);
+		INSERT INTO stage_executions (id, pipeline_execution_id, stage_id, status)
+		VALUES ('00000000-0000-0000-0000-000000000071', '00000000-0000-0000-0000-000000000052', '00000000-0000-0000-0000-000000000061', 'in_progress'),
+		       ('00000000-0000-0000-0000-000000000072', '00000000-0000-0000-0000-000000000052', '00000000-0000-0000-0000-000000000062', 'passed');
 	`)
 	if err != nil {
 		t.Fatal(err)
@@ -92,5 +98,66 @@ func TestApplicationTrackingPostgres(t *testing.T) {
 	if err != nil || detail.FinalFeedback == nil || *detail.FinalFeedback != "Private until released" ||
 		!strings.Contains(string(detail.RejectionFeedback), "Try again") {
 		t.Fatalf("detail after release: %+v, %v", detail, err)
+	}
+
+	if _, err := repo.Withdraw(ctx, candidate, rejected, "This application is already complete."); !errors.Is(err, domain.ErrApplicationWithdrawalConflict) {
+		t.Fatalf("completed application withdrawal error = %v, want conflict", err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO offers(id,application_id,job_title,compensation_summary,
+		proposed_start_date,response_deadline,status,response,responded_at)
+		VALUES(gen_random_uuid(),'00000000-0000-0000-0000-000000000034','Role','Terms',
+			current_date,now()+interval '1 day','accepted','accepted',now())`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO offers(id,application_id,job_title,compensation_summary,
+		proposed_start_date,response_deadline)
+		VALUES('00000000-0000-0000-0000-000000000080','00000000-0000-0000-0000-000000000032','Role','Terms',
+			current_date,now()+interval '1 day')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.Withdraw(ctx, other, "00000000-0000-0000-0000-000000000034", "Accepted another role."); !errors.Is(err, domain.ErrApplicationWithdrawalConflict) {
+		t.Fatalf("accepted-offer application withdrawal error = %v, want conflict", err)
+	}
+	withdrawn, err := repo.Withdraw(ctx, candidate, "00000000-0000-0000-0000-000000000032", "Accepted another role.")
+	if err != nil || withdrawn.Status != "withdrawn" || !withdrawn.Closed || withdrawn.WithdrawnAt == nil {
+		t.Fatalf("withdraw application: %+v, %v", withdrawn, err)
+	}
+	var appStatus, reason, executionStatus, activeStageStatus, completedStageStatus, offerStatus string
+	var offerWithdrawnAt *time.Time
+	err = pool.QueryRow(ctx, `SELECT a.status, a.withdrawal_reason, pe.status,
+		(SELECT status FROM stage_executions WHERE id = '00000000-0000-0000-0000-000000000071'),
+		(SELECT status FROM stage_executions WHERE id = '00000000-0000-0000-0000-000000000072'),
+		o.status, o.withdrawn_at
+		FROM applications a JOIN pipeline_executions pe ON pe.application_id = a.id
+		JOIN offers o ON o.application_id = a.id
+		WHERE a.id = '00000000-0000-0000-0000-000000000032'`).Scan(
+		&appStatus, &reason, &executionStatus, &activeStageStatus, &completedStageStatus, &offerStatus, &offerWithdrawnAt)
+	if err != nil || appStatus != "withdrawn" || reason != "Accepted another role." || executionStatus != "withdrawn" ||
+		activeStageStatus != "cancelled" || completedStageStatus != "passed" ||
+		offerStatus != "withdrawn" || offerWithdrawnAt == nil {
+		t.Fatalf("withdrawal persistence = %q, %q, %q, stages %q/%q, offer %q at %v, %v",
+			appStatus, reason, executionStatus, activeStageStatus, completedStageStatus, offerStatus, offerWithdrawnAt, err)
+	}
+	if _, err := repo.Withdraw(ctx, other, "00000000-0000-0000-0000-000000000032", "Not the owner."); !errors.Is(err, domain.ErrApplicationNotFound) {
+		t.Fatalf("cross-candidate withdrawal error = %v, want not found", err)
+	}
+
+	// Withdrawal must also close a company-ban-suspended pipeline so it cannot
+	// resume when the company is reinstated.
+	if _, err := pool.Exec(ctx, `UPDATE applications SET status='admitted',withdrawn_at=NULL,withdrawal_reason=NULL
+ WHERE id='00000000-0000-0000-0000-000000000032';
+ UPDATE pipeline_executions SET status='suspended',completed_at=NULL WHERE id='00000000-0000-0000-0000-000000000052';
+ UPDATE stage_executions SET status='in_progress',completed_at=NULL WHERE id='00000000-0000-0000-0000-000000000071';`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.Withdraw(ctx, candidate, "00000000-0000-0000-0000-000000000032", "No longer interested."); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT pe.status,se.status FROM pipeline_executions pe
+ JOIN stage_executions se ON se.pipeline_execution_id=pe.id WHERE se.id='00000000-0000-0000-0000-000000000071'`).Scan(&executionStatus, &activeStageStatus); err != nil {
+		t.Fatal(err)
+	}
+	if executionStatus != "withdrawn" || activeStageStatus != "cancelled" {
+		t.Fatalf("suspended pipeline was not closed: %s/%s", executionStatus, activeStageStatus)
 	}
 }

@@ -171,11 +171,11 @@ paths:
       summary: Create an authenticated session
       operationId: createSession
       description: System administrators are provisioned by an operator and sign in with email MFA.
-        Approved company accounts also require MFA for each new session, using an enrolled authenticator
+        Approved company accounts and interviewers also require MFA for each new session, using an enrolled authenticator
         or an emailed one-time code. For email MFA, submitting valid credentials without mfaCode starts
         the challenge and returns 403 with code email_mfa_required. Submit the same credentials with the
-        received code as mfaCode to create the session. Interviewers receiving mfa_required complete
-        interviewer MFA enrollment before signing in.
+        received code as mfaCode to create the session. Accounts with an enabled authenticator must
+        use its code; email MFA does not bypass an enrolled authenticator.
       tags:
         - Auth
       requestBody:
@@ -261,8 +261,12 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -573,7 +577,7 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
     post:
-      summary: Upload one private PDF or DOCX supporting document
+      summary: Upload one PDF or DOCX supporting document
       operationId: uploadSupportingDocument
       tags: [Auth]
       security:
@@ -587,13 +591,18 @@ paths:
               additionalProperties: false
               required: [document]
               properties:
+                visibility:
+                  type: string
+                  enum: [company_only, company_and_interviewers, public]
+                  default: company_only
+                  description: Company accounts select document privacy; candidate documents are always public regardless of this field. Team access is limited to active interviewers in the same company.
                 document:
                   type: string
                   format: binary
                   description: One PDF or DOCX file, no larger than 10 MiB.
       responses:
         '201':
-          description: The document is stored privately for the authenticated account.
+          description: Candidate documents are always public. Company documents use selected privacy (company-only by default); interviewer documents remain private.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/SupportingDocument' }
@@ -643,6 +652,33 @@ paths:
           $ref: '#/components/responses/UnprocessableContent'
         '500':
           $ref: '#/components/responses/InternalServerError'
+    patch:
+      summary: Change privacy of a company document owned by the signed-in company
+      operationId: updateSupportingDocumentVisibility
+      tags: [Auth]
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [visibility]
+              properties:
+                visibility: { type: string, enum: [company_only, company_and_interviewers, public] }
+      responses:
+        '200':
+          description: Updated document metadata
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SupportingDocument' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
     delete:
       summary: Delete an owned supporting document
       operationId: deleteSupportingDocument
@@ -660,6 +696,170 @@ paths:
           $ref: '#/components/responses/UnprocessableContent'
         '500':
           $ref: '#/components/responses/InternalServerError'
+
+  /v1/candidates/{candidateId}/documents:
+    parameters:
+      - name: candidateId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      summary: List public candidate documents
+      description: Public documents uploaded by an active candidate. No session is required.
+      operationId: listCandidateDocuments
+      tags: [Auth]
+      security: []
+      responses:
+        '200':
+          description: Public document metadata without document contents.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/SupportingDocument' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /v1/candidates/{candidateId}/documents/{documentId}:
+    parameters:
+      - name: candidateId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: documentId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      summary: Download public candidate documents
+      description: Public documents uploaded by an active candidate. No session is required.
+      operationId: downloadCandidateDocumentsFile
+      tags: [Auth]
+      security: []
+      responses:
+        '200':
+          description: Public file served as an attachment with nosniff and no-store headers.
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+            application/vnd.openxmlformats-officedocument.wordprocessingml.document:
+              schema: { type: string, format: binary }
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /v1/candidates/shared/{token}/documents:
+    parameters:
+      - name: token
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      summary: List public candidate documents
+      description: Public documents on an active shared candidate profile. No session is required. Revoking the profile token disables this route.
+      operationId: listSharedCandidateDocuments
+      tags: [Auth]
+      security: []
+      responses:
+        '200':
+          description: Public document metadata without document contents.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/SupportingDocument' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /v1/candidates/shared/{token}/documents/{documentId}:
+    parameters:
+      - name: token
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: documentId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      summary: Download public candidate documents
+      description: Public documents on an active shared candidate profile. No session is required. Revoking the profile token disables this route.
+      operationId: downloadSharedCandidateDocumentsFile
+      tags: [Auth]
+      security: []
+      responses:
+        '200':
+          description: Public file served as an attachment with nosniff and no-store headers.
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+            application/vnd.openxmlformats-officedocument.wordprocessingml.document:
+              schema: { type: string, format: binary }
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /v1/companies/{companyId}/documents:
+    parameters:
+      - name: companyId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      summary: List company documents accessible to the viewer
+      description: Anonymous viewers see public documents of active approved companies. Active interviewers in the company also see team documents. The owning company sees all its documents.
+      operationId: listCompanyDocuments
+      tags: [Auth]
+      security:
+        - {}
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Accessible document metadata, never document contents
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/SupportingDocument' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/companies/{companyId}/documents/{documentId}:
+    parameters:
+      - name: companyId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: documentId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      summary: Download a company document permitted by its privacy setting
+      operationId: downloadCompanyDocument
+      tags: [Auth]
+      security:
+        - {}
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Authorized document bytes with attachment and nosniff headers; never cached.
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+            application/vnd.openxmlformats-officedocument.wordprocessingml.document:
+              schema: { type: string, format: binary }
+        '404':
+          $ref: '#/components/responses/NotFound'
 
   /v1/auth/documents/{documentId}/extract:
     parameters:
@@ -1799,6 +1999,42 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /v1/companies/me/interviewer-code:
+    post:
+      summary: Create or replace the company interviewer invitation code
+      operationId: createCompanyInterviewerCode
+      tags:
+        - Companies
+      description: >-
+        Active approved companies can generate a reusable interviewer sign-up code.
+        Only the digest is stored; the raw code is returned once and must be shared privately.
+        A new code immediately replaces the previous code without changing existing accounts.
+        Interviewers submit it as companySecret during registration to join this company.
+      x-implementation-status: implemented
+      security:
+        - SessionCookie: []
+      responses:
+        '201':
+          description: Invitation code created. This response must not be cached.
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code]
+                properties:
+                  code:
+                    type: string
+                    description: Company invitation code used as companySecret during interviewer registration.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /v1/companies/me/interviewers:
     get:
       summary: List interviewers associated with the company
@@ -1843,9 +2079,9 @@ paths:
       operationId: getCompanyCandidateApplicationProfile
       tags: [Companies]
       description: |
-        Returns only professional profile fields. Identity values remain omitted until the application has
-        an authorized identity reveal; anonymousIdentifier is available before reveal and identityHidden
-        tells the client whether the identity is still masked.
+        Returns only professional profile fields. Identity values remain omitted until a configured pipeline
+        policy authorizes release or its configured reveal point is reached; anonymousIdentifier is available
+        before reveal and identityHidden tells the client whether the identity is still masked.
       security:
         - SessionCookie: []
       responses:
@@ -2462,8 +2698,10 @@ paths:
       tags: [Jobs]
       description: |
         Requires a valid amara_session cookie for a candidate account. Returns
-        published, nondeleted postings whose application window is open and
-        whose application cap has not been reached, ordered
+        published, nondeleted postings whose deadline has not passed and
+        whose application cap has not been reached, including postings with
+        a future application opening time. Applications remain blocked until
+        the opening time. Results are ordered
         by published_at descending, then id descending. Expired postings are
         archived before loading the feed. String filters are trimmed; blank
         strings are ignored. This existing endpoint uses cursor pagination and
@@ -4593,12 +4831,15 @@ paths:
       operationId: listJobApplications
       tags:
         - Applications
-      description: The owning company's hiring manager can review saved screening outcomes. The list uses
-        application reference numbers and omits candidate identity and profile data.
+      description: The owning company's hiring manager can review saved screening outcomes. Candidate identity
+        is hidden until a configured policy allows release or the server records the configured reveal point.
+        Profile data remains available through the separately authorized candidate-profile endpoint.
       x-implementation-status: implemented
       x-erd-entities:
         - APPLICATIONS
         - PIPELINE_EXECUTIONS
+        - IDENTITY_REVEAL_RECORDS
+        - CANDIDATES
       security:
         - SessionCookie: []
       parameters:
@@ -4680,12 +4921,13 @@ paths:
         - Applications
       description: Authenticated candidate only; records must belong to that candidate. Derive identity from
         the session. Atomically mark the application withdrawn and cancel active execution work without deleting
-        completed results. Reject incompatible terminal or accepted-offer states with 409.
-      x-implementation-status: planned
+        completed results, and withdraw pending offers. Reject incompatible terminal or accepted-offer states with 409.
+      x-implementation-status: implemented
       x-erd-entities:
         - APPLICATIONS
         - PIPELINE_EXECUTIONS
         - STAGE_EXECUTIONS
+        - OFFERS
       security:
         - SessionCookie: []
       requestBody:
@@ -5392,18 +5634,20 @@ paths:
       operationId: getApplicationScorecard
       tags:
         - Pipeline execution
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain. Apply pipeline anonymity before identity reveal. Omit candidate
+      description: Owning-company Hiring Manager only; validate ownership through the resource relationship chain.
+        Apply pipeline anonymity before identity reveal. Omit candidate
         identity/contact/profile links until reveal; never include private interviewer notes or other candidates'
         data in candidate responses. Scores and percentiles are based on completed authorized stages. Generated
         insights are labeled and cannot determine advancement.
-      x-implementation-status: planned
+      x-implementation-status: implemented
       x-erd-entities:
         - APPLICATIONS
         - PIPELINE_EXECUTIONS
         - STAGE_EXECUTIONS
         - ASSESSMENT_RESULTS
         - INTERVIEWS
+        - IDENTITY_REVEAL_RECORDS
+        - CANDIDATES
       security:
         - SessionCookie: []
       responses:
@@ -5806,8 +6050,9 @@ paths:
       operationId: listApplicationAssessmentResults
       tags:
         - Assessments
-      description: Candidate-owned results. Evaluation status is available when grading finishes, but score,
-        PASS/FAIL outcome, and feedback are returned only after the result is disclosed under its release policy.
+      description: Candidate-owned results. Evaluation status is available when grading finishes. The released
+        flag indicates disclosure; a released score may have no PASS/FAIL outcome when the stage is held for review.
+        Score and feedback are returned only after the result is disclosed under its release policy.
       x-implementation-status: implemented
       x-erd-entities:
         - ASSESSMENT_RESULTS
@@ -6355,6 +6600,44 @@ paths:
         '409':
           $ref: '#/components/responses/Conflict'
 
+  /v1/assessment-attempts/{attemptId}/result-disclosure:
+    parameters:
+      - $ref: '#/components/parameters/AttemptId'
+    post:
+      summary: Release a scored assessment result to its candidate
+      operationId: releaseAssessmentResult
+      tags: [Assessments]
+      description: Owning company only. Release an eligible scored outcome; candidate-facing feedback is optional.
+        When feedback is provided, enforce the stage's configured feedback mode and provenance.
+      x-implementation-status: implemented
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                feedback: {type: string, maxLength: 5000}
+                aiGenerated: {type: boolean}
+      responses:
+        '204':
+          description: The scored result was released and the candidate was notified.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /v1/assessment-attempts/{attemptId}/questions/{questionId}/ai-review:
     parameters:
       - $ref: '#/components/parameters/AttemptId'
@@ -6439,6 +6722,78 @@ paths:
       responses:
         '200': {description: Company-only feedback drafts with a flag that indicates whether the assessment result is ready for release.}
         '403': {$ref: '#/components/responses/Forbidden'}
+
+  /v1/grading/assessment-results/pending-decision:
+    get:
+      summary: List graded assessments awaiting a hiring decision
+      operationId: listAssessmentResultsPendingDecision
+      tags: [Grading]
+      description: Company-only queue of scored held assessments in active applications. Includes released results until the hiring manager passes or rejects the stage using the stage decisions endpoint.
+      x-implementation-status: implemented
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+        - name: offset
+          in: query
+          schema: {type: integer, minimum: 0, default: 0}
+      responses:
+        '200':
+          description: Anonymous candidates with attemptId, stageExecutionId, stageId, postingId, postingTitle, stageName, status, nullable score, and resultReleased. Ordered by evaluation time, then attempt ID.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required: [attemptId, stageExecutionId, stageId, postingId, postingTitle, stageName, anonymousIdentifier, status, score, resultReleased]
+                      properties:
+                        attemptId: {type: string, format: uuid}
+                        stageExecutionId: {type: string, format: uuid}
+                        stageId: {type: string, format: uuid}
+                        postingId: {type: string, format: uuid}
+                        postingTitle: {type: string}
+                        stageName: {type: string}
+                        anonymousIdentifier: {type: string}
+                        status: {type: string, enum: [held]}
+                        score: {type: integer, minimum: 0, maximum: 100, nullable: true}
+                        resultReleased: {type: boolean}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '500': {$ref: '#/components/responses/InternalServerError'}
+
+  /v1/grading/assessment-results/pending-release:
+    get:
+      summary: List scored assessment results awaiting company release
+      operationId: listAssessmentResultsPendingRelease
+      tags: [Grading]
+      description: Company-only queue of eligible unreleased assessment outcomes. Candidate identity is never included.
+      x-implementation-status: implemented
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+        - name: offset
+          in: query
+          schema: {type: integer, minimum: 0, default: 0}
+      responses:
+        '200':
+          description: Anonymous result release entries with optional feedback drafts and feedback mode.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
 
   /v1/assessment-assistance-capabilities:
     get:
@@ -7048,6 +7403,8 @@ paths:
         - Interviews
       description: An assigned interviewer or hiring manager may replace their own slots. The session selects
         the assignment; the client cannot write another interviewer's calendar. Return the actor's saved slots.
+        Windows may span multiple days within the interview stage dates. Each window must end after it starts,
+        and windows must not overlap. The server sorts windows by start time before saving.
       x-implementation-status: implemented
       x-erd-entities:
         - INTERVIEWER_ASSIGNMENTS
@@ -9213,7 +9570,7 @@ components:
     SupportingDocument:
       type: object
       additionalProperties: false
-      required: [id, filename, mediaType, sizeBytes, uploadedAt]
+      required: [id, filename, mediaType, sizeBytes, uploadedAt, visibility]
       properties:
         id: { type: string, format: uuid }
         filename: { type: string, minLength: 1, maxLength: 255 }
@@ -9221,6 +9578,7 @@ components:
           type: string
           enum: [application/pdf, application/vnd.openxmlformats-officedocument.wordprocessingml.document]
         sizeBytes: { type: integer, minimum: 1, maximum: 10485760 }
+        visibility: { type: string, enum: [company_only, company_and_interviewers, public] }
         uploadedAt: { type: string, format: date-time }
 
     ProfileFieldSuggestions:
@@ -9723,6 +10081,7 @@ components:
           maxLength: 100
         companySecret:
           type: string
+          description: Current company invitation code generated by an approved company through its interviewer-code endpoint.
 
     CompanyRegistrationRequest:
       type: object
@@ -10299,7 +10658,7 @@ components:
     JobPostingRequest:
       type: object
       additionalProperties: false
-      required: [title, seniority_level, employment_type]
+      required: [title, seniority_level, employment_type, work_mode, open_positions]
       properties:
         minimum_years_of_experience:
           type: [integer, 'null']
@@ -10322,10 +10681,12 @@ components:
         employment_type:
           type: string
           minLength: 1
-          description: Active type code from GET /v1/job-posting-taxonomies/job-types. Updates may retain the previously stored value.
+          enum: [full-time, part-time]
+          description: Employment hours, selected independently of work mode.
         work_mode:
-          type: [string, 'null']
-          enum: [onsite, hybrid, remote, 'null']
+          type: string
+          enum: [onsite, hybrid, remote]
+          description: Required when saving a draft or publishing a posting.
         location:
           type: [string, 'null']
         tags:
@@ -10343,7 +10704,7 @@ components:
         salary_visible:
           type: [boolean, 'null']
         open_positions:
-          type: [integer, 'null']
+          type: integer
           format: int32
           minimum: 1
         application_opening:
@@ -12881,6 +13242,61 @@ components:
             required: [oldDeadline, additionalActiveSeconds, newDeadline, actorId, changedAt, reason]
       required: [attemptId, applicationId, stageId, status, startedAt, deadline, extensionHistory]
 
+    CandidateAssessmentResult:
+      type: object
+      additionalProperties: false
+      properties:
+        assessment_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [pending, evaluated]
+        released:
+          type: boolean
+          description: True when the result has been disclosed, even if no pass/fail outcome was finalized.
+        score:
+          type:
+            - integer
+            - 'null'
+          minimum: 0
+          maximum: 100
+        outcome:
+          type: object
+          additionalProperties: false
+          properties:
+            passed:
+              type: boolean
+          required: [passed]
+        feedback:
+          type: object
+          additionalProperties: false
+          properties:
+            text:
+              type: string
+            strengths:
+              type: array
+              items:
+                type: string
+            areas_for_improvement:
+              type: array
+              items:
+                type: string
+            ai_generated:
+              type: boolean
+          required: [strengths, areas_for_improvement, ai_generated]
+      required: [assessment_id, status, released]
+
+    CandidateAssessmentResultPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CandidateAssessmentResult'
+      required: [items]
+
     AssessmentResult:
       type: object
       additionalProperties: false
@@ -12897,7 +13313,10 @@ components:
             - 'null'
           format: uuid
         passed:
-          type: boolean
+          type:
+            - boolean
+            - 'null'
+          description: Null when a result is disclosed without a finalized pass/fail outcome.
         score:
           type:
             - integer
@@ -12931,11 +13350,10 @@ components:
       required:
         - id
         - instanceId
-        - passed
         - feedbackIsAiGenerated
         - disclosedAt
-      description: Candidate result available only after explicit disclosure. Never includes private grading evidence
-        or unreleased feedback. Pending grading has no final result.
+      description: Result is available only after explicit disclosure. Never includes private grading evidence
+        or unreleased feedback. Held results can be disclosed without a pass/fail outcome.
 
     ManagedAssessmentResult:
       type: object
@@ -12953,7 +13371,10 @@ components:
             - 'null'
           format: uuid
         passed:
-          type: boolean
+          type:
+            - boolean
+            - 'null'
+          description: Null when a result has been scored but has no finalized pass/fail outcome.
         score:
           type:
             - integer
@@ -13250,6 +13671,10 @@ components:
         stageExecutionId:
           type: string
           format: uuid
+        stageId:
+          type: string
+          format: uuid
+          description: Included in the candidate's application interview list to link an interview to its pipeline stage.
         applicationId:
           type: string
           format: uuid

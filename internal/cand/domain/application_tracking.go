@@ -6,7 +6,10 @@ import (
 	"time"
 )
 
-var ErrApplicationNotFound = errors.New("application not found")
+var (
+	ErrApplicationNotFound           = errors.New("application not found")
+	ErrApplicationWithdrawalConflict = errors.New("application cannot be withdrawn")
+)
 
 type ApplicationSummary struct {
 	ID                   string     `json:"id"`

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 
 	"github.com/jackc/pgx/v5"
 
@@ -43,13 +44,17 @@ func (r *OfferRepository) ListFinalists(ctx context.Context, companyID, postingI
 					'strengths', stages.strengths, 'areasForDevelopment', stages.areas_for_development,
 					'insightsAreSystemGenerated', stages.mean_score IS NOT NULL,
 					'rejectionExecutionId', CASE WHEN $5::boolean THEN pe.id END
-			       ) || CASE WHEN revealed.id IS NOT NULL AND c.deleted_at IS NULL
+			       ) || CASE WHEN policy.id IS NOT NULL
+					AND (NOT COALESCE(policy.anonymity_enabled, FALSE) OR revealed.id IS NOT NULL)
+					AND c.deleted_at IS NULL
 					THEN jsonb_build_object('identity', jsonb_build_object('candidateId', c.id, 'name', c.name))
 					ELSE '{}'::jsonb END AS card
 			FROM posting p JOIN applications a ON a.posting_id = p.id
 			JOIN job_postings j ON j.id=a.posting_id
 			JOIN candidates c ON c.id = a.cand_id
 			LEFT JOIN pipeline_executions pe ON pe.application_id = a.id
+			LEFT JOIN pipeline_versions version ON version.id = pe.pipeline_version_id
+			LEFT JOIN pipelines policy ON policy.id = version.pipeline_id
 			LEFT JOIN identity_reveal_records revealed ON revealed.application_id = a.id AND revealed.candidate_id = a.cand_id AND revealed.revealed_by = j.company_id
 			CROSS JOIN LATERAL (
 				SELECT avg(scored.score) AS mean_score,
@@ -89,4 +94,93 @@ func (r *OfferRepository) ListFinalists(ctx context.Context, companyID, postingI
 		return nil, domain.ErrOfferNotFound
 	}
 	return page, err
+}
+
+func (r *OfferRepository) GetApplicationScorecard(ctx context.Context, companyID, applicationID string) (json.RawMessage, error) {
+	var scorecard json.RawMessage
+	err := r.pool.QueryRow(ctx, `
+		WITH selected AS (
+			SELECT a.id, a.posting_id, a.cand_id, c.name, c.deleted_at,
+			       policy.id IS NOT NULL AS policy_configured,
+			       COALESCE(policy.anonymity_enabled, FALSE) AS anonymity_enabled,
+			       reveal.id AS reveal_id, pe.id AS execution_id, pe.pipeline_version_id,
+			       pe.anonymous_identifier, pe.finalist_rejection_reason
+			FROM applications a
+			JOIN job_postings j ON j.id = a.posting_id
+			JOIN candidates c ON c.id = a.cand_id
+			LEFT JOIN pipeline_executions pe ON pe.application_id = a.id
+			LEFT JOIN pipeline_versions version ON version.id = pe.pipeline_version_id
+			LEFT JOIN pipelines policy ON policy.id = version.pipeline_id
+			LEFT JOIN identity_reveal_records reveal ON reveal.application_id = a.id
+				AND reveal.candidate_id = a.cand_id AND reveal.revealed_by = j.company_id
+			WHERE a.id = $1::uuid AND j.company_id = $2::uuid AND j.deleted_at IS NULL
+		), all_stage_scores AS (
+			SELECT a.id AS application_id, a.posting_id, pe.pipeline_version_id,
+			       se.stage_id, ps.name AS stage_name, ps.stage_order, se.status,
+			       COALESCE(attempt.final_score, se.score, interview.score) AS score
+			FROM applications a
+			JOIN pipeline_executions pe ON pe.application_id = a.id
+			JOIN stage_executions se ON se.pipeline_execution_id = pe.id
+			JOIN pipeline_stages ps ON ps.id = se.stage_id
+			LEFT JOIN assessment_attempts attempt ON attempt.stage_execution_id = se.id AND attempt.status = 'scored'
+			LEFT JOIN interviews interview ON interview.stage_execution_id = se.id AND interview.status = 'completed'
+			JOIN selected ON selected.posting_id = a.posting_id
+				AND selected.pipeline_version_id = pe.pipeline_version_id
+		), scored_percentiles AS (
+			SELECT application_id, stage_id,
+			       round(100 * cume_dist() OVER (PARTITION BY stage_id ORDER BY score)) AS percentile
+			FROM all_stage_scores WHERE score IS NOT NULL AND status IN ('passed', 'rejected', 'held')
+		), candidate_stages AS (
+			SELECT scores.application_id, scores.posting_id, scores.pipeline_version_id,
+			       scores.stage_id, scores.stage_name, scores.stage_order, scores.status,
+			       CASE WHEN scores.status IN ('passed', 'rejected', 'held') THEN scores.score END AS score,
+			       percentile.percentile
+			FROM all_stage_scores scores
+			LEFT JOIN scored_percentiles percentile USING (application_id, stage_id)
+			JOIN selected ON selected.id = scores.application_id
+		), passed_stages AS (
+			SELECT * FROM candidate_stages WHERE status = 'passed' AND score IS NOT NULL
+		), insight_mean AS (
+			SELECT avg(score) AS mean_score FROM passed_stages
+		)
+		SELECT jsonb_build_object(
+			'applicationId', selected.id,
+			'anonymousIdentifier', COALESCE(selected.anonymous_identifier,
+				md5(selected.id::text || ':scorecard')::uuid),
+			'rejectionExecutionId', CASE WHEN selected.finalist_rejection_reason IS NOT NULL
+				THEN selected.execution_id END,
+			'stages', COALESCE((
+				SELECT jsonb_agg(jsonb_build_object(
+					'stageId', stage_id, 'stageName', stage_name, 'status', status,
+					'score', score, 'percentile', percentile
+				) ORDER BY stage_order, stage_id)
+				FROM candidate_stages
+			), '[]'::jsonb),
+			'meanScore', insight_mean.mean_score,
+			'strengths', COALESCE((
+				SELECT jsonb_agg(format('%s scored %s/100 (at or above the candidate mean of %s/100)',
+					passed.stage_name, passed.score::integer, round(insight_mean.mean_score, 1))
+					ORDER BY passed.stage_order, passed.stage_id)
+				FROM passed_stages passed WHERE passed.score >= insight_mean.mean_score
+			), '[]'::jsonb),
+			'areasForDevelopment', COALESCE((
+				SELECT jsonb_agg(format('%s scored %s/100 (below the candidate mean of %s/100)',
+					passed.stage_name, passed.score::integer, round(insight_mean.mean_score, 1))
+					ORDER BY passed.stage_order, passed.stage_id)
+				FROM passed_stages passed WHERE passed.score < insight_mean.mean_score
+			), '[]'::jsonb),
+			'insightsAreSystemGenerated', insight_mean.mean_score IS NOT NULL
+		) || CASE WHEN selected.deleted_at IS NULL AND selected.policy_configured
+				AND (NOT selected.anonymity_enabled OR selected.reveal_id IS NOT NULL)
+			THEN jsonb_build_object('identity', jsonb_build_object(
+				'candidateId', selected.cand_id, 'name', selected.name))
+			ELSE '{}'::jsonb END
+		FROM selected CROSS JOIN insight_mean`, applicationID, companyID).Scan(&scorecard)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, domain.ErrOfferNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read application scorecard: %w", err)
+	}
+	return scorecard, nil
 }

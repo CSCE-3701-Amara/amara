@@ -6,8 +6,8 @@ import {
 } from "./candidate-pipeline";
 import type { AssessmentInstance, AssessmentResult } from "../types/product.types";
 import { useSearchParams } from "next/navigation";
-import { useState } from "react";
-import { resourceId } from "@/shared/lib/api-client";
+import { useEffect, useState } from "react";
+import { apiRequest, resourceId } from "@/shared/lib/api-client";
 import { useApiResource } from "@/shared/lib/use-api-resource";
 import {
   ApiFeedback,
@@ -47,6 +47,7 @@ export function ApplicationDetail({
 }) {
   const params = useSearchParams();
   const [dialog, setDialog] = useState<string | null>(null);
+  const [withdrawnByAction, setWithdrawnByAction] = useState(false);
   const detail = useApiResource<ApplicationDetailData>(
     `/v1/applications/${resourceId(id)}`,
   );
@@ -62,6 +63,19 @@ export function ApplicationDetail({
   const results = useApiResource<{ items: AssessmentResult[] }>(
     `/v1/applications/${resourceId(id)}/assessments/results`,
   );
+  const waitingForPipeline = progress && detail.data?.status === "admitted" && stageProgress.error?.status === 404;
+  const reloadPipeline = stageProgress.reload;
+  const reloadAssessments = assessments.reload;
+  const reloadInterviews = interviews.reload;
+  useEffect(() => {
+    if (!waitingForPipeline) return;
+    const timer = window.setTimeout(() => {
+      reloadPipeline();
+      reloadAssessments();
+      reloadInterviews();
+    }, 15_000);
+    return () => window.clearTimeout(timer);
+  }, [waitingForPipeline, reloadPipeline, reloadAssessments, reloadInterviews]);
   const legacyResults = results.data?.items.filter(
     (result) => !assessments.data?.some((instance) => instance.id === result.assessment_id),
   ) ?? [];
@@ -83,7 +97,9 @@ export function ApplicationDetail({
     );
   }
   const withdrawn =
-    params.get("state") === "withdrawn" || detail.data?.status === "withdrawn";
+    withdrawnByAction ||
+    params.get("state") === "withdrawn" ||
+    detail.data?.status === "withdrawn";
   const rejectionFeedback = detail.data?.rejectionFeedback;
   const releasedFeedback = detail.data?.finalFeedback || (
     rejectionFeedback &&
@@ -148,10 +164,17 @@ export function ApplicationDetail({
                 <>
                   <h2>Your hiring journey</h2>
                   <BusyState loading={stageProgress.loading} />
+                  <BusyState loading={interviews.loading} />
+                  <ApiFeedback error={interviews.error} retry={interviews.reload} />
                   {stageProgress.error?.status === 404 && (
                     <UnavailableNotice>
                       The hiring pipeline isn’t available for this application
-                      yet.
+                      yet. This page checks again automatically.
+                      <button type="button" onClick={() => {
+                        stageProgress.reload();
+                        assessments.reload();
+                        interviews.reload();
+                      }}>Check pipeline availability</button>
                     </UnavailableNotice>
                   )}
                   {stageProgress.data && (
@@ -168,6 +191,7 @@ export function ApplicationDetail({
                     <CandidatePipeline
                       data={stageProgress.data}
                       assessments={assessments.data ?? []}
+                      interviews={interviews.data ?? []}
                       applicationId={id}
                     />
                   )}
@@ -347,7 +371,18 @@ export function ApplicationDetail({
           description="Withdrawing closes your application and removes it from the active hiring process. Review your decision before continuing."
           confirmLabel="Withdraw application"
           intent="danger"
-          unavailable="Application withdrawal isn’t available yet. Your application will remain unchanged."
+          reason
+          reasonMaxLength={2000}
+          onConfirm={async (reason) => {
+            const result = await apiRequest<ApplicationDetailData>(
+              `/v1/applications/${resourceId(id)}/withdrawal`,
+              { method: "POST", body: { reason } },
+            );
+            if (result.status !== "withdrawn") {
+              throw new Error("The application status could not be confirmed.");
+            }
+            setWithdrawnByAction(true);
+          }}
           onClose={() => setDialog(null)}
         />
       )}

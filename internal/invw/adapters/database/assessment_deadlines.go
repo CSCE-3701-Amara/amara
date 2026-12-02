@@ -54,9 +54,9 @@ func (r *AssessmentRepository) ExtendDeadline(ctx context.Context, extension Ass
 		extension_history=extension_history||jsonb_build_array(jsonb_build_object(
 			'oldDeadline',deadline,'requestedDeadline',$3::timestamptz,'additionalActiveSeconds',$2,
 			'newDeadline',greatest(deadline+make_interval(secs => $2::double precision),coalesce($3::timestamptz,deadline)),
-			'actorId',$4::uuid,'changedAt',statement_timestamp(),'reason',$5))
+			'actorId',$4::uuid,'changedAt',statement_timestamp(),'reason',$5::text))
 		WHERE id=$1::uuid AND status='in_progress' AND started_at IS NOT NULL AND submitted_at IS NULL
-		AND deadline>statement_timestamp() AND ($2>0 OR ($3 IS NOT NULL AND $3>deadline))
+		AND deadline>statement_timestamp() AND ($2>0 OR ($3::timestamptz IS NOT NULL AND $3::timestamptz>deadline))
 		RETURNING deadline`, extension.AttemptID, extension.AdditionalActiveSeconds, extension.NewDeadline, extension.ActorID, extension.Reason).Scan(&newDeadline)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrAssessmentDeadlineConflict
@@ -64,15 +64,15 @@ func (r *AssessmentRepository) ExtendDeadline(ctx context.Context, extension Ass
 	if err != nil {
 		return nil, err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE assessment_instances SET deadline=$2 AT TIME ZONE 'UTC'
+	if _, err := tx.Exec(ctx, `UPDATE assessment_instances SET deadline=$2::timestamptz AT TIME ZONE 'UTC'
 		WHERE id=(SELECT instance_id FROM assessment_attempts WHERE id=$1::uuid)`, extension.AttemptID, newDeadline); err != nil {
 		return nil, err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO notifications(account_type,account_id,event_key,event_type,title,body,action_url,metadata,resource_id,source_revision,email_to,email_subject,email_status,email_next_attempt_at)
-		VALUES('candidate',$1::uuid,'assessment.deadline_extended:'||$2||':'||$3,'assessment.deadline_extended',
-		'Your assessment deadline has changed',$4,$5,jsonb_build_object('factLabel','New due date','factValue',$6,'detail',$7),
-		$2::uuid,$3,NULLIF(btrim($8),''),'Assessment deadline extended',CASE WHEN $8 IS NULL OR btrim($8)='' THEN 'skipped' ELSE 'pending' END,
-		CASE WHEN $8 IS NULL OR btrim($8)='' THEN NULL ELSE statement_timestamp() END) ON CONFLICT(event_key) DO NOTHING`,
+		VALUES('candidate',$1::uuid,'assessment.deadline_extended:'||$2::text||':'||$3::text,'assessment.deadline_extended',
+		'Your assessment deadline has changed',$4::text,$5::text,jsonb_build_object('factLabel','New due date','factValue',$6::text,'detail',$7::text),
+		$2::uuid,$3::text,NULLIF(btrim($8::text),''),'Assessment deadline extended',CASE WHEN $8::text IS NULL OR btrim($8::text)='' THEN 'skipped' ELSE 'pending' END,
+		CASE WHEN $8::text IS NULL OR btrim($8::text)='' THEN NULL ELSE statement_timestamp() END) ON CONFLICT(event_key) DO NOTHING`,
 		candidateID, extension.AttemptID, newDeadline.UTC().Format(time.RFC3339Nano),
 		"The hiring team has extended your assessment deadline for "+jobTitle+".",
 		"/candidate/applications/"+applicationID+"/progress", newDeadline.UTC().Format("Mon, 02 Jan 2006 03:04 PM UTC"), stageName,
@@ -80,9 +80,9 @@ func (r *AssessmentRepository) ExtendDeadline(ctx context.Context, extension Ass
 		return nil, err
 	}
 	var result json.RawMessage
-	err = tx.QueryRow(ctx, `SELECT jsonb_build_object('attemptId',id,'applicationId',pe.application_id,
-		'stageId',se.stage_id,'status',status,'startedAt',started_at,'deadline',deadline,
-		'extensionHistory',extension_history)
+	err = tx.QueryRow(ctx, `SELECT jsonb_build_object('attemptId',a.id,'applicationId',pe.application_id,
+		'stageId',se.stage_id,'status',a.status,'startedAt',a.started_at,'deadline',a.deadline,
+		'extensionHistory',a.extension_history)
 		FROM assessment_attempts a JOIN stage_executions se ON se.id=a.stage_execution_id
 		JOIN pipeline_executions pe ON pe.id=se.pipeline_execution_id WHERE a.id=$1::uuid`, extension.AttemptID).Scan(&result)
 	if err != nil {

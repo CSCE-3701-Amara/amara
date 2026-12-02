@@ -33,7 +33,8 @@ func SpawnAssessmentInstances(ctx context.Context, pool *pgxpool.Pool) error {
 			JOIN pipeline_versions v ON v.id = p.published_version_id AND v.pipeline_id = p.id
 			WHERE a.status = 'admitted' AND a.screened_out IS FALSE AND a.company_ban_suspended_at IS NULL
 				AND EXISTS (SELECT 1 FROM entry_stages s WHERE s.version_id = v.id)
-			FOR NO KEY UPDATE OF a
+				AND NOT EXISTS (SELECT 1 FROM pipeline_executions pe WHERE pe.application_id=a.id)
+			FOR NO KEY UPDATE OF a SKIP LOCKED
 			ON CONFLICT (application_id) DO NOTHING
 			RETURNING id, pipeline_version_id, started_at
 		)

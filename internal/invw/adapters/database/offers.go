@@ -3,7 +3,6 @@ package database
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 
@@ -203,7 +202,7 @@ func (r *OfferRepository) Create(ctx context.Context, companyID, applicationID s
 		return domain.Offer{}, domain.ErrOfferConflict
 	}
 	if capacity == nil {
-		return domain.Offer{}, fmt.Errorf("%w: posting %s", domain.ErrOfferCapacityUnavailable, postingID)
+		return domain.Offer{}, &domain.OfferCapacityUnavailableError{PostingID: postingID}
 	}
 	var confirmedAt *time.Time
 	if allocated >= *capacity {

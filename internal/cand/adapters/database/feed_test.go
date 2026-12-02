@@ -1,9 +1,12 @@
 package database
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/CSCE-3701-Amara/amara/internal/cand/ports"
+	jobdatabase "github.com/CSCE-3701-Amara/amara/internal/job/adapters/database"
+	jobdomain "github.com/CSCE-3701-Amara/amara/internal/job/domain"
 	"github.com/CSCE-3701-Amara/amara/internal/testutil"
 )
 
@@ -109,5 +112,60 @@ func TestFeedCompanyFilterAndPostingCapacityPostgres(t *testing.T) {
 			result.Postings[0].CompanyName != want {
 			t.Errorf("company filter %q returned %+v, want one available Backend engineer role at %s", company, result.Postings, want)
 		}
+	}
+}
+
+func TestPublishedUpcomingPostingAppearsBeforeApplicationsOpenPostgres(t *testing.T) {
+	pool := testutil.Postgres(t)
+	ctx := t.Context()
+	if _, err := pool.Exec(ctx, `
+ INSERT INTO companies(id,email,password_hash,salt,legal_name,approved)
+ VALUES(md5('upcoming-company')::uuid,'upcoming-company@example.test','','','Upcoming company',true);
+ INSERT INTO candidates(id,name,email,password_hash,salt,created_at,account_status)
+ VALUES(md5('upcoming-candidate')::uuid,'Candidate','upcoming-candidate@example.test','','',now(),'active');
+ INSERT INTO job_postings(id,company_id,title,status,application_opening,application_deadline)
+ VALUES(md5('upcoming-job')::uuid,md5('upcoming-company')::uuid,'Upcoming role','draft',now()+interval '1 day',now()+interval '7 days'),
+       (md5('other-draft')::uuid,md5('upcoming-company')::uuid,'Other draft','draft',NULL,NULL);
+ INSERT INTO job_postings(id,company_id,title,status,published_at,application_deadline)
+ VALUES(md5('expired-job')::uuid,md5('upcoming-company')::uuid,'Expired role','published',now()-interval '7 days',now()-interval '1 day');
+ `); err != nil {
+		t.Fatal(err)
+	}
+	var company, posting, candidate string
+	if err := pool.QueryRow(ctx, `SELECT md5('upcoming-company')::uuid::text,md5('upcoming-job')::uuid::text,md5('upcoming-candidate')::uuid::text`).Scan(&company, &posting, &candidate); err != nil {
+		t.Fatal(err)
+	}
+	repo := NewJobFeedRepository(pool)
+	before, err := repo.ListPublished(ctx, ports.JobFeedQuery{Limit: 20})
+	if err != nil || len(before.Postings) != 0 {
+		t.Fatalf("draft or expired posting was exposed: %v, %v", before, err)
+	}
+	published, err := jobdatabase.NewPostingManagementRepository(pool).Publish(ctx, company, posting)
+	if err != nil || published.Status != jobdomain.PostingPublished {
+		t.Fatalf("publish: %v", err)
+	}
+	result, err := repo.ListPublished(ctx, ports.JobFeedQuery{Limit: 20})
+	if err != nil || len(result.Postings) != 1 || result.Postings[0].ID != posting || result.Postings[0].ApplicationOpening == nil {
+		t.Fatalf("published upcoming posting missing from feed: %v, %v", result, err)
+	}
+	interest := NewJobInterestRepository(pool)
+	if saved, err := interest.SavePosting(ctx, candidate, posting); err != nil || !saved {
+		t.Fatalf("cannot save upcoming posting: %v", err)
+	}
+	if followed, err := interest.FollowCompany(ctx, candidate, company); err != nil || !followed {
+		t.Fatalf("cannot follow upcoming posting's company: %v", err)
+	}
+	for _, kind := range []ports.FeedInterest{ports.FeedSaved, ports.FeedFollowing} {
+		page, err := repo.ListPublished(ctx, ports.JobFeedQuery{Limit: 20, CandidateID: candidate, Interest: kind})
+		if err != nil || len(page.Postings) != 1 || page.Postings[0].ID != posting {
+			t.Fatalf("upcoming posting missing from %v feed: %v", kind, err)
+		}
+	}
+	if _, err := jobdatabase.NewApplicationRepository(pool).Apply(ctx, posting, candidate); !errors.Is(err, jobdomain.ErrApplicationNotOpenYet) {
+		t.Fatalf("early submission was not rejected: %v", err)
+	}
+	var applications int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM applications WHERE posting_id=$1::uuid`, posting).Scan(&applications); err != nil || applications != 0 {
+		t.Fatal("early submission left a partial application")
 	}
 }

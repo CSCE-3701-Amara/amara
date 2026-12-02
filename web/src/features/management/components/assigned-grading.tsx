@@ -1,5 +1,7 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { useAssessmentAIReviews } from "@/features/invw/hooks/use-assessment-ai-reviews";
+import type { AIFeedbackDraft } from "@/features/invw/types/assessment-ai-review.types";
 import { usePathname } from "next/navigation";
 import { apiRequest, resourceId } from "@/shared/lib/api-client";
 import { toError } from "@/shared/lib/errors";
@@ -14,19 +16,14 @@ import {
   WorkspaceFooter,
 } from "@/shared/ui/product-ui";
 import e from "@/shared/ui/editor.module.css";
+import { AssessmentDecisions } from "./assessment-decisions";
 
-type AIReviewJob = {
-  id: string;
-  questionId: string;
-  status: "queued" | "processing" | "completed" | "failed";
-  observations: { criterion: string; evidence: string; suggested_feedback: string }[];
-  candidateFeedbackDraft: string;
-  lastErrorCode?: string;
-};
-type AIFeedbackDraft = {
+type PendingAssessmentResultRelease = {
   attemptId: string;
   anonymousIdentifier: string;
   draft: string;
+  feedbackMode: "human" | "ai" | "ai_with_approval";
+  aiGenerated: boolean;
   canRelease: boolean;
 };
 
@@ -43,9 +40,11 @@ export function AssignedGrading() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<Error>();
   const [aiDraftText, setAIDraftText] = useState<Record<string, string>>({});
-  const [feedbackEdits, setFeedbackEdits] = useState<Record<string, string>>({});
-  const [releaseDraft, setReleaseDraft] = useState<AIFeedbackDraft | null>(null);
+  const [releaseDraft, setReleaseDraft] =
+    useState<PendingAssessmentResultRelease | null>(null);
   const [releaseText, setReleaseText] = useState("");
+  const [releaseIsAIGenerated, setReleaseIsAIGenerated] = useState(false);
+  const [decisionRevision, setDecisionRevision] = useState(0);
   const resource = useApiResource<GradingSubmissionPage>(
     `/v1/grading/submissions?limit=20&offset=${offset}`,
   );
@@ -61,23 +60,18 @@ export function AssignedGrading() {
   const assistance = useApiResource<{ responseReview: boolean }>(
     "/v1/assessment-assistance-capabilities",
   );
-  const aiReviews = useApiResource<{ data: AIReviewJob[] }>(
-    current ? `/v1/assessment-attempts/${resourceId(current)}/ai-reviews` : null,
-  );
-  const reloadAIReviews = aiReviews.reload;
+  const aiReviews = useAssessmentAIReviews(current || null);
   const hasCompletedAIReview = aiReviews.data?.data.some((job) => job.status === "completed") ?? false;
   const aiFeedbackDraft = useApiResource<AIFeedbackDraft>(
     current && hasCompletedAIReview ? `/v1/assessment-attempts/${resourceId(current)}/ai-feedback-draft` : null,
   );
-  const pendingAIFeedback = useApiResource<{ data: AIFeedbackDraft[] }>(
-    interviewerView ? null : "/v1/grading/ai-feedback-drafts?limit=20&offset=0",
+  const pendingResultReleases = useApiResource<{
+    data: PendingAssessmentResultRelease[];
+  }>(
+    interviewerView
+      ? null
+      : "/v1/grading/assessment-results/pending-release?limit=20&offset=0",
   );
-  const aiReviewInFlight = aiReviews.data?.data.some((job) => job.status === "queued" || job.status === "processing") ?? false;
-  useEffect(() => {
-    if (!aiReviewInFlight) return;
-    const timer = window.setTimeout(reloadAIReviews, 2500);
-    return () => window.clearTimeout(timer);
-  }, [current, aiReviewInFlight, aiReviews.data, reloadAIReviews]);
   const questions =
     resource.data?.data.filter((x) => x.attemptId === current) ?? [];
   const complete =
@@ -107,6 +101,8 @@ export function AssignedGrading() {
       setNotes({});
       setSelected("");
       resource.reload();
+      pendingResultReleases.reload();
+      setDecisionRevision((value) => value + 1);
     } catch (cause) {
       setError(toError(cause));
     } finally {
@@ -164,7 +160,7 @@ export function AssignedGrading() {
     try {
       await apiRequest<void>(`/v1/assessment-attempts/${resourceId(current)}/ai-feedback-draft`, { method: "PUT", body: { draft } });
       aiFeedbackDraft.reload();
-      pendingAIFeedback.reload();
+      pendingResultReleases.reload();
     } catch (cause) {
       setError(toError(cause));
     }
@@ -376,42 +372,80 @@ export function AssignedGrading() {
           </button>
         </div>
       )}
+      {!interviewerView && <AssessmentDecisions key={decisionRevision} onDecided={pendingResultReleases.reload} />}
       {!interviewerView && (
-        <section className={e.panel} aria-labelledby="ai-feedback-approval-title">
-          <h2 id="ai-feedback-approval-title">AI assisted feedback drafts</h2>
-          <p>Review and edit candidate facing feedback. It is released only after a company manager approves it.</p>
-          <BusyState loading={pendingAIFeedback.loading} />
-          <ApiFeedback error={pendingAIFeedback.error} retry={pendingAIFeedback.reload} />
-          {pendingAIFeedback.data?.data.map((item) => (
+        <section className={e.panel} aria-labelledby="assessment-result-release-title">
+          <h2 id="assessment-result-release-title">Assessment results awaiting release</h2>
+          <p>Review eligible scored results and explicitly release them to candidates. Candidate-facing feedback is optional.</p>
+          <BusyState loading={pendingResultReleases.loading} />
+          <ApiFeedback error={pendingResultReleases.error} retry={pendingResultReleases.reload} />
+          {pendingResultReleases.data?.data.map((item) => (
             <article className={e.panel} key={item.attemptId}>
               <h3>Candidate {item.anonymousIdentifier.slice(0, 8)}</h3>
-              <label className={e.field}>
-                Candidate facing feedback
-                <textarea maxLength={5000} value={feedbackEdits[item.attemptId] ?? item.draft} onChange={(event) => setFeedbackEdits((old) => ({ ...old, [item.attemptId]: event.target.value }))} />
-              </label>
-              <button type="button" disabled={!item.canRelease} onClick={() => { setReleaseDraft(item); setReleaseText(feedbackEdits[item.attemptId] ?? item.draft); }}>
-                {item.canRelease ? "Review and approve release" : "Waiting for assessment result"}
+              {item.draft ? (
+                <p>AI-assisted feedback draft is available for review.</p>
+              ) : (
+                <p>No feedback draft is available. You can release the result without feedback.</p>
+              )}
+              <button type="button" disabled={!item.canRelease} onClick={() => {
+                setReleaseDraft(item);
+                setReleaseText(item.draft);
+                setReleaseIsAIGenerated(item.aiGenerated);
+              }}>
+                {item.canRelease ? "Review result release" : "Waiting for assessment result"}
               </button>
             </article>
           ))}
-          {pendingAIFeedback.data?.data.length === 0 && !pendingAIFeedback.loading && <p>No AI feedback drafts are waiting for release.</p>}
+          {pendingResultReleases.data?.data.length === 0 && !pendingResultReleases.loading && <p>No assessment results are waiting for release.</p>}
         </section>
       )}
       {releaseDraft && (
         <ConfirmDialog
-          title="Approve and release feedback?"
-          description="The text below will become visible to the candidate and will be marked as AI assisted. Review it carefully before releasing."
-          confirmLabel="Approve and release"
+          title="Release assessment result?"
+          description="The candidate’s scored outcome will become visible after you confirm. Candidate-facing feedback is optional."
+          confirmLabel="Release result"
           intent="success"
           reason={false}
           onClose={() => setReleaseDraft(null)}
           onConfirm={async () => {
-            if (!releaseText.trim()) throw new Error("Candidate feedback is required.");
-            await apiRequest<void>(`/v1/assessment-attempts/${resourceId(releaseDraft.attemptId)}/result-disclosure`, { method: "POST", body: { feedback: releaseText.trim(), aiGenerated: true } });
+            await apiRequest<void>(
+              `/v1/assessment-attempts/${resourceId(releaseDraft.attemptId)}/result-disclosure`,
+              {
+                method: "POST",
+                body: {
+                  feedback: releaseText.trim(),
+                  aiGenerated: releaseIsAIGenerated,
+                },
+              },
+            );
             setReleaseDraft(null);
-            pendingAIFeedback.reload();
+            pendingResultReleases.reload();
+            setDecisionRevision((value) => value + 1);
           }}
-        />
+        >
+          <label className={e.field}>
+            Candidate-facing feedback (optional)
+            <textarea
+              maxLength={5000}
+              value={releaseText}
+              disabled={releaseDraft.feedbackMode === "ai" && !releaseDraft.draft}
+              onChange={(event) => setReleaseText(event.target.value)}
+            />
+          </label>
+          {releaseDraft.feedbackMode === "ai" && !releaseDraft.draft && (
+            <p>This stage requires AI-generated feedback. You can release the scored result without feedback.</p>
+          )}
+          {releaseDraft.feedbackMode === "ai_with_approval" && (
+            <label className={e.field}>
+              <input
+                type="checkbox"
+                checked={releaseIsAIGenerated}
+                onChange={(event) => setReleaseIsAIGenerated(event.target.checked)}
+              />
+              Feedback includes AI-generated content
+            </label>
+          )}
+        </ConfirmDialog>
       )}
       <WorkspaceFooter />
     </>

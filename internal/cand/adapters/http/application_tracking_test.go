@@ -31,6 +31,7 @@ type trackingReader struct {
 	candidateID   string
 	applicationID string
 	filter        domain.ApplicationFilter
+	reason        string
 }
 
 func (r *trackingReader) List(_ context.Context, candidateID string, filter domain.ApplicationFilter) (domain.ApplicationPage, error) {
@@ -56,6 +57,21 @@ func (r *trackingReader) Get(_ context.Context, candidateID, applicationID strin
 		}, nil
 	}
 	return domain.ApplicationDetail{}, domain.ErrApplicationNotFound
+}
+
+func (r *trackingReader) Withdraw(_ context.Context, candidateID, applicationID, reason string) (domain.ApplicationDetail, error) {
+	r.candidateID = candidateID
+	r.applicationID = applicationID
+	r.reason = reason
+	if applicationID == "b7195eb6-2ea5-4b95-935a-50cece8d8452" {
+		return domain.ApplicationDetail{}, domain.ErrApplicationWithdrawalConflict
+	}
+	if candidateID != "signed-in-candidate" || applicationID != "b7195eb6-2ea5-4b95-935a-50cece8d8451" {
+		return domain.ApplicationDetail{}, domain.ErrApplicationNotFound
+	}
+	return domain.ApplicationDetail{ApplicationSummary: domain.ApplicationSummary{
+		ID: applicationID, Status: "withdrawn", Closed: true,
+	}}, nil
 }
 
 func TestApplicationTrackingUsesCandidateSession(t *testing.T) {
@@ -138,6 +154,7 @@ func TestApplicationTrackingUsesCandidateSession(t *testing.T) {
 						t.Fatalf("unreleased %s present: %s", field, response.Body)
 					}
 				}
+
 			}
 		})
 	}

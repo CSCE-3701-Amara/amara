@@ -21,10 +21,14 @@ import (
 type starterPipelineAssistance struct {
 	ports.DisabledAssistance
 	request ports.PipelineDraftRequest
+	err     error
 }
 
 func (s *starterPipelineAssistance) DraftPipeline(_ context.Context, request ports.PipelineDraftRequest) (ports.PipelineGraphProposal, error) {
 	s.request = request
+	if s.err != nil {
+		return ports.PipelineGraphProposal{}, s.err
+	}
 	return ports.PipelineGraphProposal{
 		Summary: "Starter assessment pipeline",
 		Stages: []ports.PipelineStageProposal{
@@ -89,6 +93,19 @@ func TestPipelineAIDraftWorksWithoutCompanyModulesInterviewersOrSeniority(t *tes
 	}
 	if saved, err := repository.GraphDraft(ctx, company, draft.VersionID); err != nil || saved != nil {
 		t.Fatalf("generation unexpectedly overwrote graph: %s, %v", saved, err)
+	}
+
+	provider.err = ports.ErrAssistanceQuotaExceeded
+	request = httptest.NewRequest(http.MethodPost, "/v1/jobs/"+job+"/pipeline/ai-draft", strings.NewReader(`{"confirmThirdPartyUse":true}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.AddCookie(&http.Cookie{Name: "amara_session", Value: "test-session"})
+	response = httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if response.Code != http.StatusServiceUnavailable || !strings.Contains(response.Body.String(), `"code":"ai_quota_exhausted"`) {
+		t.Fatalf("quota error status=%d body=%s", response.Code, response.Body.String())
+	}
+	if saved, err := repository.GraphDraft(ctx, company, draft.VersionID); err != nil || saved != nil {
+		t.Fatalf("quota failure changed graph: %s, %v", saved, err)
 	}
 }
 

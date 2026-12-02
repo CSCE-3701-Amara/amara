@@ -374,7 +374,7 @@ function CandidateProfileForm({
         <ConnectedProviders />
       </Suspense>
       <ChangePassword />
-      <SupportingDocuments profileExtraction />
+      <SupportingDocuments profileExtraction candidateId={profile?.id} />
     </section>
   );
 }

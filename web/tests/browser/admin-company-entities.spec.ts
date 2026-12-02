@@ -25,7 +25,7 @@ test("administrator lists and creates a company draft posting", async ({ page })
       updated = true;
       return route.fulfill({ json: { id: "posting-1", title: "Designer", status: "draft" } });
     }
-    return route.fulfill({ json: { id: "posting-1", title: "Engineer", status: "draft", seniority_level: "Mid-level", employment_type: "on-site full-time", amarat: [{ title: "Communication" }], requirements: [] } });
+    return route.fulfill({ json: { id: "posting-1", title: "Engineer", status: "draft", seniority_level: "Mid-level", employment_type: "on-site full-time", work_mode: "onsite", open_positions: 1, amarat: [{ title: "Communication" }], requirements: [] } });
   });
   await page.goto("/admin/entities");
 
@@ -33,6 +33,9 @@ test("administrator lists and creates a company draft posting", async ({ page })
   await page.getByLabel("Job title").fill("Designer");
   await page.getByLabel("Seniority level").fill("Mid-level");
   await page.getByLabel("Required skills, one per line").fill("Communication");
+  await page.getByRole("combobox", { name: "Work mode", exact: true }).selectOption("hybrid");
+  await page.getByLabel("Open positions", { exact: true }).fill("1");
+  await page.getByLabel("Application start date").fill("2030-12-02T09:00");
   await page.getByRole("button", { name: "Create draft" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Create draft" }).click();
   await expect(page.getByText("Draft posting created.")).toBeVisible();

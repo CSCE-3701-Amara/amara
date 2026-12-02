@@ -1,5 +1,6 @@
 "use client";
 
+import { CandidateDocuments } from "@/features/auth/components/candidate-documents";
 import { resourceId } from "@/shared/lib/api-client";
 import { useApiResource } from "@/shared/lib/use-api-resource";
 import { Brand } from "@/shared/ui/brand";
@@ -60,6 +61,7 @@ export function SharedCandidateProfileScreen({ token }: { token: string }) {
               ))}
             </ul>
           )}
+          <CandidateDocuments shareToken={token} />
         </article>
       )}
     </main>

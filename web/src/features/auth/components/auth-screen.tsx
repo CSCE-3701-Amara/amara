@@ -537,7 +537,7 @@ function AuthScreen({
           <header className={styles.heading} key={kind}>
             <h1 className={registration ? styles.registrationTitle : undefined}>
               {registration
-                ? `Create a ${company ? "company" : interviewer ? "interviewer" : "candidate"} account`
+                ? `Create ${interviewer ? "an" : "a"} ${company ? "company" : interviewer ? "interviewer" : "candidate"} account`
                 : company
                   ? "Log in to your company"
                   : interviewer
@@ -815,7 +815,7 @@ function AuthScreen({
               </div>
             </section>
           )}
-          {!registration && interviewer && isMfa && (
+          {!registration && interviewer && isMfa && !emailMfa && (
             <InterviewerMFASetup email={email} password={password} />
           )}
         </>
@@ -914,7 +914,7 @@ function AuthScreen({
                 id="mfaCode"
                 hint={
                   emailMfa
-                    ? "Enter the six-digit code sent to your company email. It expires after 10 minutes."
+                    ? "Enter the six-digit code sent to your email. It expires after 10 minutes."
                     : "Enter the six-digit code from your authenticator."
                 }
                 error={

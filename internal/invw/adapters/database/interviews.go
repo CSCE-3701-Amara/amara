@@ -467,7 +467,7 @@ func (r *InterviewRepository) Get(ctx context.Context, id, company, interviewer,
 
 func (r *InterviewRepository) ForApplication(ctx context.Context, application, candidate string) (json.RawMessage, error) {
 	var result json.RawMessage
-	err := r.pool.QueryRow(ctx, `SELECT coalesce(jsonb_agg(jsonb_build_object('id',i.id,'stageExecutionId',i.stage_execution_id,'calendarReady',(EXISTS (SELECT 1 FROM interview_google_connections gc WHERE gc.account_type='company' AND gc.account_id=j.company_id) OR EXISTS (SELECT 1 FROM interviewer_assignments ia JOIN interview_google_connections gc ON gc.account_type='interviewer' AND gc.account_id=ia.staff_interviewer_id WHERE ia.interview_id=i.id)),'scheduledStartAt',i.scheduled_start_at,'scheduledEndAt',i.scheduled_end_at,'status',i.status,'outcome',i.outcome,'provider',i.provider,'joinUrl',i.join_url,'rescheduleCount',i.reschedule_count,'createdAt',i.created_at,'updatedAt',i.updated_at) ORDER BY i.scheduled_start_at),'[]'::jsonb)
+	err := r.pool.QueryRow(ctx, `SELECT coalesce(jsonb_agg(jsonb_build_object('id',i.id,'stageExecutionId',i.stage_execution_id,'stageId',se.stage_id,'calendarReady',(EXISTS (SELECT 1 FROM interview_google_connections gc WHERE gc.account_type='company' AND gc.account_id=j.company_id) OR EXISTS (SELECT 1 FROM interviewer_assignments ia JOIN interview_google_connections gc ON gc.account_type='interviewer' AND gc.account_id=ia.staff_interviewer_id WHERE ia.interview_id=i.id)),'scheduledStartAt',i.scheduled_start_at,'scheduledEndAt',i.scheduled_end_at,'status',i.status,'outcome',i.outcome,'provider',i.provider,'joinUrl',i.join_url,'rescheduleCount',i.reschedule_count,'createdAt',i.created_at,'updatedAt',i.updated_at) ORDER BY i.scheduled_start_at),'[]'::jsonb)
 	FROM interviews i JOIN stage_executions se ON se.id=i.stage_execution_id JOIN pipeline_executions pe ON pe.id=se.pipeline_execution_id JOIN applications a ON a.id=pe.application_id JOIN job_postings j ON j.id=a.posting_id
 	WHERE a.id=$1::uuid AND a.cand_id=$2::uuid AND pe.status='active' AND se.status IN ('available','in_progress','held')`, application, candidate).Scan(&result)
 	return result, err
@@ -480,7 +480,7 @@ func (r *InterviewRepository) SaveAvailability(ctx context.Context, id, intervie
 	slots = append(make([]InterviewSlot, 0, len(slots)), slots...)
 	sort.Slice(slots, func(i, j int) bool { return slots[i].StartAt.Before(slots[j].StartAt) })
 	for i, slot := range slots {
-		if slot.StartAt.IsZero() || !slot.EndAt.After(slot.StartAt) || slot.EndAt.Sub(slot.StartAt) > 12*time.Hour {
+		if slot.StartAt.IsZero() || !slot.EndAt.After(slot.StartAt) {
 			return nil, ErrInterviewAvailabilityInvalid
 		}
 		if i > 0 && slots[i-1].EndAt.After(slot.StartAt) {

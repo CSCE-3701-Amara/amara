@@ -89,6 +89,18 @@ func TestInterviewAvailabilityUsesOwnWindowsAndOffersConcreteCommonSlots(t *test
 	if candidateDetail.CalendarReady == nil || *candidateDetail.CalendarReady || strings.Contains(detail.Body.String(), "ada@example.test") {
 		t.Fatalf("candidate interview projection should report readiness without exposing contact details: %s", detail.Body)
 	}
+	applicationInterviews := request(http.MethodGet, "/v1/applications/00000000-0000-0000-0000-000000000004/interviews", "candidate", "", http.StatusOK)
+	var linkedInterviews []struct {
+		ID      string `json:"id"`
+		StageID string `json:"stageId"`
+	}
+	if err := json.Unmarshal(applicationInterviews.Body.Bytes(), &linkedInterviews); err != nil || len(linkedInterviews) != 1 || linkedInterviews[0].StageID != "00000000-0000-0000-0000-000000000007" {
+		t.Fatalf("application interview must identify its pipeline stage: %s (%v)", applicationInterviews.Body, err)
+	}
+	otherApplicationInterviews := request(http.MethodGet, "/v1/applications/00000000-0000-0000-0000-000000000004/interviews", "other-candidate", "", http.StatusOK)
+	if otherApplicationInterviews.Body.String() != "[]" {
+		t.Fatalf("application interviews exposed another candidate's interview: %s", otherApplicationInterviews.Body)
+	}
 	interviewer := request(http.MethodGet, "/v1/interviews/00000000-0000-0000-0000-000000000010/availability", "interviewer", "", http.StatusOK)
 	var own []database.InterviewSlot
 	if err := json.Unmarshal(interviewer.Body.Bytes(), &own); err != nil || len(own) != 1 || !own[0].StartAt.Equal(start) {
@@ -106,6 +118,41 @@ func TestInterviewAvailabilityUsesOwnWindowsAndOffersConcreteCommonSlots(t *test
 	if err := json.Unmarshal(savedAvailability.Body.Bytes(), &sortedOwn); err != nil || len(sortedOwn) != 2 || !sortedOwn[0].StartAt.Equal(start) || !sortedOwn[1].StartAt.Equal(secondStart) {
 		t.Fatalf("saved availability should be sorted and returned: %s (%v)", savedAvailability.Body, err)
 	}
+	t.Run("multi-day availability respects stage boundaries and timezone offsets", func(t *testing.T) {
+		longEnd := stageStart.Add(72 * time.Hour)
+		exec(`UPDATE pipeline_stages SET scheduled_end_at=$1 WHERE id='00000000-0000-0000-0000-000000000007'`, longEnd)
+		defer exec(`UPDATE pipeline_stages SET scheduled_end_at=$1 WHERE id='00000000-0000-0000-0000-000000000007'`, stageEnd)
+		offset := time.FixedZone("UTC+02", 2*60*60)
+		body, err := json.Marshal(map[string]any{"slots": []database.InterviewSlot{
+			{StartAt: stageStart.In(offset), EndAt: longEnd.In(offset)},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := "/v1/interviews/00000000-0000-0000-0000-000000000010/availability"
+		res := request(http.MethodPut, path, "interviewer", string(body), http.StatusOK)
+		var saved []database.InterviewSlot
+		if err := json.Unmarshal(res.Body.Bytes(), &saved); err != nil || len(saved) != 1 || !saved[0].StartAt.Equal(stageStart) || !saved[0].EndAt.Equal(longEnd) {
+			t.Fatalf("multi-day window was not saved: %s (%v)", res.Body, err)
+		}
+		for _, invalid := range [][]database.InterviewSlot{
+			{{StartAt: stageStart.Add(-time.Minute), EndAt: longEnd}},
+			{{StartAt: stageStart, EndAt: longEnd.Add(time.Minute)}},
+			{{StartAt: longEnd, EndAt: stageStart}},
+			{{StartAt: stageStart, EndAt: longEnd}, {StartAt: start, EndAt: firstEnd}},
+		} {
+			body, err := json.Marshal(map[string]any{"slots": invalid})
+			if err != nil {
+				t.Fatal(err)
+			}
+			request(http.MethodPut, path, "interviewer", string(body), http.StatusUnprocessableEntity)
+		}
+		res = request(http.MethodGet, path, "interviewer", "", http.StatusOK)
+		if err := json.Unmarshal(res.Body.Bytes(), &saved); err != nil || len(saved) != 1 || !saved[0].EndAt.Equal(longEnd) {
+			t.Fatalf("invalid replacement changed saved availability: %s (%v)", res.Body, err)
+		}
+		request(http.MethodPut, path, "interviewer", string(availabilityBody), http.StatusOK)
+	})
 	candidate := request(http.MethodGet, "/v1/interviews/00000000-0000-0000-0000-000000000010/availability", "candidate", "", http.StatusOK)
 	var common []database.InterviewSlot
 	if err := json.Unmarshal(candidate.Body.Bytes(), &common); err != nil || len(common) != 3 {

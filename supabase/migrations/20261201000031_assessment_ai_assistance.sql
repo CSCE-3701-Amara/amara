@@ -1,14 +1,27 @@
--- Consent is recorded before an attempt's answers can be sent to Gemini.
+-- The AI migrations originally used versions 21-23 on some development
+-- databases before the branches were merged. Allow their new versions to
+-- converge with those databases without dropping existing AI jobs or consent.
 ALTER TABLE assessment_attempts
-    ADD COLUMN ai_assistance_consent_at TIMESTAMPTZ,
-    ADD COLUMN ai_assistance_consent_version TEXT,
-    ADD CONSTRAINT assessment_attempts_ai_consent_pair_check CHECK (
-        (ai_assistance_consent_at IS NULL) = (ai_assistance_consent_version IS NULL)
-    );
+    ADD COLUMN IF NOT EXISTS ai_assistance_consent_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS ai_assistance_consent_version TEXT;
 
--- Jobs reference the immutable attempt snapshot instead of copying answers into
--- a queue table. Prompts and candidate answers stay out of the database job row.
-CREATE TABLE assessment_ai_review_jobs (
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conname = 'assessment_attempts_ai_consent_pair_check'
+          AND conrelid = 'assessment_attempts'::regclass
+    ) THEN
+        ALTER TABLE assessment_attempts
+            ADD CONSTRAINT assessment_attempts_ai_consent_pair_check CHECK (
+                (ai_assistance_consent_at IS NULL) = (ai_assistance_consent_version IS NULL)
+            );
+    END IF;
+END
+$$;
+
+CREATE TABLE IF NOT EXISTS assessment_ai_review_jobs (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     attempt_id UUID NOT NULL REFERENCES assessment_attempts(id) ON DELETE CASCADE,
     question_id UUID NOT NULL,
@@ -31,15 +44,13 @@ CREATE TABLE assessment_ai_review_jobs (
     CHECK ((status = 'completed') = (completed_at IS NOT NULL))
 );
 
-CREATE INDEX assessment_ai_review_jobs_queue_idx
+CREATE INDEX IF NOT EXISTS assessment_ai_review_jobs_queue_idx
     ON assessment_ai_review_jobs (next_attempt_at, created_at)
     WHERE status IN ('queued', 'processing');
-CREATE INDEX assessment_ai_review_jobs_company_idx
+CREATE INDEX IF NOT EXISTS assessment_ai_review_jobs_company_idx
     ON assessment_ai_review_jobs (company_id, updated_at DESC);
 
--- One editable candidate-facing draft can combine AI suggestions from several
--- question reviews for an attempt. Reviewer observations remain on each job.
-CREATE TABLE assessment_ai_feedback_drafts (
+CREATE TABLE IF NOT EXISTS assessment_ai_feedback_drafts (
     attempt_id UUID PRIMARY KEY REFERENCES assessment_attempts(id) ON DELETE CASCADE,
     company_id UUID NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
     candidate_feedback_draft TEXT NOT NULL DEFAULT ''
@@ -50,8 +61,6 @@ CREATE TABLE assessment_ai_feedback_drafts (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT statement_timestamp()
 );
 
--- These rows include reviewer-only observations and candidate-facing drafts.
--- They are private to backend services, not the Supabase client API roles.
 ALTER TABLE assessment_ai_review_jobs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE assessment_ai_feedback_drafts ENABLE ROW LEVEL SECURITY;
 REVOKE ALL PRIVILEGES ON TABLE assessment_ai_review_jobs, assessment_ai_feedback_drafts FROM PUBLIC;

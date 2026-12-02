@@ -81,6 +81,7 @@ test("a guest can open an active share and sees a message when it becomes unavai
   page,
 }) => {
   let active = true;
+  await page.route(`**/v1/candidates/shared/${token}/documents`, (route) => route.fulfill({ json: { data: [] } }));
   await page.route(`**/v1/candidates/shared/${token}`, (route) =>
     active ? route.fulfill({ json: profile }) : route.fulfill({ status: 404 }),
   );
@@ -99,4 +100,22 @@ test("a guest can open an active share and sees a message when it becomes unavai
   await page.reload();
   await expect(page.getByRole("heading", { name: "This shared profile is unavailable" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Mona" })).toHaveCount(0);
+});
+
+test("candidate uploads are public without privacy controls and visible to profile guests", async ({ page }) => {
+  await productFixtures(page);
+  await page.route("**/v1/candidates/me", (route) => route.fulfill({ json: { ...profile, id: "10000000-0000-0000-0000-000000000002", email: "candidate@example.test" } }));
+  const documentId = "10000000-0000-0000-0000-000000000010";
+  const documents = { data: [{ id: documentId, filename: "resume.pdf", mediaType: "application/pdf", sizeBytes: 100, uploadedAt: "2026-12-01T00:00:00Z", visibility: "public" }] };
+  await page.route("**/v1/auth/documents", (route) => route.fulfill({ json: documents }));
+  await page.goto("/candidate/profile");
+  await expect(page.getByText("Your uploaded documents are public and anyone can download them.", { exact: false })).toBeVisible();
+  const panel = page.getByRole("region", { name: "Supporting documents", exact: true });
+  await expect(panel.getByRole("combobox")).toHaveCount(0);
+  await expect(panel.getByRole("link", { name: "Download", exact: true })).toBeVisible();
+  await page.route(`**/v1/candidates/shared/${token}`, (route) => route.fulfill({ json: profile }));
+  await page.route(`**/v1/candidates/shared/${token}/documents`, (route) => route.fulfill({ json: documents }));
+  await page.goto(sharedPath);
+  await expect(page.getByRole("link", { name: "resume.pdf", exact: true })).toHaveAttribute("href", `/v1/candidates/shared/${token}/documents/${documentId}`);
+  await expect(page.getByRole("button", { name: "Delete", exact: true })).toHaveCount(0);
 });

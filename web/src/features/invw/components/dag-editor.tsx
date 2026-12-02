@@ -12,6 +12,10 @@ import { DagCanvas } from "./dag-canvas";
 import { DagConnections } from "./dag-connections";
 import { PipelineModulePicker } from "./pipeline-module-picker";
 import {
+  interviewCompetencies,
+  selectInterviewCompetency,
+} from "../lib/interview-competencies";
+import {
   addConnection,
   normalizeGraph,
   removeConnection,
@@ -903,6 +907,10 @@ function Canvas({
               )}
               {node.interview && (
                 <>
+                  <div>
+                    <strong>Video meeting: Google Meet</strong>
+                    <p>A meeting link and calendar invitations are created automatically when the candidate confirms an available time.</p>
+                  </div>
                   <label>
                     Interview duration (minutes)
                     <input
@@ -1034,7 +1042,8 @@ function Canvas({
                     <h3>Scorecard rubric</h3>
                     <p>
                       Add the criteria interviewers will rate. Every criterion
-                      must map to a competency.
+                      must map to a competency. Choose technical or behavioral
+                      competencies that match the role and interview focus.
                     </p>
                   </div>
                   {node.interview.rubric.map((criterion, index) => (
@@ -1070,13 +1079,10 @@ function Canvas({
                           aria-label={`Competency for criterion ${index + 1}`}
                           onChange={(event) =>
                             update(node.id, {
-                              interview: retainReferencedAmaras(
+                              interview: selectInterviewCompetency(
                                 node.interview!,
-                                node.interview!.rubric.map((item, i) =>
-                                  i === index
-                                    ? { ...item, amara: event.target.value }
-                                    : item,
-                                ),
+                                index,
+                                event.target.value,
                               ),
                             })
                           }
@@ -1085,6 +1091,22 @@ function Canvas({
                             <option key={amara.name} value={amara.name}>
                               {amara.name}
                             </option>
+                          ))}
+                          {([
+                            "Core competencies",
+                            "Technical competencies",
+                            "Behavioral competencies",
+                          ] as const).map((group) => (
+                            <optgroup key={group} label={group}>
+                              {interviewCompetencies
+                                .filter((preset) => preset.group === group &&
+                                  !node.interview!.amarat.some((amara) => amara.name === preset.name))
+                                .map((preset) => (
+                                  <option key={preset.name} value={preset.name}>
+                                    {preset.name}
+                                  </option>
+                                ))}
+                            </optgroup>
                           ))}
                         </select>
                       </label>

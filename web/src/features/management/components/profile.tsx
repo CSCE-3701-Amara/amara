@@ -18,6 +18,7 @@ import {
 import e from "@/shared/ui/editor.module.css";
 import { AccountMFA } from "@/features/auth/components/account-mfa";
 import { ChangePassword } from "@/features/auth/components/change-password";
+import { CompanyDocuments } from "@/features/auth/components/company-documents";
 import { SupportingDocuments } from "@/features/auth/components/supporting-documents";
 export function TeamProfile({
   interviewer = false,
@@ -255,7 +256,8 @@ export function TeamProfile({
       )}
       <AccountMFA />
       <ChangePassword />
-      <SupportingDocuments />
+      {interviewer && profileData?.companyId && <CompanyDocuments companyId={profileData.companyId} />}
+      <SupportingDocuments companyDocuments={!interviewer} />
     </>
   );
 }

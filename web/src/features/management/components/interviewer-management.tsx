@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useApiResource } from "@/shared/lib/use-api-resource";
+import { apiRequest } from "@/shared/lib/api-client";
 import type { InterviewerPage } from "@/shared/lib/contract.types";
 import {
   EmptyState,
@@ -29,19 +30,92 @@ function statusLabel(status: string) {
 
 export function InterviewerManagement() {
   const [offset, setOffset] = useState(0);
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [codeError, setCodeError] = useState<Error>();
+  const [copyStatus, setCopyStatus] = useState("");
   const team = useApiResource<InterviewerPage>(
     `/v1/companies/me/interviewers?limit=${PAGE_SIZE}&offset=${offset}`,
   );
+
+  async function generateCode() {
+    if (busy) return;
+    setBusy(true);
+    setCodeError(undefined);
+    setCopyStatus("");
+    try {
+      const result = await apiRequest<{ code: string }>(
+        "/v1/companies/me/interviewer-code",
+        { method: "POST" },
+      );
+      setCode(result.code);
+    } catch (error) {
+      setCodeError(
+        error instanceof Error
+          ? error
+          : new Error("The invitation code could not be created."),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function copyCode() {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopyStatus("Invitation code copied.");
+    } catch {
+      setCopyStatus("Select and copy the invitation code above.");
+    }
+  }
+
   return (
     <>
       <ProductHeading
         title="Interviewer management"
-        description="Review your company’s interview team and its current account access."
+        description="Invite interviewers and review your company’s interview team and account access."
       />
-      <p className={s.capabilityNote}>
-        Invitations and interview assignments aren’t available here yet. You
-        can still review the team roster and manage interview schedules.
-      </p>
+      <section
+        className={s.invitation}
+        aria-labelledby="interviewer-invitation-title"
+      >
+        <h2 id="interviewer-invitation-title">Invite interviewers</h2>
+        <p>
+          Create a company invitation code and share it privately with your
+          interviewers. They select Interviewer during sign-up and enter this
+          code to join your company.
+        </p>
+        <p>
+          Keep a copy before leaving this page. Creating a new code replaces the
+          previous code; existing interviewer accounts keep their company access.
+        </p>
+        <div className={e.actions}>
+          <button type="button" disabled={busy} onClick={() => void generateCode()}>
+            {busy ? "Creating code…" : "Create invitation code"}
+          </button>
+          <Link href="/register?account=interviewer">Interviewer sign-up</Link>
+        </div>
+        <ApiFeedback error={codeError} />
+        {code && (
+          <div className={s.invitationCode}>
+            <label htmlFor="interviewer-invitation-code">
+              Company invitation code
+            </label>
+            <input
+              id="interviewer-invitation-code"
+              value={code}
+              readOnly
+              spellCheck={false}
+              autoComplete="off"
+              onFocus={(event) => event.target.select()}
+            />
+            <button type="button" onClick={() => void copyCode()}>
+              Copy invitation code
+            </button>
+            {copyStatus && <p role="status">{copyStatus}</p>}
+          </div>
+        )}
+      </section>
       <BusyState loading={team.loading} />
       <ApiFeedback error={team.error} retry={team.reload} />
       {team.data && (

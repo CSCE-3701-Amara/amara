@@ -42,7 +42,7 @@ func NewSupportingDocuments(repository ports.SupportingDocumentRepository, pdf P
 	return &SupportingDocuments{repository: repository, pdf: pdf}, nil
 }
 
-func (s *SupportingDocuments) Upload(ctx context.Context, accountID string, accountType domain.AccountType, filename string, content []byte) (domain.SupportingDocument, error) {
+func (s *SupportingDocuments) Upload(ctx context.Context, accountID string, accountType domain.AccountType, filename string, content []byte, visibility string) (domain.SupportingDocument, error) {
 	filename = filepath.Base(strings.ReplaceAll(strings.TrimSpace(filename), "\\", "/"))
 	if !validDocumentAccount(accountType) || filename == "." || filename == "" || len([]rune(filename)) > 255 || len(content) == 0 || len(content) > domain.MaxSupportingDocumentBytes {
 		return domain.SupportingDocument{}, domain.ErrInvalidSupportingDocument
@@ -51,7 +51,14 @@ func (s *SupportingDocuments) Upload(ctx context.Context, accountID string, acco
 	if !ok {
 		return domain.SupportingDocument{}, domain.ErrInvalidSupportingDocument
 	}
-	return s.repository.CreateSupportingDocument(ctx, accountID, accountType, filename, mediaType, content)
+	if accountType == domain.AccountTypeCandidate {
+		visibility = domain.DocumentPublic
+	}
+	access := visibility
+	if !domain.ValidDocumentVisibility(accountType, access) {
+		return domain.SupportingDocument{}, domain.ErrInvalidDocumentVisibility
+	}
+	return s.repository.CreateSupportingDocument(ctx, accountID, accountType, filename, mediaType, content, access)
 }
 
 func (s *SupportingDocuments) List(ctx context.Context, accountID string, accountType domain.AccountType) ([]domain.SupportingDocument, error) {
@@ -375,4 +382,27 @@ func suggestProfileFields(text string) domain.ProfileFieldSuggestions {
 		}
 	}
 	return result
+}
+
+func (s *SupportingDocuments) SetVisibility(ctx context.Context, accountID string, accountType domain.AccountType, documentID, visibility string) (domain.SupportingDocument, error) {
+	if accountType != domain.AccountTypeCompany || !domain.ValidDocumentVisibility(accountType, visibility) {
+		return domain.SupportingDocument{}, domain.ErrInvalidDocumentVisibility
+	}
+	return s.repository.UpdateSupportingDocumentVisibility(ctx, accountID, documentID, visibility)
+}
+
+func (s *SupportingDocuments) CompanyDocuments(ctx context.Context, companyID, viewerID string, viewerType domain.AccountType) ([]domain.SupportingDocument, error) {
+	return s.repository.ListCompanyDocuments(ctx, companyID, viewerID, viewerType)
+}
+
+func (s *SupportingDocuments) CompanyDocument(ctx context.Context, companyID, documentID, viewerID string, viewerType domain.AccountType) (domain.SupportingDocumentContent, error) {
+	return s.repository.GetCompanyDocument(ctx, companyID, documentID, viewerID, viewerType)
+}
+
+func (s *SupportingDocuments) CandidateDocuments(ctx context.Context, candidateID, shareToken string) ([]domain.SupportingDocument, error) {
+	return s.repository.ListCandidateDocuments(ctx, candidateID, shareToken)
+}
+
+func (s *SupportingDocuments) CandidateDocument(ctx context.Context, candidateID, shareToken, documentID string) (domain.SupportingDocumentContent, error) {
+	return s.repository.GetCandidateDocument(ctx, candidateID, shareToken, documentID)
 }

@@ -18,6 +18,13 @@ func (e *ExistingOfferError) Error() string {
 
 func (e *ExistingOfferError) Unwrap() error { return ErrOfferConflict }
 
+type OfferCapacityUnavailableError struct{ PostingID string }
+
+func (e *OfferCapacityUnavailableError) Error() string {
+	return "Set the number of open positions on the job posting before sending an offer."
+}
+func (e *OfferCapacityUnavailableError) Unwrap() error { return ErrOfferCapacityUnavailable }
+
 var (
 	ErrOfferNotFound            = errors.New("offer or application was not found")
 	ErrOfferConflict            = errors.New("offer cannot be recorded in its current state")

@@ -16,7 +16,7 @@ x-backend-env: &backend-env
   AI_ASSISTANCE_MODE: ${AI_ASSISTANCE_MODE:-demo}
   AI_ASSISTANCE_CONSENT_VERSION: ${AI_ASSISTANCE_CONSENT_VERSION:-gemini-paid-demo-v1}
   GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-  GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.8-flash}
+  GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
   GEMINI_MODELS_ENDPOINT: ${GEMINI_MODELS_ENDPOINT:-https://generativelanguage.googleapis.com/v1beta/models}
   GEMINI_TIMEOUT: ${GEMINI_TIMEOUT:-45s}
   GEMINI_PAID_DATA_PROCESSING_CONFIRMED: ${GEMINI_PAID_DATA_PROCESSING_CONFIRMED:-false}
@@ -100,8 +100,13 @@ services:
     container_name: amara-local-judge0-server
     image: mrkushalsm/judge0@sha256:d60605ad448453ac3754629bc7121d379cf691e0c091aabbc03ff2886b2626b2
     privileged: true
+    user: "0:0"
+    cgroup: private
+    entrypoint: ["/bin/bash", "/usr/local/bin/amara-judge0-start"]
+    command: ["./scripts/server"]
     volumes:
       - ./deployments/judge0/judge0.demo.conf:/judge0.conf:ro
+      - ./deployments/judge0/start-cgroup-v2.sh:/usr/local/bin/amara-judge0-start:ro
     ports:
       - "127.0.0.1:2358:2358"
     depends_on: [judge0-db, judge0-redis]
@@ -111,9 +116,13 @@ services:
     container_name: amara-local-judge0-worker
     image: mrkushalsm/judge0@sha256:d60605ad448453ac3754629bc7121d379cf691e0c091aabbc03ff2886b2626b2
     privileged: true
+    user: "0:0"
+    cgroup: private
+    entrypoint: ["/bin/bash", "/usr/local/bin/amara-judge0-start"]
     command: ["./scripts/workers"]
     volumes:
       - ./deployments/judge0/judge0.demo.conf:/judge0.conf:ro
+      - ./deployments/judge0/start-cgroup-v2.sh:/usr/local/bin/amara-judge0-start:ro
     depends_on: [judge0-db, judge0-redis]
     restart: unless-stopped
 

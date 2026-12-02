@@ -1,5 +1,6 @@
 "use client";
 
+import { employmentChoice, employmentOptions } from "@/features/job/lib/employment-options";
 import { useState } from "react";
 import { useApiResource } from "@/shared/lib/use-api-resource";
 import { apiRequest } from "@/shared/lib/api-client";
@@ -41,7 +42,8 @@ export function SystemEntities() {
   const [notice, setNotice] = useState("");
   const [title, setTitle] = useState("");
   const [seniority, setSeniority] = useState("");
-  const [employment, setEmployment] = useState("on-site full-time");
+  const [employment, setEmployment] = useState("full-time");
+  const [workMode, setWorkMode] = useState("");
   const [amarat, setAmarat] = useState("");
   const [moduleName, setModuleName] = useState("");
   const [moduleType, setModuleType] = useState("coding");
@@ -81,9 +83,10 @@ export function SystemEntities() {
   async function createPosting(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!base) return;
+    const form = new FormData(event.currentTarget);
     setPendingMutation({
       path: `${base}/jobs`, method: "POST",
-      body: { title, seniority_level: seniority, employment_type: employment, amarat: amarat.split("\n").map((skill) => skill.trim()).filter(Boolean).map((skill) => ({ title: skill })) },
+      body: { title, seniority_level: seniority, employment_type: employment, work_mode: workMode, open_positions: Number(form.get("open_positions")), application_opening: new Date(String(form.get("application_opening"))).toISOString(), amarat: amarat.split("\n").map((skill) => skill.trim()).filter(Boolean).map((skill) => ({ title: skill })) },
       title: "Create this draft posting?", description: "The posting will be created as a draft for the selected company.", confirmLabel: "Create draft", success: "Draft posting created.", reset: "posting",
     });
   }
@@ -103,10 +106,10 @@ export function SystemEntities() {
     const form = new FormData(event.currentTarget);
     let body: Record<string, unknown>;
     if (kind === "jobs") {
-      const fields = ["description", "language", "currency", "location", "work_mode", "tags", "salary_min", "salary_max", "salary_visible", "open_positions", "max_applications", "minimum_years_of_experience", "application_opening", "application_deadline", "finalist_target", "requirements"];
+      const fields = ["description", "language", "currency", "location", "tags", "salary_min", "salary_max", "salary_visible", "max_applications", "minimum_years_of_experience", "application_opening", "application_deadline", "finalist_target", "requirements"];
       const oldAmarat = Array.isArray(entityDetail.data.amarat) ? entityDetail.data.amarat as Array<Record<string, unknown>> : [];
       const skills = String(form.get("amarat") ?? "").split("\n").map((skill) => skill.trim()).filter(Boolean);
-      body = { title: String(form.get("title") ?? "").trim(), seniority_level: String(form.get("seniority_level") ?? "").trim(), employment_type: String(form.get("employment_type") ?? ""), amarat: skills.map((title) => ({ ...oldAmarat.find((skill) => skill.title === title), title })) };
+      body = { title: String(form.get("title") ?? "").trim(), seniority_level: String(form.get("seniority_level") ?? "").trim(), employment_type: String(form.get("employment_type") ?? ""), work_mode: String(form.get("work_mode") ?? ""), open_positions: Number(form.get("open_positions")), amarat: skills.map((title) => ({ ...oldAmarat.find((skill) => skill.title === title), title })) };
       for (const field of fields) if (entityDetail.data[field] !== undefined) body[field] = entityDetail.data[field];
     } else {
       body = { name: String(form.get("name") ?? "").trim(), type: String(form.get("type") ?? ""), description: String(form.get("description") ?? "") };
@@ -224,7 +227,10 @@ export function SystemEntities() {
         <label>Job title<input required value={title} onChange={(event) => setTitle(event.target.value)} /></label>
         <label>Seniority level<input required value={seniority} onChange={(event) => setSeniority(event.target.value)} /></label>
         <label>Required skills, one per line<textarea required value={amarat} onChange={(event) => setAmarat(event.target.value)} /></label>
-        <label>Employment type<select value={employment} onChange={(event) => setEmployment(event.target.value)}><option>on-site full-time</option><option>on-site part-time</option><option>remote full-time</option><option>remote part-time</option></select></label>
+        <label>Employment type<select required value={employment} onChange={(event) => setEmployment(event.target.value)}>{employmentOptions.map(({ code, label }) => <option key={code} value={code}>{label}</option>)}</select></label>
+        <label>Work mode<select required value={workMode} onChange={(event) => setWorkMode(event.target.value)}><option value="" disabled>Select a work mode</option><option value="onsite">On-site</option><option value="hybrid">Hybrid</option><option value="remote">Remote</option></select></label>
+        <label>Open positions<input name="open_positions" type="number" min="1" max="2147483647" required /></label>
+        <label>Application start date<input name="application_opening" type="datetime-local" required /></label>
         <button type="submit" disabled={busy || !title.trim() || !seniority.trim() || !amarat.trim()}>Create draft</button>
       </form>}
       {selectedCompanyId && kind === "modules" && <form className={styles.panel} onSubmit={createModule}>
@@ -240,7 +246,9 @@ export function SystemEntities() {
           <label>Job title<input name="title" required defaultValue={String(entityDetail.data.title ?? "")} /></label>
           <label>Seniority level<input name="seniority_level" required defaultValue={String(entityDetail.data.seniority_level ?? "")} /></label>
           <label>Required skills, one per line<textarea name="amarat" required defaultValue={Array.isArray(entityDetail.data.amarat) ? entityDetail.data.amarat.map((skill) => String((skill as { title?: string }).title ?? "")).join("\n") : ""} /></label>
-          <label>Employment type<select name="employment_type" defaultValue={String(entityDetail.data.employment_type ?? "on-site full-time")}><option>on-site full-time</option><option>on-site part-time</option><option>remote full-time</option><option>remote part-time</option></select></label>
+          <label>Employment type<select name="employment_type" required defaultValue={employmentChoice(String(entityDetail.data.employment_type ?? ""))}><option value="" disabled>Select an option</option>{employmentOptions.map(({ code, label }) => <option key={code} value={code}>{label}</option>)}</select></label>
+          <label>Work mode<select name="work_mode" required defaultValue={String(entityDetail.data.work_mode ?? "")}><option value="" disabled>Select a work mode</option><option value="onsite">On-site</option><option value="hybrid">Hybrid</option><option value="remote">Remote</option></select></label>
+          <label>Open positions<input name="open_positions" type="number" min="1" max="2147483647" required defaultValue={entityDetail.data.open_positions == null ? "" : Number(entityDetail.data.open_positions)} /></label>
         </> : <>
           <label>Module name<input name="name" required defaultValue={String(entityDetail.data.name ?? "")} /></label>
           <label>Module type<select name="type" defaultValue={String(entityDetail.data.type ?? "coding")}><option value="coding">Coding</option><option value="programming_language">Programming language</option><option value="behavioral">Behavioral</option><option value="recorded_video">Recorded video</option></select></label>

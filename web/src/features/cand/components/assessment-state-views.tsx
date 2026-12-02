@@ -34,7 +34,7 @@ export function AssessmentResultView({
     ? "missing"
     : result.status === "pending"
       ? "review"
-      : outcome
+      : result.released || outcome
         ? "released"
         : "awaiting-release";
   const outcomeTone =
@@ -98,15 +98,17 @@ export function AssessmentResultView({
           </div>
         )}
       </section>
-      {outcome && (
+      {state === "released" && (
         <>
           <section className={styles.panel}>
-            <h2>Assessment outcome</h2>
-            <p>{outcome.passed ? "Threshold achieved" : "Threshold not achieved"}</p>
-            <p>
-              This outcome does not automatically determine whether you progress
-              to the next hiring stage.
-            </p>
+            <h2>{outcome ? "Assessment outcome" : "Assessment result"}</h2>
+            {outcome ? (
+              <p>{outcome.passed ? "Threshold achieved" : "Threshold not achieved"}</p>
+            ) : (
+              <p>The hiring team has released your assessment result.</p>
+            )}
+            {result?.score != null && <p>Score: {result.score}/100</p>}
+            <p>This outcome does not automatically determine whether you progress to the next hiring stage.</p>
           </section>
           {feedback && hasFeedback && (
             <section className={styles.panel}>

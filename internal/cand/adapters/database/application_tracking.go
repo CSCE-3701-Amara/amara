@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -117,6 +118,95 @@ func (r *ApplicationTrackingRepository) Get(ctx context.Context, candidateID, ap
 	if !detail.Closed {
 		detail.FinalFeedback = nil
 		detail.RejectionFeedback = nil
+	}
+	return detail, nil
+}
+
+func (r *ApplicationTrackingRepository) Withdraw(ctx context.Context, candidateID, applicationID, reason string) (domain.ApplicationDetail, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return domain.ApplicationDetail{}, fmt.Errorf("begin application withdrawal: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var status, pipelineStatus string
+	var finalDecision *bool
+	var withdrawnAt *time.Time
+	var screenedOut *bool
+	var acceptedOffer bool
+	err = tx.QueryRow(ctx, `SELECT COALESCE(a.status, ''), a.final_decision, a.withdrawn_at, a.screened_out,
+		EXISTS (SELECT 1 FROM offers o WHERE o.application_id = a.id AND o.status = 'accepted'),
+        coalesce((SELECT pe.status FROM pipeline_executions pe WHERE pe.application_id=a.id),'')
+		FROM applications a WHERE a.id = $1::uuid AND a.cand_id = $2::uuid FOR UPDATE OF a`,
+		applicationID, candidateID).Scan(&status, &finalDecision, &withdrawnAt, &screenedOut, &acceptedOffer, &pipelineStatus)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.ApplicationDetail{}, domain.ErrApplicationNotFound
+	}
+	if err != nil {
+		return domain.ApplicationDetail{}, fmt.Errorf("lock application for withdrawal: %w", err)
+	}
+	if withdrawnAt != nil || finalDecision != nil || acceptedOffer || (screenedOut != nil && *screenedOut) ||
+		pipelineStatus == "rejected" || pipelineStatus == "withdrawn" || pipelineStatus == "cancelled" ||
+		status == "screened_out" || status == "completed" || status == "rejected" ||
+		status == "cancelled" || status == "closed" || status == "offer_accepted" ||
+		status == "offer_declined" || status == "offer_expired" {
+		return domain.ApplicationDetail{}, domain.ErrApplicationWithdrawalConflict
+	}
+
+	var now time.Time
+	if err := tx.QueryRow(ctx, "SELECT clock_timestamp()").Scan(&now); err != nil {
+		return domain.ApplicationDetail{}, fmt.Errorf("read withdrawal time: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE applications
+		SET status = 'withdrawn', withdrawn_at = $3, withdrawal_reason = $4, updated_at = $3
+		WHERE id = $1::uuid AND cand_id = $2::uuid`, applicationID, candidateID, now, reason); err != nil {
+		return domain.ApplicationDetail{}, fmt.Errorf("mark application withdrawn: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE offers SET status = 'withdrawn', withdrawn_at = $2, updated_at = $2
+		WHERE application_id = $1::uuid AND status = 'pending'`, applicationID, now); err != nil {
+		return domain.ApplicationDetail{}, fmt.Errorf("withdraw pending application offers: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE notifications SET voided_at = statement_timestamp()
+		WHERE resource_id IN (SELECT id FROM offers WHERE application_id = $1::uuid)
+			AND event_type = 'offer.response_reminder' AND voided_at IS NULL AND email_status <> 'sending'`,
+		applicationID); err != nil {
+		return domain.ApplicationDetail{}, fmt.Errorf("void pending offer reminders: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE stage_executions se SET status = 'cancelled',
+		completed_at = COALESCE(se.completed_at, $2)
+		FROM pipeline_executions pe
+		WHERE pe.application_id = $1::uuid AND pe.id = se.pipeline_execution_id
+			AND pe.status IN ('active','suspended')
+			AND se.status IN ('locked', 'available', 'in_progress', 'pending_grading', 'held')`,
+		applicationID, now); err != nil {
+		return domain.ApplicationDetail{}, fmt.Errorf("cancel application stages: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE pipeline_executions SET status = 'withdrawn',
+		completed_at = COALESCE(completed_at, $2), updated_at = $2
+		WHERE application_id = $1::uuid AND status IN ('active','suspended')`, applicationID, now); err != nil {
+		return domain.ApplicationDetail{}, fmt.Errorf("cancel application pipeline: %w", err)
+	}
+
+	var detail domain.ApplicationDetail
+	fields := append(summaryFields(&detail.ApplicationSummary),
+		&detail.PipelineExecutionID, &detail.FinalDecision, &detail.FinalFeedback, &detail.RejectionFeedback)
+	err = tx.QueryRow(ctx, "SELECT "+trackingColumns+`,
+		e.id::text, a.final_decision,
+		CASE WHEN e.feedback_released_at <= now() THEN a.final_feedback END,
+		CASE WHEN e.feedback_released_at <= now() AND e.rejection_feedback IS NOT NULL THEN
+			jsonb_build_object('summary', COALESCE(e.rejection_feedback->>'summary', e.rejection_feedback->>'feedback'),
+				'aiGenerated', e.feedback_is_ai_generated) END`+
+		trackingFrom+" AND a.id = $2::uuid", candidateID, applicationID).Scan(fields...)
+	if err != nil {
+		return domain.ApplicationDetail{}, fmt.Errorf("read withdrawn application: %w", err)
+	}
+	detail.Closed = applicationClosed(detail.Status)
+	if !detail.Closed {
+		detail.FinalFeedback = nil
+		detail.RejectionFeedback = nil
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return domain.ApplicationDetail{}, fmt.Errorf("commit application withdrawal: %w", err)
 	}
 	return detail, nil
 }

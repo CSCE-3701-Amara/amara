@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { CompanyDocuments } from "@/features/auth/components/company-documents";
 import { resourceId } from "@/shared/lib/api-client";
 import type { CompanyProfile } from "@/shared/lib/contract.types";
 import { useApiResource } from "@/shared/lib/use-api-resource";
@@ -20,6 +21,7 @@ export function CandidateCompanyProfile({ id }: { id: string }) {
       {company && (
         <>
           {company.description && <p>{company.description}</p>}
+          <CompanyDocuments companyId={id} />
           <JobInterestActions companyId={id} />
           <ReportEntity
             targetType="company"

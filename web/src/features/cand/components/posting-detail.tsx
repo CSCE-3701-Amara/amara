@@ -69,6 +69,7 @@ export function PostingDetail({ id }: { id: string }) {
   const [result, setResult] = useState<{
     key: string;
     job?: FeedJob;
+    applicationsNotOpenYet?: boolean;
     error?: Error;
   }>();
   const [application, setApplication] = useState<ApplicationSubmission>();
@@ -90,7 +91,12 @@ export function PostingDetail({ id }: { id: string }) {
           );
           const job = page.items.find((item) => item.id === id);
           if (job) {
-            if (!request.signal.aborted) setResult({ key, job });
+            if (!request.signal.aborted) setResult({
+              key,
+              job,
+              applicationsNotOpenYet: Boolean(job.application_opening &&
+                Date.parse(job.application_opening) > Date.now()),
+            });
             return;
           }
           cursor = page.next_cursor;
@@ -112,6 +118,16 @@ export function PostingDetail({ id }: { id: string }) {
   }, [id, title, feed, key]);
   const current = result?.key === key ? result : undefined;
   const job = current?.job;
+  useEffect(() => {
+    if (!current?.applicationsNotOpenYet || !job?.application_opening) return;
+    // Recheck availability at the opening time, including when this page stays open.
+    const delay = Math.max(0, Date.parse(job.application_opening) - Date.now());
+    const timer = window.setTimeout(
+      () => setRevision((value) => value + 1),
+      Math.min(delay + 50, 2_147_000_000),
+    );
+    return () => window.clearTimeout(timer);
+  }, [key, current?.applicationsNotOpenYet, job?.application_opening]);
   async function apply() {
     if (pending.current) return;
     pending.current = true;
@@ -236,6 +252,14 @@ export function PostingDetail({ id }: { id: string }) {
                 </div>
               ) : job.applications_full ? (
                 <p>This posting has reached its application limit.</p>
+              ) : current?.applicationsNotOpenYet ? (
+                <div className={styles.applicationNotice} role="status">
+                  <StatusBadge tone="warning">Applications open soon</StatusBadge>
+                  <p>Applications open on {new Date(job.application_opening!).toLocaleString()}.</p>
+                  <button className={s.primary} type="button" disabled>
+                    Applications not open yet
+                  </button>
+                </div>
               ) : (
                 <button
                   className={s.primary}

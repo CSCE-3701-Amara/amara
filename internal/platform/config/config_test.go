@@ -38,7 +38,7 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.LogFormat != "text" {
 		t.Fatalf("LogFormat = %q, want %q", cfg.LogFormat, "text")
 	}
-	if cfg.AIAssistance.Enabled || cfg.AIAssistance.Mode != "demo" || cfg.AIAssistance.Model != "gemini-3.8-flash" || cfg.AIAssistance.PaidDataProcessingConfirmed || cfg.AIAssistance.Timeout != 45*time.Second {
+	if cfg.AIAssistance.Enabled || cfg.AIAssistance.Mode != "demo" || cfg.AIAssistance.Model != "gemini-3.5-flash-lite" || cfg.AIAssistance.PaidDataProcessingConfirmed || cfg.AIAssistance.Timeout != 45*time.Second {
 		t.Fatalf("unexpected AI assistance defaults: %+v", cfg.AIAssistance)
 	}
 	if cfg.HTTP.ReadHeaderTimeout <= 0 || cfg.HTTP.ReadTimeout <= 0 ||

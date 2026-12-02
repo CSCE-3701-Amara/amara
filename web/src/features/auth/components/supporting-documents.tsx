@@ -11,6 +11,7 @@ type SupportingDocument = {
   mediaType: string;
   sizeBytes: number;
   uploadedAt: string;
+  visibility?: string;
 };
 
 type Suggestions = {
@@ -42,8 +43,12 @@ function displayValue(value: string | number | undefined) {
 
 export function SupportingDocuments({
   profileExtraction = false,
+  companyDocuments = false,
+  candidateId,
 }: {
   profileExtraction?: boolean;
+  companyDocuments?: boolean;
+  candidateId?: string;
 }) {
   const documents = useApiResource<{ data: SupportingDocument[] }>(
     "/v1/auth/documents",
@@ -80,6 +85,23 @@ export function SupportingDocuments({
       setNotice("Document uploaded.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not upload this document.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function changeVisibility(document: SupportingDocument, visibility: string) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await apiRequest(`/v1/auth/documents/${resourceId(document.id)}`, {
+        method: "PATCH", body: { visibility },
+      });
+      documents.reload();
+      setNotice("Document privacy updated.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not update document privacy.");
     } finally {
       setBusy(false);
     }
@@ -157,7 +179,7 @@ export function SupportingDocuments({
     <section className={styles.panel} aria-labelledby="supporting-documents-title">
       <div>
         <h2 id="supporting-documents-title">Supporting documents</h2>
-        <p>Upload a PDF or DOCX file up to 10 MB. Only you can access your documents.</p>
+        <p>Upload a PDF or DOCX file up to 10 MB. {companyDocuments ? "Choose who can access each document." : profileExtraction ? "Your uploaded documents are public and anyone can download them." : "Only you can access your documents."}</p>
       </div>
       <form className={styles.upload} onSubmit={upload}>
         <label>
@@ -169,6 +191,16 @@ export function SupportingDocuments({
             required
           />
         </label>
+        {companyDocuments && (
+          <label>
+            Document privacy
+            <select name="visibility" defaultValue="company_only" disabled={busy}>
+              <option value="public">Public — everyone</option>
+              <option value="company_and_interviewers">Private — company account and interviewers</option>
+              <option value="company_only">Private — company account only</option>
+            </select>
+          </label>
+        )}
         <button type="submit" disabled={busy}>
           {busy ? "Working…" : "Upload document"}
         </button>
@@ -187,7 +219,18 @@ export function SupportingDocuments({
                 </span>
               </div>
               <div className={styles.actions}>
-                <a href={`/v1/auth/documents/${resourceId(document.id)}`} download>
+                {companyDocuments && (
+                  <label>
+                    Privacy for {document.filename}
+                    <select value={document.visibility || "company_only"} disabled={busy}
+                      onChange={(event) => void changeVisibility(document, event.target.value)}>
+                      <option value="public">Public — everyone</option>
+                      <option value="company_and_interviewers">Private — company account and interviewers</option>
+                      <option value="company_only">Private — company account only</option>
+                    </select>
+                  </label>
+                )}
+                <a href={candidateId ? `/v1/candidates/${resourceId(candidateId)}/documents/${resourceId(document.id)}` : `/v1/auth/documents/${resourceId(document.id)}`} download>
                   Download
                 </a>
                 {profileExtraction && (

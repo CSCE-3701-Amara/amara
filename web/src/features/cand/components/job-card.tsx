@@ -54,6 +54,13 @@ export function JobCard({
         {job.company_name || "Company profile unavailable"}
       </p>
       <p className={styles.salary}>{salaryLabel(job)}</p>
+      {job.application_opening && (
+        <p className={s.muted}>
+          Applications open: <time dateTime={job.application_opening}>
+            {new Date(job.application_opening).toLocaleString()}
+          </time>
+        </p>
+      )}
       <div className={styles.jobTags}>
         <span>{employmentLabel(job.employment_type)}</span>
         {workModeLabel(job.work_mode) && <span>{workModeLabel(job.work_mode)}</span>}

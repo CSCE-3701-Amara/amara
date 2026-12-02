@@ -36,6 +36,7 @@ func (r *AssessmentResultRepository) ListByCandidateApplication(ctx context.Cont
 			       CASE WHEN visibility.result AND ar.feedback_approved_at <= now()
 			            THEN ar.feedback_is_ai_generated END AS ai_generated,
 			       NULL::jsonb AS strengths, NULL::jsonb AS improvements,
+			       coalesce(visibility.result, false) AS released,
 			       coalesce(t.submitted_at, i.deadline) AS position
 			FROM owned_application a
 			JOIN assessment_instances i ON i.application_id = a.id
@@ -55,6 +56,7 @@ func (r *AssessmentResultRepository) ListByCandidateApplication(ctx context.Cont
 			       CASE WHEN visibility.feedback THEN legacy.feedback_is_ai_generated END,
 			       CASE WHEN visibility.feedback THEN legacy.feedback_strengths END,
 			       CASE WHEN visibility.feedback THEN legacy.areas_for_improvement END,
+			       coalesce(visibility.result, false),
 			       legacy.created_at AT TIME ZONE 'UTC'
 			FROM owned_application a
 			JOIN application_assessments legacy ON legacy.application_id = a.id
@@ -66,7 +68,7 @@ func (r *AssessmentResultRepository) ListByCandidateApplication(ctx context.Cont
 			AND NOT EXISTS (SELECT 1 FROM assessment_instances i
 			                WHERE i.id = legacy.assessment_id AND i.application_id = a.id)
 		)
-		SELECT assessment_id::text, status, score, passed, evaluated_at, feedback, ai_generated, strengths, improvements
+		SELECT assessment_id::text, status, score, passed, evaluated_at, feedback, ai_generated, strengths, improvements, released
 		FROM results ORDER BY position, assessment_id`, applicationID, candidateID)
 	if err != nil {
 		return nil, false, fmt.Errorf("query candidate assessment results: %w", err)
@@ -81,20 +83,22 @@ func (r *AssessmentResultRepository) ListByCandidateApplication(ctx context.Cont
 		var score *int32
 		var passed *bool
 		var evaluatedAt *time.Time
+		var released bool
 		var feedbackText *string
 		var aiGenerated *bool
 		var strengths, improvements []string
 		if err := rows.Scan(
 			&result.AssessmentID, &result.Status, &score, &passed, &evaluatedAt,
-			&feedbackText, &aiGenerated, &strengths, &improvements,
+			&feedbackText, &aiGenerated, &strengths, &improvements, &released,
 		); err != nil {
 			return nil, false, fmt.Errorf("scan candidate assessment result: %w", err)
 		}
 		result.Score = score
+		result.Released = released
 		if passed != nil {
 			result.Outcome = &domain.AssessmentOutcome{Passed: *passed}
-			result.EvaluatedAt = evaluatedAt
 		}
+		result.EvaluatedAt = evaluatedAt
 		if feedbackText != nil || len(strengths) > 0 || len(improvements) > 0 {
 			feedback := &domain.AssessmentFeedback{
 				Text: feedbackText, Strengths: strengths, AreasForImprovement: improvements,

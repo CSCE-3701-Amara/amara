@@ -6,6 +6,19 @@ On a development machine, run `infisical run --env=dev --path=/backend -- docker
 
 Stop the stack with `infisical run --env=dev --path=/backend -- docker compose stop`. Stopping preserves database volumes.
 
+The demo services use a private cgroup namespace. A small root bootstrap enables
+the CPU, memory, I/O, and process controllers in that namespace, then starts the
+upstream script as the image's `judge0` user. This avoids the upstream startup
+script's permission errors when it attempts controller delegation as an
+unprivileged user. The bootstrap does not mount the host cgroup tree.
+
+After merging migrations from different branches, apply pending migrations
+before starting the API and worker. Some development databases originally
+recorded the AI migrations under versions 21–23, which collided with platform
+migrations. The idempotent AI baseline and
+`20261202000000_reconcile_merged_migrations.sql` recover the missing platform
+objects without resetting the database or rewriting its existing history.
+
 Use a disposable Linux VM for the Judge0 sandbox host. Judge0 CE 1.13.1 bundles isolate 1.8.1 and requires Docker to report cgroup v1. It accepts API requests on a cgroup v2 host, but every submission fails with status 13 because isolate cannot create `/sys/fs/cgroup/memory/box-*`. The startup script checks this before starting services. Docker containers are not themselves VMs. The Amara API never receives the Docker socket.
 
 From the repository root:

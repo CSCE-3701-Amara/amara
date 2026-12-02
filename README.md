@@ -93,7 +93,7 @@ AI_ASSISTANCE_ENABLED=true
 AI_ASSISTANCE_MODE=demo
 AI_ASSISTANCE_CONSENT_VERSION=gemini-paid-demo-v1
 GEMINI_API_KEY=<key from the billing-enabled Google AI Studio project>
-GEMINI_MODEL=gemini-3.8-flash
+GEMINI_MODEL=gemini-3.5-flash-lite
 GEMINI_PAID_DATA_PROCESSING_CONFIRMED=true
 ```
 

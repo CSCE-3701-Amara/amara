@@ -102,7 +102,7 @@ func TestInterviewerEnrollmentAfterBothActivationFlowsPostgres(t *testing.T) {
 			}
 
 			input := domain.Login{Email: email, Password: password}
-			if session, err := login.Login(ctx, input); !errors.Is(err, domain.ErrMFARequired) || session.Token != "" {
+			if session, err := login.Login(ctx, input); !errors.Is(err, domain.ErrEmailMFARequired) || session.Token != "" || mailbox.email != email {
 				t.Fatalf("unenrolled login = %v", err)
 			}
 			if _, err := login.BeginInterviewerMFAEnrollment(ctx, input); !errors.Is(err, domain.ErrEmailMFARequired) || mailbox.email != email {
@@ -113,7 +113,7 @@ func TestInterviewerEnrollmentAfterBothActivationFlowsPostgres(t *testing.T) {
 			if err != nil || enrollment.ProvisioningURI == "" || enrollment.EnrollmentToken == "" {
 				t.Fatalf("begin authenticator enrollment = %v", err)
 			}
-			if session, err := login.Login(ctx, input); !errors.Is(err, domain.ErrMFARequired) || session.Token != "" {
+			if session, err := login.Login(ctx, input); !errors.Is(err, domain.ErrInvalidMFACode) || session.Token != "" {
 				t.Fatalf("pre-session email code granted login: %v", err)
 			}
 			input.MFACode = interviewerTestTOTP(t, enrollment.ProvisioningURI)

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -35,6 +36,8 @@ func (outcomeSessions) ValidateSession(_ context.Context, token string) (authpor
 		return authports.Identity{AccountType: authdomain.AccountTypeCompany, CompanyID: "00000000-0000-0000-0000-000000000002"}, nil
 	case "orphan-company":
 		return authports.Identity{AccountType: authdomain.AccountTypeCompany, AccountID: "00000000-0000-0000-0000-000000000098"}, nil
+	case "other-company":
+		return authports.Identity{AccountType: authdomain.AccountTypeCompany, CompanyID: "00000000-0000-0000-0000-000000000098"}, nil
 	case "interviewer":
 		return authports.Identity{AccountType: authdomain.AccountTypeInterviewer, AccountID: "00000000-0000-0000-0000-000000000040", CompanyID: "00000000-0000-0000-0000-000000000002"}, nil
 	case "other-interviewer":
@@ -669,6 +672,98 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 		FROM assessment_results WHERE attempt_id=$1::uuid`, finalAttempt).Scan(&persisted); err != nil || !persisted {
 		t.Fatalf("late grading result persisted=%v: %v", persisted, err)
 	}
+	exec(`UPDATE applications SET status='admitted'; UPDATE pipeline_executions SET status='active',completed_at=NULL`)
+	exec(`UPDATE pipeline_stages SET advancement_rule='manual' WHERE stage_order=5`)
+	exec(`UPDATE stage_executions SET status='pending_grading'
+		WHERE stage_id=(SELECT id FROM pipeline_stages WHERE stage_order=5)`)
+	exec(`UPDATE assessment_attempts SET status='pending_grading', evaluated_at=NULL,
+		final_score=NULL, final_evidence=NULL WHERE id=$1::uuid`, finalAttempt)
+	if _, err := pool.Exec(ctx, `DELETE FROM assessment_results WHERE attempt_id=$1::uuid`, finalAttempt); err != nil {
+		t.Fatal(err)
+	}
+	request(http.MethodPost, finalPath+"/evaluation", "company",
+		fmt.Sprintf(`{"evidence":[{"questionId":%q,"score":80}]}`, lateEvidence[0].QuestionID), http.StatusNoContent)
+	if err := database.ReconcileAdvancement(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	stageState(5, "held")
+	if err := pool.QueryRow(ctx, `SELECT passed IS NULL AND score=80
+		FROM assessment_results WHERE attempt_id=$1::uuid`, finalAttempt).Scan(&persisted); err != nil || !persisted {
+		t.Fatalf("held assessment result persisted without a pass/fail outcome=%v: %v", persisted, err)
+	}
+	// Recover a scored held attempt created before held results were persisted.
+	exec(`DELETE FROM assessment_results WHERE attempt_id=$1::uuid`, finalAttempt)
+	repairSQL, err := os.ReadFile("../../../../supabase/migrations/20261202000004_assessment_results_held_disclosure.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		exec(string(repairSQL))
+	}
+
+	var releaseQueue struct {
+		Data []database.AssessmentResultRelease `json:"data"`
+	}
+	if err := json.Unmarshal(request(http.MethodGet, "/grading/assessment-results/pending-release?limit=20&offset=0",
+		"company", "", http.StatusOK), &releaseQueue); err != nil {
+		t.Fatal(err)
+	}
+	queuedForRelease := false
+	for _, item := range releaseQueue.Data {
+		if item.AttemptID == finalAttempt {
+			queuedForRelease = item.CanRelease && item.Draft == ""
+		}
+	}
+	if !queuedForRelease {
+		t.Fatalf("scored result without an AI feedback draft was not queued for release: %+v", releaseQueue.Data)
+	}
+	request(http.MethodPost, "/assessment-attempts/"+finalAttempt+"/result-disclosure", "company",
+		`{"feedback":"","aiGenerated":false}`, http.StatusNoContent)
+	if err := pool.QueryRow(ctx, `SELECT is_disclosed AND feedback IS NULL AND passed IS NULL
+		FROM assessment_results WHERE attempt_id=$1::uuid`, finalAttempt).Scan(&persisted); err != nil || !persisted {
+		t.Fatalf("result-only release persisted=%v: %v", persisted, err)
+	}
+	decisionQueuePath := "/grading/assessment-results/pending-decision?limit=100&offset=0"
+	request(http.MethodGet, decisionQueuePath, "candidate", "", http.StatusForbidden)
+	request(http.MethodGet, decisionQueuePath, "interviewer", "", http.StatusForbidden)
+	request(http.MethodGet, decisionQueuePath, "orphan-company", "", http.StatusForbidden)
+	if body := request(http.MethodGet, decisionQueuePath, "other-company", "", http.StatusOK); strings.Contains(string(body), finalAttempt) {
+		t.Fatal("assessment decision queue exposed another company's result")
+	}
+	request(http.MethodGet, "/grading/assessment-results/pending-decision?limit=101", "company", "", http.StatusBadRequest)
+	var decisionQueue struct {
+		Data []struct {
+			AttemptID        string `json:"attemptId"`
+			StageExecutionID string `json:"stageExecutionId"`
+			ResultReleased   bool   `json:"resultReleased"`
+			Score            *int   `json:"score"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(request(http.MethodGet, decisionQueuePath, "company", "", http.StatusOK), &decisionQueue); err != nil {
+		t.Fatal(err)
+	}
+	var releasedDecisionStage string
+	for _, item := range decisionQueue.Data {
+		if item.AttemptID == finalAttempt && item.ResultReleased && item.Score != nil && *item.Score == 80 {
+			releasedDecisionStage = item.StageExecutionID
+		}
+	}
+	if releasedDecisionStage == "" {
+		t.Fatal("released result disappeared before its hiring decision")
+	}
+	request(http.MethodPost, "/stage-executions/"+releasedDecisionStage+"/decisions", "company",
+		`{"decision":"pass","decisionType":"manual","reason":"Evidence meets requirements","expectedStatus":"held"}`, http.StatusOK)
+	if err := json.Unmarshal(request(http.MethodGet, decisionQueuePath, "company", "", http.StatusOK), &decisionQueue); err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range decisionQueue.Data {
+		if item.AttemptID == finalAttempt {
+			t.Fatal("decided assessment remains in the pending decision queue")
+		}
+	}
+	exec(`UPDATE pipeline_stages SET advancement_rule='completion' WHERE stage_order=5;
+		UPDATE stage_executions SET status='passed'
+		WHERE stage_id=(SELECT id FROM pipeline_stages WHERE stage_order=5)`)
 
 	// Absence holds its stage for review and must not be converted to a failed score.
 	exec(`UPDATE applications SET status='admitted'; UPDATE pipeline_executions SET status='active', completed_at=NULL`)

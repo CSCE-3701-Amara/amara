@@ -309,15 +309,24 @@ test("posting writes use backend field names and lifecycle deletion accepts 204"
   await page.goto("/employer/jobs/new");
   await page.getByLabel("Job title", { exact: true }).fill("Frontend Engineer");
   await page.getByLabel("Seniority level").selectOption({ label: "Junior" });
-  await page.getByLabel("Employment type").selectOption("remote full-time");
+  await page.getByLabel("Employment type").selectOption("full-time");
   await expect(page.getByLabel("Application start date")).toHaveAttribute("required", "");
   await page.getByLabel("Application start date").fill("2026-12-02T09:00");
   await page.getByLabel("Minimum years of experience").fill("3");
+  await page.getByLabel("Open positions", { exact: true }).fill("1");
+  await expect(page.getByLabel("Employment type").locator("option")).toHaveText(["Select an option", "Full-time", "Part-time"]);
+  const mode = page.getByRole("combobox", { name: "Work mode", exact: true });
+  await expect(mode).toHaveAttribute("required", "");
+  await page.getByRole("button", { name: "Create draft", exact: true }).click();
+  await expect(page).toHaveURL(/\/employer\/jobs\/new$/);
+  expect(saved).toEqual({});
+  await mode.selectOption("remote");
   await page.getByRole("button", { name: "Create draft", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/employer/jobs/${jobId}$`));
   expect(saved).toMatchObject({
     seniority_level: "junior",
-    employment_type: "remote full-time",
+    employment_type: "full-time",
+    work_mode: "remote",
     minimum_years_of_experience: 3,
     amarat: [],
   });

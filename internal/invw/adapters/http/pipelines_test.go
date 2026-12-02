@@ -36,5 +36,6 @@ func TestPipelineRoutesCoexistWithPostingRoutesAndRequireCompany(t *testing.T) {
 		if res.Code != http.StatusForbidden || res.Header().Get("Content-Type") != "application/problem+json" {
 			t.Errorf("%s %s returned %d %q", route.method, route.path, res.Code, res.Header().Get("Content-Type"))
 		}
+
 	}
 }

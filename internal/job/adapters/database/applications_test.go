@@ -105,6 +105,7 @@ func TestAdmissionScreensByExperienceInsteadOfAmaratPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	manager := NewPostingManagementRepository(pool)
 	config, err := manager.Get(ctx, company, posting)
 	if err != nil || config.MinimumYearsOfExperience == nil || *config.MinimumYearsOfExperience != 3 {
@@ -133,7 +134,7 @@ func TestAdmissionScreensByExperienceInsteadOfAmaratPostgres(t *testing.T) {
 		}
 	}
 	five := int32(5)
-	config.Title, config.SeniorityLevel, config.EmploymentType = "Updated role", "junior", "remote full-time"
+	config.Title, config.SeniorityLevel, config.EmploymentType = "Updated role", "junior", "full-time"
 	if _, err := manager.Update(ctx, company, posting, config); err != nil {
 		t.Fatalf("unrelated edit should succeed: %v", err)
 	}

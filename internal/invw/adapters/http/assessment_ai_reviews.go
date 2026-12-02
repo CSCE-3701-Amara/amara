@@ -116,6 +116,46 @@ func (h *AssessmentHandler) pendingAIFeedbackDrafts(c *gin.Context) {
 	writeAssessment(c, gin.H{"data": items, "pagination": gin.H{"limit": limit, "offset": offset}}, err)
 }
 
+func (h *AssessmentHandler) pendingAssessmentDecisions(c *gin.Context) {
+	identity, _ := authhttp.Identity(c)
+	if identity.CompanyID == "" {
+		writeError(c, http.StatusForbidden, "forbidden", "Only a company account can review assessment decisions.")
+		return
+	}
+	limit, err := strconv.Atoi(c.DefaultQuery("limit", "20"))
+	if err != nil || limit < 1 || limit > 100 {
+		writeError(c, http.StatusBadRequest, "invalid_pagination", "Limit must be between 1 and 100.")
+		return
+	}
+	offset, err := strconv.Atoi(c.DefaultQuery("offset", "0"))
+	if err != nil || offset < 0 {
+		writeError(c, http.StatusBadRequest, "invalid_pagination", "Offset must be a non-negative integer.")
+		return
+	}
+	result, err := h.repo.PendingAssessmentDecisions(c.Request.Context(), identity.CompanyID, limit, offset)
+	writeAssessment(c, result, err)
+}
+
+func (h *AssessmentHandler) pendingAssessmentResultReleases(c *gin.Context) {
+	identity, _ := authhttp.Identity(c)
+	if identity.AccountType != authdomain.AccountTypeCompany || identity.CompanyID == "" {
+		writeError(c, http.StatusForbidden, "forbidden", "Only a company account can release candidate assessment results.")
+		return
+	}
+	limit, err := strconv.Atoi(c.DefaultQuery("limit", "20"))
+	if err != nil || limit < 1 || limit > 100 {
+		writeError(c, http.StatusBadRequest, "invalid_pagination", "Limit must be between 1 and 100.")
+		return
+	}
+	offset, err := strconv.Atoi(c.DefaultQuery("offset", "0"))
+	if err != nil || offset < 0 {
+		writeError(c, http.StatusBadRequest, "invalid_pagination", "Offset must be a non-negative integer.")
+		return
+	}
+	items, err := h.repo.PendingAssessmentResultReleases(c.Request.Context(), identity.CompanyID, limit, offset)
+	writeAssessment(c, gin.H{"data": items, "pagination": gin.H{"limit": limit, "offset": offset}}, err)
+}
+
 func assessmentReviewActor(c *gin.Context) (company, reviewer string, ok bool) {
 	identity, found := authhttp.Identity(c)
 	if !found || identity.CompanyID == "" {

@@ -125,3 +125,40 @@ The separate opt-in Go browser harness exercises Next.js, Chromium, real HTTP
 handlers, real sessions, isolated PostgreSQL, and the assessment instance
 worker together. Neither test style by itself establishes production load or
 recovery targets.
+
+## Runtime and schema audit follow-up
+
+The running development database was compared with a fresh schema created from
+the complete migration sequence. A first repair recovered platform objects
+skipped when independently merged branches reused migration versions 21–23.
+Another comparison identified nine missing legacy assessment-result columns,
+five checks, and one index. Because the candidate results query references the
+legacy table even when it has no matching rows, these missing columns cause a
+query failure rather than an empty result.
+
+`20261202000001_repair_candidate_assessment_results.sql` restores that result
+schema additively. A regression test reproduces the query failure, reapplies
+the repair twice, and confirms that the original assessment row remains pending
+without an invented outcome or feedback. The development database now has all
+703 expected columns and the five restored checks.
+
+Judge0's private cgroup controllers are initialized before its server and worker
+drop privileges to `judge0`. The pinned upstream scripts also printed exported
+environment credentials through `tee`; the wrapper retains the environment
+file while removing that output. After restart, both services had their expected
+controllers and environment files, with no environment dumps or cgroup startup
+errors. Synthetic Python, JavaScript, TypeScript, Go, and C++ submissions all
+completed successfully; a further submission passed after the logging fix.
+
+The standalone database integrity script was stale and referenced removed
+`users`, `roles`, and tenant compatibility tables. It now checks the deployed
+schema's application uniqueness, foreign keys, result/disclosure rules, report
+validation, and private-table RLS settings. It passed against a fresh isolated
+schema and is now included in backend CI. Frontend CI now invokes the separate
+unit suite before browser tests.
+
+Follow-up checks passed: the full PostgreSQL-backed Go suite, vet, staticcheck,
+gosec, the schema integrity script, all 29 frontend unit tests, API readiness,
+frontend API routing, and sandbox availability. The production frontend npm
+audit and Go vulnerability scan reported no vulnerabilities. These observations
+do not establish live Gemini or SMTP delivery behavior.

@@ -37,6 +37,7 @@ export function CandidateInterview({ id }: { id: string }) {
   const status = interview.data?.status;
   const bookingPending = interview.data?.bookingStatus === "pending";
   const canSchedule = !bookingPending && (status === "pending_confirmation" || status === "confirmed");
+  const bookingReady = calendar.data?.configured === true && interview.data?.calendarReady === true;
   const reloadInterview = interview.reload;
   const reloadAvailability = availability.reload;
   useEffect(() => {
@@ -216,8 +217,7 @@ export function CandidateInterview({ id }: { id: string }) {
                     className={s.primary}
                     disabled={
                       !selected ||
-                      calendar.data?.configured !== true ||
-                      interview.data?.calendarReady !== true
+                      !bookingReady
                     }
                     onClick={() => setDialog("confirm")}
                   >
@@ -229,9 +229,8 @@ export function CandidateInterview({ id }: { id: string }) {
                     type="button"
                     disabled={
                       !selected ||
-                      calendar.data?.configured !== true ||
-                      interview.data?.calendarReady !== true ||
-                      (interview.data.rescheduleCount ?? 0) >= 2
+                      !bookingReady ||
+                      (interview.data?.rescheduleCount ?? 0) >= 2
                     }
                     onClick={() => setDialog("reschedule")}
                   >
@@ -240,6 +239,19 @@ export function CandidateInterview({ id }: { id: string }) {
                 )}
               </div>
               {!selected && <p>Choose an available time to continue.</p>}
+              {selected && !bookingReady && !interview.loading && !calendar.loading && (
+                <div className={styles.notice} role="status">
+                  <p>
+                    {calendar.data?.configured === false
+                      ? "Your time is selected. Booking is waiting for the hiring team to finish calendar setup."
+                      : "Your time is selected. Booking opens when your interviewer or hiring manager connects their Google Calendar. Ask the hiring team to connect their account from Interview availability."}
+                  </p>
+                  <button type="button" onClick={() => {
+                    interview.reload();
+                    calendar.reload();
+                  }}>Check booking readiness</button>
+                </div>
+              )}
               {status === "confirmed" &&
                 (interview.data?.rescheduleCount ?? 0) >= 2 && (
                   <p>

@@ -77,10 +77,10 @@ export function InterviewerMFASetup({
 
   return (
     <section className={styles.panel} aria-labelledby="interviewer-mfa-title">
-      <h2 id="interviewer-mfa-title">First sign-in? Set up an authenticator</h2>
+      <h2 id="interviewer-mfa-title">Set up an authenticator</h2>
       <p>
-        Interviewer accounts use an authenticator code at every sign-in. Verify
-        your company email first, then add AMARA to an authenticator app.
+        You can use an authenticator app for future sign-ins. Verify your email
+        first, then add AMARA to the app.
       </p>
       {step === "idle" && (
         <button type="button" disabled={busy || !email.trim() || !password} onClick={requestEmailCode}>
