@@ -127,6 +127,8 @@ func (r *AssessmentRepository) CandidateAttemptWithConsent(ctx context.Context, 
 			CASE WHEN a.started_at IS NULL THEN '[]'::jsonb ELSE coalesce((
 				SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
 					'id', q.id, 'prompt', q.question->'prompt', 'responseFormat', q.question->'format',
+					'sampleInput', CASE WHEN q.question->>'format' = 'code' THEN q.question->'sample_input' END,
+					'sampleOutput', CASE WHEN q.question->>'format' = 'code' THEN q.question->'sample_output' END,
 					'options', q.question->'options', 'position', q.question_ordinal - 1,
 					'maxResponseLength', coalesce((q.question->>'max_response_length')::int,2000)))
 					ORDER BY q.module_ordinal, q.question_ordinal)

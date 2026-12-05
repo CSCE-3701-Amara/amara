@@ -8,12 +8,16 @@ export function CodeRunner({
   source,
   language,
   disabled,
+  sampleInput,
+  sampleOutput,
 }: {
   attemptId: string;
   questionId: string;
   source: string;
   language: string;
   disabled: boolean;
+  sampleInput?: string;
+  sampleOutput?: string;
 }) {
   const [stdin, input] = useState("");
   const [output, setOutput] = useState("");
@@ -53,6 +57,23 @@ export function CodeRunner({
   }
   return (
     <section className={styles.codeRunner} aria-label="Code execution">
+      {sampleInput !== undefined && sampleOutput !== undefined && (
+        <section className={styles.codeSample} aria-label="Sample test case">
+          <div className={styles.codeSampleValues}>
+            <div>
+              <h3>Sample input</h3>
+              <pre>{sampleInput === "" ? "(empty)" : sampleInput}</pre>
+            </div>
+            <div>
+              <h3>Sample output</h3>
+              <pre>{sampleOutput === "" ? "(empty)" : sampleOutput}</pre>
+            </div>
+          </div>
+          <button type="button" disabled={disabled || busy} onClick={() => input(sampleInput)}>
+            Use sample input
+          </button>
+        </section>
+      )}
       <label>
         Standard input
         <textarea
@@ -61,7 +82,7 @@ export function CodeRunner({
           maxLength={16384}
         />
       </label>
-      <button disabled={disabled || busy} onClick={() => void run()}>
+      <button type="button" disabled={disabled || busy} onClick={() => void run()}>
         {busy ? "Running…" : "Run code"}
       </button>
       <pre role="status" aria-live="polite">

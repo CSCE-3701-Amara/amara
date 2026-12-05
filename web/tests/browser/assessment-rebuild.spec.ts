@@ -117,7 +117,7 @@ test("module can be built from a published bank question without a blank starter
   });
 });
 
-test("coding question bank stores private weighted test cases", async ({ page }) => {
+test("coding question bank stores a public sample and private weighted test cases", async ({ page }) => {
   await productFixtures(page);
   let body: Record<string, unknown> | undefined;
   await page.route("**/v1/modules/bank/questions**", async (route) => {
@@ -136,16 +136,21 @@ test("coding question bank stores private weighted test cases", async ({ page })
   await form.locator("textarea").first().fill("Read an array and target; print the indices as JSON.");
   await form.locator("select").nth(2).selectOption("easy");
   await form.locator("input").nth(2).fill("Problem Solving");
+  await form.getByLabel("Sample input", { exact: true }).fill("[1,4,8];12");
+  await form.getByLabel("Sample output", { exact: true }).fill("[1,2]");
   await page.getByRole("button", { name: "Add test case", exact: true }).click();
-  await form.locator("textarea").nth(1).fill("[2,7,11,15];9");
-  await form.locator("textarea").nth(2).fill("[0,1]");
-  await form.locator("input").nth(4).fill("3");
+  const testCase = form.getByRole("group", { name: "Test 1", exact: true });
+  await testCase.getByLabel("Input", { exact: true }).fill("[2,7,11,15];9");
+  await testCase.getByLabel("Expected output", { exact: true }).fill("[0,1]");
+  await testCase.getByLabel("Weight", { exact: true }).fill("3");
   await page.getByRole("button", { name: "Create draft", exact: true }).click();
   await expect.poll(() => body).toMatchObject({
     type: "coding",
     question: {
       format: "code",
       difficulty: "easy",
+      sample_input: "[1,4,8];12",
+      sample_output: "[1,2]",
       test_cases: [{ input: "[2,7,11,15];9", expected_output: "[0,1]", weight: 3 }],
     },
   });

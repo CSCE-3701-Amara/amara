@@ -83,7 +83,7 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 		INSERT INTO test_configurations (id, stage_id, test_module_id, configuration)
 		SELECT gen_random_uuid(), id, '00000000-0000-0000-0000-000000000020',
 			jsonb_build_object('definition', CASE stage_order
-				WHEN 3 THEN '{"type":"coding","minimum_tests_passed":1,"questions":[{"prompt":"Code","format":"code","minimum_cases_passed":1,"test_cases":[{"input":"secret"}]},{"prompt":"Code again","format":"code","minimum_cases_passed":1,"test_cases":[{"input":"secret"}]}]}'::jsonb
+				WHEN 3 THEN '{"type":"coding","minimum_tests_passed":1,"questions":[{"prompt":"Code","format":"code","sample_input":"public input","sample_output":"public output","minimum_cases_passed":1,"test_cases":[{"input":"secret"}]},{"prompt":"Code again","format":"code","minimum_cases_passed":1,"test_cases":[{"input":"secret"}]}]}'::jsonb
 				WHEN 4 THEN '{"type":"recorded_video","behavioral":true,"questions":[{"prompt":"Video","format":"video"}]}'::jsonb
 				WHEN 5 THEN '{"type":"recorded_video","questions":[{"prompt":"Video","format":"video"}]}'::jsonb
 				ELSE '{"type":"behavioral","questions":[{"prompt":"Describe","format":"long_text"}]}'::jsonb END)
@@ -304,6 +304,12 @@ func TestAssessmentOutcomePathsPostgres(t *testing.T) {
 		}
 	}
 	codingPath, id, question := start(3)
+	candidateView := string(request(http.MethodGet, codingPath, "candidate", "", http.StatusOK))
+	if !strings.Contains(candidateView, `"sampleInput":"public input"`) ||
+		!strings.Contains(candidateView, `"sampleOutput":"public output"`) ||
+		strings.Contains(candidateView, "secret") || strings.Contains(candidateView, "test_cases") {
+		t.Fatalf("candidate view must expose only public example data: %s", candidateView)
+	}
 	runBody := fmt.Sprintf(`{"questionId":%q,"language":"python","source":"print(input())","stdin":"hello"}`, question)
 	request(http.MethodPost, codingPath+"/run", "company", runBody, http.StatusForbidden)
 	request(http.MethodPost, codingPath+"/run", "candidate", runBody, http.StatusServiceUnavailable)

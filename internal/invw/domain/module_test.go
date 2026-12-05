@@ -2,6 +2,29 @@ package domain
 
 import "testing"
 
+func TestCodingPublicationRequiresAnExampleAndFivePrivateCases(t *testing.T) {
+	threshold := 70
+	empty := ""
+	question := Question{Prompt: "Print the input", Format: "code", Difficulty: "easy", Amara: "Code",
+		TestCases: []TestCase{{Input: "1", ExpectedOutput: "1", Weight: 1},
+			{Input: "2", ExpectedOutput: "2", Weight: 1}, {Input: "3", ExpectedOutput: "3", Weight: 1},
+			{Input: "4", ExpectedOutput: "4", Weight: 1}}}
+	module := Definition{Name: "Echo", Type: Coding, Threshold: &threshold, Questions: []Question{question},
+		Amarat: []Amara{{Name: "Code", Crest: "code", Domain: "Engineering", Description: "Writes code"}}}
+	if err := module.ValidatePublication(nil); err == nil || err.Error() != "question 1: provide both sample input and sample output" {
+		t.Fatalf("publication without a sample: %v", err)
+	}
+	module.Questions[0].SampleInput = &empty
+	module.Questions[0].SampleOutput = &empty
+	if err := module.ValidatePublication(nil); err == nil || err.Error() != "question 1: code questions require at least five test cases" {
+		t.Fatalf("publication with four cases: %v", err)
+	}
+	module.Questions[0].TestCases = append(question.TestCases, TestCase{Input: "5", ExpectedOutput: "5", Weight: 1})
+	if err := module.ValidatePublication(nil); err != nil {
+		t.Fatalf("publication with an explicitly empty sample and five cases: %v", err)
+	}
+}
+
 func TestBehavioralPublicationRequiresNeitherScoreNorThreshold(t *testing.T) {
 	module := Definition{
 		Name: "Behavioral questions",
