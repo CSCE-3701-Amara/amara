@@ -9826,8 +9826,11 @@ components:
                 type: integer
                 minimum: 1
                 description: Minimum number of test cases the candidate must pass for this code question. Required on authored questions when the module sets minimum_tests_passed.
+              sample_input: {type: string, description: Candidate-visible example input for a code question.}
+              sample_output: {type: string, description: Candidate-visible expected output for the example.}
               test_cases:
                 type: array
+                description: Private grading cases. Publishing a code question requires at least five.
                 items:
                   type: object
                   required: [input, expected_output, weight]
@@ -12996,6 +12999,12 @@ components:
         position:
           type: integer
           minimum: 0
+        sampleInput:
+          type: string
+          description: Public sample input for a coding question. An empty string is valid.
+        sampleOutput:
+          type: string
+          description: Public sample output for a coding question. An empty string is valid.
       required:
         - id
         - prompt
@@ -13471,8 +13480,11 @@ components:
             correct_options: {type: array, items: {type: integer, minimum: 0}}
             points: {type: integer, minimum: 1}
             max_response_length: {type: integer, minimum: 1, maximum: 20000}
+            sample_input: {type: string, description: Candidate-visible example input for a code question.}
+            sample_output: {type: string, description: Candidate-visible expected output for the example.}
             test_cases:
               type: array
+              description: Private grading cases. Publishing a code question requires at least five.
               items:
                 type: object
                 required: [input, expected_output, weight]

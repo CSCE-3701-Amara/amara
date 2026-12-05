@@ -9,6 +9,7 @@ import {
   WorkspaceFooter,
 } from "@/shared/ui/product-ui";
 import e from "@/shared/ui/editor.module.css";
+import { CodingSampleFields } from "./coding-sample-fields";
 import {
   archiveQuestion,
   createQuestion,
@@ -153,7 +154,11 @@ export function QuestionBank() {
       title: draft.title.trim(),
       type: draftType,
       tags: draft.tags.split(",").map((tag) => tag.trim()).filter(Boolean),
-      question: draft.question,
+      question: {
+        ...draft.question,
+        sample_input: draft.question.format === "code" ? draft.question.sample_input : undefined,
+        sample_output: draft.question.format === "code" ? draft.question.sample_output : undefined,
+      },
     };
     try {
       if (editing === "new") {
@@ -278,7 +283,9 @@ export function QuestionBank() {
           )}
           {coding && (
             <section className={`${e.full} ${e.panel}`}>
+              <CodingSampleFields question={question} update={updateQuestion} />
               <h3>Private test cases</h3>
+              <p>Add at least five weighted cases that use the same input and output format as the sample.</p>
               {(question.test_cases ?? []).map((test, index) => (
                 <fieldset className={e.grid} key={index}>
                   <legend>Test {index + 1}</legend>

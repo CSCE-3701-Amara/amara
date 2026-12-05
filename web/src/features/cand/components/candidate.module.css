@@ -920,6 +920,24 @@
   font-weight: 550;
 }
 
+.codeSample {
+  margin-bottom: 16px;
+}
+
+.codeSampleValues {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 12px;
+}
+
+.codeSampleValues pre {
+  margin: 4px 0 0;
+  padding: 8px 12px;
+  background: var(--surface);
+  border: 1px solid var(--workspace-border);
+  border-radius: 6px;
+}
+
 .codeRunner textarea {
   width: 100%;
   min-height: 80px;
