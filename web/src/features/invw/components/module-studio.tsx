@@ -15,6 +15,7 @@ import {
   WorkspaceFooter,
 } from "@/shared/ui/product-ui";
 import e from "@/shared/ui/editor.module.css";
+import { CodingSampleFields } from "./coding-sample-fields";
 import b from "./assessment-builder.module.css";
 import {
   createModule,
@@ -43,6 +44,8 @@ function isBlankQuestion(question: Question) {
   return !question.prompt.trim() &&
     !question.options?.some((option) => option.trim()) &&
     !question.test_cases?.some((test) => test.input.trim() || test.expected_output.trim()) &&
+    !question.sample_input?.trim() &&
+    !question.sample_output?.trim() &&
     !question.competency?.trim() &&
     !question.reviewer_guidance?.trim() &&
     !question.evaluation_criteria?.some((criterion) => criterion.trim()) &&
@@ -524,6 +527,8 @@ function DefinitionEditor({
           : Number(data.get("threshold")),
       questions: questions.map((question) => ({
         ...question,
+        sample_input: question.format === "code" ? question.sample_input : undefined,
+        sample_output: question.format === "code" ? question.sample_output : undefined,
         amara:
           findAmara(awards, question.amara ?? "")?.name ||
           defaultAmara ||
@@ -1071,30 +1076,24 @@ function DefinitionEditor({
                   )}
                 {question.format === "code" && (
                   <div className={e.full}>
-                    <h3>Weighted test cases</h3>
+                    <CodingSampleFields question={question} update={update} readOnly={locked} />
+                    <h3>Private test cases</h3>
+                    <p>Add at least five weighted cases that use the same input and output format as the sample.</p>
                     {question.test_cases?.map((test, index) => (
                       <div className={e.grid} key={index}>
-                        {(["input", "expected_output", "weight"] as const).map(
+                        {(["input", "expected_output"] as const).map(
                           (key) => (
                             <label className={e.field} key={key}>
                               {key.replaceAll("_", " ")}
-                              <input
+                              <textarea
                                 value={test[key]}
-                                type={key === "weight" ? "number" : "text"}
-                                min={key === "weight" ? 0 : undefined}
                                 readOnly={locked}
                                 onChange={(event) =>
                                   update({
                                     test_cases: question.test_cases!.map(
                                       (row, i) =>
                                         i === index
-                                          ? {
-                                              ...row,
-                                              [key]:
-                                                key === "weight"
-                                                  ? Number(event.target.value)
-                                                  : event.target.value,
-                                            }
+                                          ? { ...row, [key]: event.target.value }
                                           : row,
                                     ),
                                   })
@@ -1103,6 +1102,29 @@ function DefinitionEditor({
                             </label>
                           ),
                         )}
+                        <label className={e.field}>
+                          Weight
+                          <input
+                            type="number"
+                            min={1}
+                            value={test.weight}
+                            readOnly={locked}
+                            onChange={(event) =>
+                              update({
+                                test_cases: question.test_cases?.map((row, i) =>
+                                  i === index ? { ...row, weight: Number(event.target.value) } : row,
+                                ),
+                              })
+                            }
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          disabled={locked}
+                          onClick={() => update({ test_cases: question.test_cases?.filter((_, i) => i !== index) })}
+                        >
+                          Remove test
+                        </button>
                       </div>
                     ))}
                     <button

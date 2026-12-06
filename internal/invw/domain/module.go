@@ -77,6 +77,8 @@ type Question struct {
 	ReviewerGuidance   string     `json:"reviewer_guidance,omitempty"`
 	EvaluationCriteria []string   `json:"evaluation_criteria,omitempty"`
 	Difficulty         string     `json:"difficulty,omitempty"`
+	SampleInput        *string    `json:"sample_input,omitempty"`
+	SampleOutput       *string    `json:"sample_output,omitempty"`
 	TestCases          []TestCase `json:"test_cases,omitempty"`
 	MinimumCasesPassed *int       `json:"minimum_cases_passed,omitempty"`
 	CorrectOptions     []int      `json:"correct_options,omitempty"`
@@ -185,6 +187,9 @@ func (d Definition) ValidatePublication(problems []LibraryProblem) error {
 	code := d.Type == Coding
 	for i, question := range d.Questions {
 		if err := question.validate(d.Type); err != nil {
+			return fmt.Errorf("question %d: %w", i+1, err)
+		}
+		if err := question.ValidateCodingPublication(); err != nil {
 			return fmt.Errorf("question %d: %w", i+1, err)
 		}
 		if d.MinimumTestsPassed != nil && question.MinimumCasesPassed == nil {
@@ -320,6 +325,9 @@ func (q Question) validate(kind string) error {
 	if q.Format != "code" && len(q.TestCases) > 0 {
 		return errors.New("test cases are only supported for code questions")
 	}
+	if q.Format != "code" && (q.SampleInput != nil || q.SampleOutput != nil) {
+		return errors.New("sample input and output are only supported for code questions")
+	}
 	if q.MinimumCasesPassed != nil && (q.Format != "code" || *q.MinimumCasesPassed < 1 || *q.MinimumCasesPassed > len(q.TestCases)) {
 		return errors.New("minimum cases passed must be within the code question's test case count")
 	}
@@ -409,6 +417,20 @@ func (q Question) validate(kind string) error {
 }
 
 func (q Question) ValidateForAssessment(kind string) error { return q.validate(kind) }
+
+// ValidateCodingPublication requires an example and a grading suite for each code question.
+func (q Question) ValidateCodingPublication() error {
+	if q.Format != "code" {
+		return nil
+	}
+	if q.SampleInput == nil || q.SampleOutput == nil {
+		return errors.New("provide both sample input and sample output")
+	}
+	if len(q.TestCases) < 5 {
+		return errors.New("code questions require at least five test cases")
+	}
+	return nil
+}
 
 func (s LibrarySelection) validate(problems []LibraryProblem) error {
 	if (len(s.Problems) == 0) == (len(s.DifficultyMix) == 0) {

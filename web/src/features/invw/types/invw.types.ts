@@ -28,6 +28,8 @@ export interface Question {
   correct_options?: number[];
   points?: number;
   max_response_length?: number;
+  sample_input?: string;
+  sample_output?: string;
   test_cases?: { input: string; expected_output: string; weight: number }[];
 }
 export interface ProblemReference {

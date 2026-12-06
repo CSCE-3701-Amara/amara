@@ -357,12 +357,20 @@ func (r *ModuleRepository) PublishQuestion(ctx context.Context, company, id stri
 		return err
 	}
 	defer tx.Rollback(ctx)
-	tag, err := tx.Exec(ctx, `UPDATE question_bank_items q SET published_revision=$3,updated_at=now() WHERE q.id=$1::uuid AND q.company_id=$2::uuid AND q.current_revision=$3 AND q.archived_at IS NULL AND EXISTS(SELECT 1 FROM question_bank_revisions v WHERE v.question_id=q.id AND v.revision=$3)`, id, company, revision)
-	if err != nil {
+	var question domain.Question
+	if err := tx.QueryRow(ctx, `SELECT v.definition FROM question_bank_items q
+		JOIN question_bank_revisions v ON v.question_id=q.id AND v.revision=q.current_revision
+		WHERE q.id=$1::uuid AND q.company_id=$2::uuid AND q.current_revision=$3 AND q.archived_at IS NULL
+		FOR UPDATE OF q`, id, company, revision).Scan(&question); errors.Is(err, pgx.ErrNoRows) {
+		return domain.ErrModuleNotFound
+	} else if err != nil {
 		return err
 	}
-	if tag.RowsAffected() == 0 {
-		return domain.ErrModuleNotFound
+	if err := question.ValidateCodingPublication(); err != nil {
+		return &domain.InvalidModuleError{Reason: err.Error()}
+	}
+	if _, err := tx.Exec(ctx, `UPDATE question_bank_items SET published_revision=$2,updated_at=now() WHERE id=$1::uuid`, id, revision); err != nil {
+		return err
 	}
 	if _, err = tx.Exec(ctx, `UPDATE question_bank_revisions SET published_at=now() WHERE question_id=$1::uuid AND revision=$2 AND published_at IS NULL`, id, revision); err != nil {
 		return err

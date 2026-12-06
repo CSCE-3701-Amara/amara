@@ -280,8 +280,11 @@ export function AdvancedAssessment({
               )}
               {variant === "coding" && attempt && (
                 <CodeRunner
+                  key={question.id}
                   attemptId={attempt.id}
                   questionId={question.id}
+                  sampleInput={question.sampleInput}
+                  sampleOutput={question.sampleOutput}
                   source={
                     typeof answer(question) === "string"
                       ? (answer(question) as string)
@@ -806,6 +809,8 @@ export function CandidateAssessment({
                       <CodeRunner
                         attemptId={attemptId}
                         questionId={question.id}
+                        sampleInput={question.sampleInput}
+                        sampleOutput={question.sampleOutput}
                         source={
                           typeof answer(question) === "string"
                             ? (answer(question) as string)

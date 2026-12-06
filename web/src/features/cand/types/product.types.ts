@@ -34,6 +34,8 @@ export interface CandidateQuestion {
   options?: string[] | null;
   position: number;
   maxResponseLength?: number;
+  sampleInput?: string;
+  sampleOutput?: string;
 }
 export interface AssessmentAttempt {
   savedResponses?: Record<string, CandidateSubmission["response"]>;
