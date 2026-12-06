@@ -38,8 +38,7 @@ To enable it:
 
 Use different OAuth clients and encryption keys for development, staging, and
 production. Keep the OAuth client secret and encryption key in the deployment
-secret manager. Do not put either value in `.env.example`, source control, or
-browser code. Removing an account connection deletes the locally stored refresh
+secret manager. Keep both values out of source control and browser code. Removing an account connection deletes the locally stored refresh
 token; users can also revoke the app in their Google account settings.
 
 ## Local end-to-end verification

@@ -11,7 +11,7 @@ The architecture is driven by the functional ownership boundaries in `docs/srs/0
 - Slow or unavailable providers must not discard committed submissions or turn missing evaluation data into a failed assessment.
 - Deadline-bound and retriable work needs worker capacity and queueing separate from web request capacity.
 - The solution must be portable across the AWS/Azure target, use containers, and retain a path to scale beyond T1.
-- Candidate identity masking, Arabic/English localization, and accessibility are cross-cutting interface and data-flow concerns.
+- Candidate identity masking and accessibility are cross-cutting interface and data-flow concerns.
 
 ### 3.2 Chosen style: modular monolith with workers
 
@@ -45,18 +45,17 @@ flowchart LR
   JOB -. posting/application view .-> ANA
   INVW -. pipeline outcome view .-> ANA
   ANA --> DB
-  JOB --> OBJ[(Object storage)]
-  INVW --> OBJ
-  API --> Q[(Durable job queue)]
-  Q --> W[Go worker process]
+  API -->|Commits work records| DB
+  DB -->|Polled work| W[Go worker process]
   W --> AUTH
   W --> JOB
   W --> INVW
   W --> ANA
-  W --> EXT[Provider adapters: email, registry, meeting, code, AI, analytics sources]
+  API --> EXT[Provider adapters]
+  W --> EXT
 ```
 
-The diagram is a logical runtime view. Internal module calls are in-process; arrows to the queue and provider adapters represent asynchronous or external boundaries. Deployment may run multiple API instances and separate worker replicas over the same data store and queue.
+PostgreSQL holds domain data and the work records the worker polls. Calls between modules are in-process. Provider adapters handle external calls from the API or worker.
 
 ![Epic module and interface overview](img/06-view-overview.png)
 
@@ -68,11 +67,11 @@ Figure 6. Epic-level module dependencies and interfaces. The source remains in [
 |---|---|---|---|
 | AUTH | Accounts, activation, authentication sessions, company identity/verification, RBAC, account/profile administration. | `IAccessControl`; authenticated identity and company scope. | Other modules ask AUTH/policy middleware to authorize; they do not implement their own role matrix. |
 | CAND | Candidate-facing discovery/application-history/progress/result/offer views, verified-skill and crest presentation, dynamic-resume experience. | Candidate commands/queries over CAND-owned experience and profile capabilities. | It displays INVW status/decision state; it does not become a second owner of post-admission status transitions. |
-| JOB | Posting content/lifecycle/capacity, accepted application snapshots, initial Must-have screening and admission. | `IPostingData`; admitted-application events and posting data. | It stops at admission for processing. Posting open-position capacity and application cap are distinct values. |
+| JOB | Posting content/lifecycle/capacity, application records, minimum-experience screening and admission. | `IPostingData`; admitted-application events and posting data. | It stops at admission for processing. Posting open-position capacity and application cap are distinct values. |
 | INVW | Published pipeline versions and execution, assessment/interview results, post-admission application states, feedback/notification policy, Amara awards, finalists and offers. | `IPipelineData`, `IAmaraAwards`, `IOffersAndDecisions`; notification intents/events. | It is the single writer for post-admission application statuses and hiring-workflow notifications. It reads posting data/capacity from JOB. |
-| ANA | Defined telemetry, technical/behavioral/integrity analysis, reports, score variance audits. | `ICandidateScorecard` and analytical outputs to authorized consumers. | ANA reads authorized source records; it does not write AUTH/CAND/JOB/INVW domain tables or autonomously change hiring status. |
+| ANA | Consented IDE telemetry, technical and integrity metrics, and evaluation PDFs. | `ICandidateScorecard` and analytical outputs to authorized consumers. | ANA reads authorized source records; it does not write AUTH/CAND/JOB/INVW domain tables or autonomously change hiring status. |
 
-Module interfaces are typed Go interfaces/application services within the process. No module directly writes another module's owned tables. Cross-module writes are represented as a command to the owning module or an event handled by its worker. Read-only queries may cross boundaries through explicit contracts. Company and application identifiers are carried through these contracts so access checks can enforce tenant scope.
+The interface names above are logical design boundaries. The code uses Go packages and repository calls in one process, and some workflows use shared transactions across modules. Company and application identifiers scope protected operations.
 
 ### 3.4 Patterns and request flows
 
@@ -82,11 +81,11 @@ Each epic module separates transport/controller handling, application use cases,
 
 #### Ports and adapters
 
-Email, company-registry lookup, social login, video meetings, code evaluation, AI/LLM, object storage, and analytics sources are accessed through provider interfaces. Adapters translate provider payloads and failures into domain-level results. This supports vendor replacement and test doubles without embedding provider-specific rules in AUTH/JOB/INVW/ANA.
+Email, social sign-in, video meetings, code evaluation, and development AI assistance are accessed through provider interfaces. Adapters translate provider payloads and failures into domain-level results. This supports vendor replacement and test doubles without embedding provider-specific rules in AUTH/JOB/INVW/ANA.
 
 #### Queue and worker pattern
 
-Web/API requests commit bounded synchronous work, then enqueue retriable tasks for slow or deadline-driven operations. Worker handlers are idempotent and retain job state/attempt data. API and worker replicas can scale independently. Initial work categories include INVW notifications/reminders and configured feedback, JOB screening work, ANA reports/analysis, and scheduled retention tasks. The precise queue technology remains a deployment choice.
+The worker polls PostgreSQL for assessment creation and grading, booking retries, notification delivery and deadlines, retention cleanup, and configured AI reviews. JOB screens applications in the application transaction. Notification records preserve delivery state across worker retries.
 
 Where a transaction changes domain state and requires asynchronous notification, the design should use a transactional outbox (or an equivalent durable handoff) so a committed offer/status change cannot lose its notification intent. Delivery retries do not roll back the recorded business state; in-product notices remain available as specified by INVW.
 
@@ -96,7 +95,7 @@ JOB owns posting states and application admission. INVW owns post-admission appl
 
 #### Authorization and privacy enforcement
 
-AUTH establishes authenticated identity, role, and associated company scope. The API applies default-deny authorization before protected reads or writes. Company-scoped repositories require a company context; worker jobs retain the initiating company/application context and do not bypass domain policy. INVW applies identity masking to all pre-reveal hiring projections, including resume copies, notes, scorecards, dashboards, and exports. ANA receives only fields permitted for its declared analysis; demographic data is isolated to bias auditing and is not an input to Candidate ranking or decision scores.
+AUTH establishes authenticated identity, role, and associated company scope. The API applies default-deny authorization before protected reads or writes. Company-scoped repositories require a company context; worker jobs retain the initiating company/application context and do not bypass domain policy. INVW applies identity masking to all pre-reveal hiring projections, including resume copies, notes, scorecards, dashboards, and exports. ANA receives only fields permitted for its declared analysis; ranking and stage scores use assessment evidence.
 
 #### Read models and analytics
 
@@ -104,18 +103,18 @@ T1 can use indexed relational reads for most workflows. Analytics/dashboard read
 
 ### 3.5 Data and persistence approach
 
-- Use the relational store for authoritative transactional records: accounts and company memberships, postings and capacity, immutable application submissions, pipeline versions, stage assignments/results, decisions, offers, and audit/evaluation references.
+- Use the relational store for authoritative transactional records: accounts and company memberships, postings and capacity, application records, pipeline versions, stage assignments/results, decisions, offers, and audit/evaluation references.
 - Maintain ownership at module/repository boundaries even if the initial deployment uses one physical database. Schema ownership and migration files follow the owning module; analytics may query approved data but has no cross-epic write repository.
-- Use object storage for resumes, video responses, and larger artifacts. Store references and metadata in transactional records; validate uploads and enforce lifecycle/retention rules.
+- PostgreSQL stores uploaded supporting documents and assessment recordings with their metadata.
 - Keep company identifiers and application identifiers on records and enforce tenant predicates for reads, writes, exports, and background jobs.
 - Store timestamps in UTC; render according to the viewer's locale and time zone. Amounts retain their posting currency; no silent conversion is performed.
 - Keep queue messages minimal: event/aggregate identifiers and necessary routing metadata rather than full resumes, credentials, or unneeded identity fields.
 
-The SRS requires a relational database, tenant-aware data model, object-storage lifecycle, backup/restore targets, and retention policies. It does not choose a specific database engine, schema layout, cloud queue, or object-storage vendor; those choices require an ADR after cost and operational evaluation.
+See the [Supabase PostgreSQL ADR](adr/0001-supabase-postgres.md) and the migration history under `supabase/migrations/`.
 
 ### 3.6 Key interactions
 
-1. **Application admission:** JOB validates and commits a Candidate's submission snapshot, evaluates Must-have criteria, and sends an admitted-application event. INVW creates the application workflow and places it at each entry stage when a published pipeline is available.
+1. **Application admission:** JOB validates the submission, evaluates the configured experience minimum and commits the result. The INVW worker picks up admitted applications and starts each entry stage when a published pipeline is available.
 2. **Assessment:** INVW creates a stable Candidate/stage test instance, stores answers/artifacts, obtains external evaluator results when required, and does not convert provider failure to a zero score. A completed result is passed to the INVW advancement operation.
 3. **Live interview:** INVW coordinates availability, meeting creation, reminders, interview notes and scorecards, then stores score/outcome and applies the stage rule.
 4. **Finalist and offer:** INVW determines pipeline completion, reads posting capacity/title through `IPostingData`, maintains the offer/application state, and emits notification jobs. CAND renders the state and submits a Candidate response through `IOffersAndDecisions`.
@@ -128,14 +127,14 @@ The SRS requires a relational database, tenant-aware data model, object-storage 
 |---|---|---|---|
 | Modular monolith instead of early microservices | One deployable backend, simpler local setup, fewer network and operational failure modes, in-process transactions. | Modules share a release and process; requires strict ownership/import discipline and may need later extraction. | Fits T1 team/budget while epic contracts support future separation if measured needs justify it. |
 | Separate API and worker execution roles from one codebase | Web latency and worker throughput can scale separately; slow provider calls and retries do not occupy request handlers. | Requires queue operations, idempotency, monitoring, and duplicate-delivery handling. | Aligns with NFR-SCAL and provider-failure behavior without turning each epic into a service. |
-| Relational transactional store plus object storage | Strong consistency for status/offer/application changes; suitable storage lifecycle for large files. | Cross-store uploads need cleanup/retry behavior; relational size and object egress need monitoring. | Matches SRS's relational, immutable submission, and retained-media requirements while keeping media out of row payloads. |
+| PostgreSQL for work and data | Transactions can commit business events and delivery state together. | Work polling and media storage share database capacity. | Uses the same durable store for the API and worker. |
 | Provider adapters and in-process epic interfaces | Provider replacement and isolated module tests; no internal network hop per feature call. | Contracts must be versioned and reviewed; adapters add a small amount of indirection. | Meets portability and ownership needs with fewer moving parts than a distributed service mesh. |
 | T1 relational reads; optional analytics read model later | Avoids premature replication while leaving a scaling route for reports/dashboards. | A later read model introduces freshness and rebuild concerns. | The SRS makes read models/replicas a Should-scale path rather than a required launch dependency. |
 | Queue/outbox for asynchronous effects | Durable retryable work and decoupled provider latency. | Requires an outbox/worker operational loop and observable dead-letter handling. | Protects committed submissions and hiring decisions from provider or worker interruptions. |
 
 ### 3.8 Deployment and operational view
 
-Build and deploy versioned OCI images through CI to a one-region AWS or Azure environment. The runtime contains a stateless web/API tier, one or more worker replicas, relational storage, object storage, and a durable queue. Infrastructure is described as code. Staging uses synthetic data; production personal data is not copied to local or CI environments. Logs/traces use request or job correlation identifiers and must not contain secrets, full resumes, or unmasked identity data.
+Docker Compose runs the frontend, API, worker, and local Judge0 stack. The API and worker share Supabase PostgreSQL and load provider settings from the process environment. Production infrastructure and deployment verification are tracked in [future directions](../future-directions.md#prepare-for-a-supported-deployment).
 
 Scaling controls are evidence-driven: load tests validate declared T1 capacity; queue depth, provider failures, database health, storage lifecycle, and cloud spend are observable; backup restore tests measure recovery rather than only backup-job success. Specific thresholds are governed by `docs/srs/06-nfr.md`.
 

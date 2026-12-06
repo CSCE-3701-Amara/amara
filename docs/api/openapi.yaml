@@ -7,8 +7,7 @@ info:
     except where an implemented operation documents its existing JSON error shape.
     New endpoints use the canonical /v1 prefix. Clients should
     use the exact operation paths below rather than substituting prefixes.
-    Operations marked x-implementation-status: planned describe intended behavior;
-    their handlers are not registered and requests currently return router 404s.
+    This reference lists registered operations. Some operations depend on provider or feature configuration.
 tags:
   - name: Health
     description: Service liveness.
@@ -74,6 +73,61 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /health/live:
+    get:
+      summary: Liveness health check
+      operationId: getLiveness
+      tags:
+        - Health
+      responses:
+        '200':
+          description: Service is alive
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - status
+                properties:
+                  status:
+                    type: string
+                    example: ok
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /health/ready:
+    get:
+      operationId: getReadiness
+      summary: Check database readiness
+      tags: [Health]
+      responses:
+        '200':
+          description: The service is ready.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: {type: string, enum: [up, ok]}
+                  database:
+                    type: object
+                    properties:
+                      status: {type: string}
+                      stats: {type: object}
+        '503':
+          description: The database is unavailable.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, database, error]
+                properties:
+                  status: {type: string}
+                  database: {type: object}
+                  error: {type: string}
 
   # Authentication and account lifecycle
   /v1/auth/registrations:
@@ -207,6 +261,48 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /v1/auth/login:
+    post:
+      summary: Create an authenticated session through the legacy alias
+      operationId: createSessionLegacy
+      deprecated: true
+      description: System administrators are provisioned by an operator and sign in with email MFA.
+        Approved company accounts and interviewers also require MFA for each new session, using an enrolled authenticator
+        or an emailed one-time code. For email MFA, submitting valid credentials without mfaCode starts
+        the challenge and returns 403 with code email_mfa_required. Submit the same credentials with the
+        received code as mfaCode to create the session. Accounts with an enabled authenticator must
+        use its code; email MFA does not bypass an enrolled authenticator.
+      tags:
+        - Auth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Authenticated session created
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SessionCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /v1/auth/interviewer-mfa/enrollments:
     post:
       summary: Begin interviewer authenticator enrollment
@@ -265,8 +361,6 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -833,6 +927,7 @@ paths:
                     items: { $ref: '#/components/schemas/SupportingDocument' }
         '404':
           $ref: '#/components/responses/NotFound'
+
   /v1/companies/{companyId}/documents/{documentId}:
     parameters:
       - name: companyId
@@ -1219,7 +1314,6 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
-
   # Candidate profile and application history
   /v1/candidates/me:
     get:
@@ -1316,7 +1410,6 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalServerError'
-
     delete:
       summary: Stop sharing the authenticated candidate profile
       operationId: stopCandidateProfileSharing
@@ -1401,7 +1494,6 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalServerError'
-
 
   /v1/admin/candidates/{candidateId}:
     parameters:
@@ -2226,7 +2318,6 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
-
   # Job postings and admission
   /v1/job-posting-taxonomies/{kind}:
     parameters:
@@ -2990,6 +3081,7 @@ paths:
           $ref: '#/components/responses/PostingError'
         '500':
           $ref: '#/components/responses/PostingError'
+
   /v1/jobs/{id}/publish:
     parameters:
       - $ref: '#/components/parameters/JobPostingId'
@@ -3106,7 +3198,6 @@ paths:
           $ref: '#/components/responses/PostingError'
         '500':
           $ref: '#/components/responses/PostingError'
-
 
   # Assessment module and question authoring
   /v1/modules:
@@ -3271,6 +3362,7 @@ paths:
               schema: {$ref: '#/components/schemas/QuestionBankQuestion'}
         '400': {$ref: '#/components/responses/BadRequest'}
         '422': {$ref: '#/components/responses/UnprocessableContent'}
+
   /v1/modules/bank/questions/{questionId}:
     parameters:
       - name: questionId
@@ -3304,6 +3396,7 @@ paths:
       responses:
         '204': {description: Question archived.}
         '404': {$ref: '#/components/responses/NotFound'}
+
   /v1/modules/bank/questions/{questionId}/publish:
     parameters:
       - name: questionId
@@ -3323,6 +3416,7 @@ paths:
       responses:
         '200': {description: Published revision is available for future module snapshots.}
         '409': {$ref: '#/components/responses/Conflict'}
+
   /v1/modules/bank/assistance-capabilities:
     get:
       summary: Read available assessment assistance capabilities
@@ -3469,353 +3563,6 @@ paths:
           $ref: '#/components/responses/UnprocessableContent'
         '500':
           $ref: '#/components/responses/InternalServerError'
-    delete:
-      summary: Delete an unused unpublished module
-      operationId: deleteAssessmentModule
-      tags:
-        - Modules
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain. Draft definitions only. Published definitions are immutable;
-        changes require a new version. Deleting referenced or in-use content returns 409.
-      x-implementation-status: planned
-      x-erd-entities:
-        - MODULES
-      security:
-        - SessionCookie: []
-      responses:
-        '204':
-          description: Delete an unused unpublished module. No response body.
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
-  /v1/modules/{moduleId}/questions:
-    parameters:
-      - $ref: '#/components/parameters/ModuleId'
-    get:
-      summary: List module questions for authoring
-      operationId: listModuleQuestions
-      tags:
-        - Modules
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain. Includes answer keys and test cases; never expose this endpoint
-        to candidates. Order by position ascending then ID ascending.
-      x-implementation-status: planned
-      x-erd-entities:
-        - ASSESSMENT_QUESTIONS
-      security:
-        - SessionCookie: []
-      parameters:
-        - $ref: '#/components/parameters/Limit'
-        - $ref: '#/components/parameters/Offset'
-      responses:
-        '200':
-          description: List module questions for authoring.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AssessmentQuestionPage'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-    post:
-      summary: Add a question to an unpublished module
-      operationId: createAssessmentQuestion
-      tags:
-        - Modules
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain. Draft definitions only. Published definitions are immutable;
-        changes require a new version. Deleting referenced or in-use content returns 409. Validate the Amara
-        mapping and grading configuration.
-      x-implementation-status: planned
-      x-erd-entities:
-        - ASSESSMENT_QUESTIONS
-      security:
-        - SessionCookie: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/AssessmentQuestionWrite'
-            example:
-              prompt: Implement a function that returns the sum of two integers.
-              responseFormat: code
-              scoringMethod: code_evaluator
-              maxPoints: 10
-              testCases:
-                - input:
-                    - 2
-                    - 3
-                  expected: 5
-              amaraName: Problem solving
-              grader: {}
-              position: 0
-              configuration: {}
-      responses:
-        '201':
-          description: Add a question to an unpublished module.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AssessmentQuestion'
-          headers:
-            Location:
-              description: URI under /v1/assessment-questions/{questionId}.
-              schema:
-                type: string
-                format: uri-reference
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '422':
-          $ref: '#/components/responses/UnprocessableContent'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
-  /v1/assessment-questions/{questionId}:
-    parameters:
-      - $ref: '#/components/parameters/QuestionId'
-    get:
-      summary: Get a question for authorized authoring
-      operationId: getAssessmentQuestion
-      tags:
-        - Modules
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain. Authoring content is never a candidate response.
-      x-implementation-status: planned
-      x-erd-entities:
-        - ASSESSMENT_QUESTIONS
-      security:
-        - SessionCookie: []
-      responses:
-        '200':
-          description: Get a question for authorized authoring.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AssessmentQuestion'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-    put:
-      summary: Replace an unpublished module question
-      operationId: replaceAssessmentQuestion
-      tags:
-        - Modules
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain. Draft definitions only. Published definitions are immutable;
-        changes require a new version. Deleting referenced or in-use content returns 409. Replace all editable
-        fields. Editing an AI draft clears its review; provenance remains server-controlled.
-      x-implementation-status: planned
-      x-erd-entities:
-        - ASSESSMENT_QUESTIONS
-      security:
-        - SessionCookie: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/AssessmentQuestionWrite'
-            example:
-              prompt: Implement a function that returns the sum of two integers.
-              responseFormat: code
-              scoringMethod: code_evaluator
-              maxPoints: 10
-              testCases:
-                - input:
-                    - 2
-                    - 3
-                  expected: 5
-              amaraName: Problem solving
-              grader: {}
-              position: 0
-              configuration: {}
-      responses:
-        '200':
-          description: Replace an unpublished module question.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AssessmentQuestion'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '422':
-          $ref: '#/components/responses/UnprocessableContent'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-    delete:
-      summary: Delete an unused unpublished question
-      operationId: deleteAssessmentQuestion
-      tags:
-        - Modules
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain. Draft definitions only. Published definitions are immutable;
-        changes require a new version. Deleting referenced or in-use content returns 409.
-      x-implementation-status: planned
-      x-erd-entities:
-        - ASSESSMENT_QUESTIONS
-      security:
-        - SessionCookie: []
-      responses:
-        '204':
-          description: Delete an unused unpublished question. No response body.
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
-  /v1/modules/{moduleId}/question-drafts:
-    parameters:
-      - $ref: '#/components/parameters/ModuleId'
-    post:
-      summary: Generate AI-assisted question drafts
-      operationId: generateAssessmentQuestionDrafts
-      tags:
-        - Modules
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain. Draft definitions only. Published definitions are immutable;
-        changes require a new version. Deleting referenced or in-use content returns 409. Return completed drafts
-        only after generation succeeds; store aiGenerated=true and leave review metadata unset. Failure returns
-        503 without partial drafts. Every generated question needs explicit review before publication. This synchronous
-        operation returns 201 only when drafts are stored.
-      x-implementation-status: planned
-      x-erd-entities:
-        - ASSESSMENT_QUESTIONS
-      security:
-        - SessionCookie: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/QuestionDraftRequest'
-            example:
-              skill: Go concurrency
-              difficulty: intermediate
-              questionCount: 3
-              responseFormat: short_text
-              amaraName: Backend engineering
-      responses:
-        '201':
-          description: Generate AI-assisted question drafts.
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/AssessmentQuestion'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '422':
-          $ref: '#/components/responses/UnprocessableContent'
-        '429':
-          $ref: '#/components/responses/RateLimited'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable'
-
-  /v1/assessment-questions/{questionId}/review:
-    parameters:
-      - $ref: '#/components/parameters/QuestionId'
-    post:
-      summary: Approve an AI-generated question draft
-      operationId: approveAssessmentQuestion
-      tags:
-        - Modules
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain. Record the authenticated reviewer and current time. Reject published
-        content and previously changed question revisions; publication requires current review metadata.
-      x-implementation-status: planned
-      x-erd-entities:
-        - ASSESSMENT_QUESTIONS
-      security:
-        - SessionCookie: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/QuestionReviewRequest'
-            example:
-              expectedUpdatedAt: null
-      responses:
-        '200':
-          description: Approve an AI-generated question draft.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AssessmentQuestion'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '422':
-          $ref: '#/components/responses/UnprocessableContent'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
 
   /v1/modules/{moduleId}/publish:
     parameters:
@@ -3888,7 +3635,6 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
-
   # Pipeline design, versioning and publication
   /v1/jobs/{id}/pipeline:
     parameters:
@@ -3916,7 +3662,6 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalServerError'
-
     post:
       summary: Create a pipeline with an empty initial draft
       operationId: createJobPipeline
@@ -3945,6 +3690,31 @@ paths:
           $ref: '#/components/responses/Conflict'
         '500':
           $ref: '#/components/responses/InternalServerError'
+
+  /v1/jobs/{id}/pipeline/draft:
+    parameters:
+      - $ref: '#/components/parameters/JobPostingId'
+    post:
+      summary: Open an editable pipeline draft
+      operationId: openJobPipelineDraft
+      description: Returns the existing unpublished draft or copies the published pipeline into an editable version.
+      tags: [Pipelines]
+      security:
+        - SessionCookie: []
+      responses:
+        '201':
+          description: The editable draft.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LinearPipelineDraft'
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/UnprocessableContent'}
+        '500': {$ref: '#/components/responses/InternalServerError'}
 
   /v1/jobs/{id}/pipeline/ai-draft:
     parameters:
@@ -4025,6 +3795,7 @@ paths:
         '422': {$ref: '#/components/responses/UnprocessableContent'}
         '503': {description: AI provider is unavailable; the current graph is unchanged.}
         '502': {description: Provider output failed graph validation; the current graph is unchanged.}
+
   /v1/pipelines/{pipelineId}:
     parameters:
       - $ref: '#/components/parameters/PipelineId'
@@ -4033,9 +3804,8 @@ paths:
       operationId: getPipeline
       tags:
         - Pipelines
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain.
-      x-implementation-status: planned
+      description: Requires a session for the company that owns the pipeline.
+      x-implementation-status: implemented
       x-erd-entities:
         - PIPELINES
       security:
@@ -4062,12 +3832,10 @@ paths:
       operationId: updatePipelinePolicy
       tags:
         - Pipelines
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain. Omitted properties are unchanged; explicit null clears only
+      description: Requires a session for the company that owns the pipeline. Omitted properties are unchanged; explicit null clears only
         nullable properties. Unknown and read-only fields are rejected. Validate reveal-stage ownership and all
-        paths; never hide an already revealed identity or retroactively revoke released feedback. Reject policy
-        changes incompatible with active executions.
-      x-implementation-status: planned
+        paths; never hide an already revealed identity or retroactively revoke released feedback. Reject anonymity changes once the pipeline has executions.
+      x-implementation-status: implemented
       x-erd-entities:
         - PIPELINES
       security:
@@ -4101,158 +3869,6 @@ paths:
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/UnprocessableContent'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
-  /v1/pipelines/{pipelineId}/versions:
-    parameters:
-      - $ref: '#/components/parameters/PipelineId'
-    get:
-      summary: List saved pipeline versions
-      operationId: listPipelineVersions
-      tags:
-        - Pipelines
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain. Order by versionNumber descending then ID.
-      x-implementation-status: planned
-      x-erd-entities:
-        - PIPELINE_VERSIONS
-      security:
-        - SessionCookie: []
-      parameters:
-        - $ref: '#/components/parameters/Limit'
-        - $ref: '#/components/parameters/Offset'
-      responses:
-        '200':
-          description: List saved pipeline versions.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PipelineVersionPage'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-    post:
-      summary: Create or clone a pipeline draft version
-      operationId: createPipelineVersion
-      tags:
-        - Pipelines
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain. Assign the next sequential version number. Cloning never changes
-        the published version, active executions, or historical results.
-      x-implementation-status: planned
-      x-erd-entities:
-        - PIPELINE_VERSIONS
-        - PIPELINE_STAGES
-        - STAGE_TRANSITIONS
-        - TEST_CONFIGURATIONS
-      security:
-        - SessionCookie: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/VersionCreate'
-            example:
-              previousVersionId: 11111111-1111-4111-8111-111111111111
-      responses:
-        '201':
-          description: Create or clone a pipeline draft version.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PipelineVersion'
-          headers:
-            Location:
-              description: URI under /v1/pipeline-versions/{versionId}.
-              schema:
-                type: string
-                format: uri-reference
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '422':
-          $ref: '#/components/responses/UnprocessableContent'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
-  /v1/pipeline-versions/{versionId}:
-    parameters:
-      - $ref: '#/components/parameters/VersionId'
-    get:
-      summary: Get a pipeline version
-      operationId: getPipelineVersion
-      tags:
-        - Pipelines
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain.
-      x-implementation-status: planned
-      x-erd-entities:
-        - PIPELINE_VERSIONS
-      security:
-        - SessionCookie: []
-      responses:
-        '200':
-          description: Get a pipeline version.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PipelineVersion'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-    delete:
-      summary: Delete an unused draft pipeline version
-      operationId: deletePipelineDraftVersion
-      tags:
-        - Pipelines
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain. Draft definitions only. Published definitions are immutable;
-        changes require a new version. Deleting referenced or in-use content returns 409. Remove draft dependents
-        in dependency order without touching published or executed history.
-      x-implementation-status: planned
-      x-erd-entities:
-        - PIPELINE_VERSIONS
-        - PIPELINE_STAGES
-        - STAGE_TRANSITIONS
-        - TEST_CONFIGURATIONS
-      security:
-        - SessionCookie: []
-      responses:
-        '204':
-          description: Delete an unused draft pipeline version. No response body.
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -4322,417 +3938,6 @@ paths:
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/UnprocessableContent'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-    post:
-      summary: Add a stage to a draft version
-      operationId: createPipelineStage
-      tags:
-        - Pipelines
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain. Draft definitions only. Published definitions are immutable;
-        changes require a new version. Deleting referenced or in-use content returns 409.
-      x-implementation-status: planned
-      x-erd-entities:
-        - PIPELINE_STAGES
-      security:
-        - SessionCookie: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PipelineStageWrite'
-            example:
-              name: Coding assessment
-              moduleType: coding
-              advancementRule: threshold
-              scoreThreshold: 70
-              belowThresholdAction: hold
-              feedbackMode: ai_with_approval
-              scheduledStartAt: '2026-11-20T10:00:00Z'
-              scheduledEndAt: '2026-11-27T10:00:00Z'
-              positionX: 100
-              positionY: 50
-      responses:
-        '201':
-          description: Add a stage to a draft version.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PipelineStage'
-          headers:
-            Location:
-              description: URI under /v1/pipeline-stages/{stageId}.
-              schema:
-                type: string
-                format: uri-reference
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '422':
-          $ref: '#/components/responses/UnprocessableContent'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
-  /v1/pipeline-stages/{stageId}:
-    parameters:
-      - $ref: '#/components/parameters/StageId'
-    get:
-      summary: Get a stage definition for authoring
-      operationId: getPipelineStage
-      tags:
-        - Pipelines
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain. Do not expose thresholds or configuration through candidate
-        progress views.
-      x-implementation-status: planned
-      x-erd-entities:
-        - PIPELINE_STAGES
-      security:
-        - SessionCookie: []
-      responses:
-        '200':
-          description: Get a stage definition for authoring.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PipelineStage'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-    put:
-      summary: Replace a draft stage definition
-      operationId: replacePipelineStage
-      tags:
-        - Pipelines
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain. Draft definitions only. Published definitions are immutable;
-        changes require a new version. Deleting referenced or in-use content returns 409. This replaces every
-        editable field.
-      x-implementation-status: planned
-      x-erd-entities:
-        - PIPELINE_STAGES
-      security:
-        - SessionCookie: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PipelineStageWrite'
-            example:
-              name: Coding assessment
-              moduleType: coding
-              advancementRule: threshold
-              scoreThreshold: 70
-              belowThresholdAction: hold
-              feedbackMode: ai_with_approval
-              scheduledStartAt: '2026-11-20T10:00:00Z'
-              scheduledEndAt: '2026-11-27T10:00:00Z'
-              positionX: 100
-              positionY: 50
-      responses:
-        '200':
-          description: Replace a draft stage definition.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PipelineStage'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '422':
-          $ref: '#/components/responses/UnprocessableContent'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-    delete:
-      summary: Delete a stage from a draft version
-      operationId: deletePipelineStage
-      tags:
-        - Pipelines
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain. Draft definitions only. Published definitions are immutable;
-        changes require a new version. Deleting referenced or in-use content returns 409. Remove draft transitions/configuration
-        atomically; do not delete historical execution records.
-      x-implementation-status: planned
-      x-erd-entities:
-        - PIPELINE_STAGES
-        - STAGE_TRANSITIONS
-        - TEST_CONFIGURATIONS
-      security:
-        - SessionCookie: []
-      responses:
-        '204':
-          description: Delete a stage from a draft version. No response body.
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
-  /v1/pipeline-stages/{stageId}/test-configuration:
-    parameters:
-      - $ref: '#/components/parameters/StageId'
-    get:
-      summary: Get the assessment configuration for a stage
-      operationId: getStageTestConfiguration
-      tags:
-        - Pipelines
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain.
-      x-implementation-status: planned
-      x-erd-entities:
-        - TEST_CONFIGURATIONS
-      security:
-        - SessionCookie: []
-      responses:
-        '200':
-          description: Get the assessment configuration for a stage.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/TestConfiguration'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-    put:
-      summary: Create or replace the stage assessment configuration
-      operationId: replaceStageTestConfiguration
-      tags:
-        - Pipelines
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain. Draft definitions only. Published definitions are immutable;
-        changes require a new version. Deleting referenced or in-use content returns 409. Exactly one configuration
-        per stage. The module must be accessible to the same company and match the stage type. Return 200 for
-        this singleton upsert, including its first creation.
-      x-implementation-status: planned
-      x-erd-entities:
-        - TEST_CONFIGURATIONS
-      security:
-        - SessionCookie: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/TestConfigurationWrite'
-            example:
-              testModuleId: 11111111-1111-4111-8111-111111111111
-              activeTimeLimitSeconds: 3600
-              completionWindowSeconds: 604800
-              configuration: {}
-      responses:
-        '200':
-          description: Create or replace the stage assessment configuration.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/TestConfiguration'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '422':
-          $ref: '#/components/responses/UnprocessableContent'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
-  /v1/pipeline-versions/{versionId}/transitions:
-    parameters:
-      - $ref: '#/components/parameters/VersionId'
-    get:
-      summary: Get all stage transitions in a version
-      operationId: listStageTransitions
-      tags:
-        - Pipelines
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain. Return the complete edge set ordered by ID.
-      x-implementation-status: planned
-      x-erd-entities:
-        - STAGE_TRANSITIONS
-      security:
-        - SessionCookie: []
-      responses:
-        '200':
-          description: Get all stage transitions in a version.
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/StageTransition'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-    post:
-      summary: Connect two stages in a draft version
-      operationId: createStageTransition
-      tags:
-        - Pipelines
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain. Draft definitions only. Published definitions are immutable;
-        changes require a new version. Deleting referenced or in-use content returns 409. Both stages must belong
-        to this version; reject self-links, duplicate edges and cycles.
-      x-implementation-status: planned
-      x-erd-entities:
-        - STAGE_TRANSITIONS
-      security:
-        - SessionCookie: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/StageTransitionWrite'
-            example:
-              fromStageId: 11111111-1111-4111-8111-111111111111
-              toStageId: 22222222-2222-4222-8222-222222222222
-      responses:
-        '201':
-          description: Connect two stages in a draft version.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/StageTransition'
-          headers:
-            Location:
-              description: URI under /v1/stage-transitions/{transitionId}.
-              schema:
-                type: string
-                format: uri-reference
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '422':
-          $ref: '#/components/responses/UnprocessableContent'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
-  /v1/stage-transitions/{transitionId}:
-    parameters:
-      - $ref: '#/components/parameters/TransitionId'
-    delete:
-      summary: Remove a transition from a draft version
-      operationId: deleteStageTransition
-      tags:
-        - Pipelines
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain. Draft definitions only. Published definitions are immutable;
-        changes require a new version. Deleting referenced or in-use content returns 409.
-      x-implementation-status: planned
-      x-erd-entities:
-        - STAGE_TRANSITIONS
-      security:
-        - SessionCookie: []
-      responses:
-        '204':
-          description: Remove a transition from a draft version. No response body.
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
-  /v1/pipeline-versions/{versionId}/validation:
-    parameters:
-      - $ref: '#/components/parameters/VersionId'
-    post:
-      summary: Validate a pipeline version before publication
-      operationId: validatePipelineVersion
-      tags:
-        - Pipelines
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain. Perform read-only checks for DAG cycles, reachability, unique
-        stage names, module/scoring completeness, timing, first assessment after the posting deadline, and anonymity
-        ordering. Return 200 with valid=false and every issue when invalid; this operation does not publish.
-      x-implementation-status: planned
-      x-erd-entities:
-        - PIPELINE_VERSIONS
-        - PIPELINE_STAGES
-        - STAGE_TRANSITIONS
-        - TEST_CONFIGURATIONS
-      security:
-        - SessionCookie: []
-      responses:
-        '200':
-          description: Validate a pipeline version before publication.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PipelineValidation'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -4820,7 +4025,6 @@ paths:
           $ref: '#/components/responses/UnprocessableContent'
         '500':
           $ref: '#/components/responses/InternalServerError'
-
 
   # Applications, screening and finalists
   /v1/jobs/{id}/applications:
@@ -4957,149 +4161,6 @@ paths:
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/UnprocessableContent'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
-  /v1/applications/{applicationId}/stage-progress:
-    parameters:
-      - $ref: '#/components/parameters/ApplicationId'
-    get:
-      summary: Get candidate-visible pipeline progress
-      operationId: getApplicationStageProgress
-      tags:
-        - Applications
-      description: Authenticated candidate only; records must belong to that candidate. Derive identity from
-        the session. Return completed/current stages and necessary prerequisites, synchronized with authoritative
-        stage executions. Do not expose the entire future graph or reveal-point configuration.
-      x-implementation-status: planned
-      x-erd-entities:
-        - CANDIDATE_STAGE_PROGRESS
-        - STAGE_EXECUTIONS
-      security:
-        - SessionCookie: []
-      responses:
-        '200':
-          description: Get candidate-visible pipeline progress.
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/CandidateStageProgressView'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
-  /v1/applications/{applicationId}/pipeline-execution:
-    parameters:
-      - $ref: '#/components/parameters/ApplicationId'
-    get:
-      summary: Get the pipeline execution for an application
-      operationId: getApplicationPipelineExecution
-      tags:
-        - Applications
-      description: The owning candidate or authorized Hiring Manager may read runtime identifiers and status.
-        Executions are created by admission/publication logic, not arbitrary client POSTs.
-      x-implementation-status: planned
-      x-erd-entities:
-        - PIPELINE_EXECUTIONS
-      security:
-        - SessionCookie: []
-      responses:
-        '200':
-          description: Get the pipeline execution for an application.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PipelineExecution'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
-  /v1/applications/{applicationId}/identity-reveal:
-    parameters:
-      - $ref: '#/components/parameters/ApplicationId'
-    get:
-      summary: Get the recorded identity reveal
-      operationId: getIdentityRevealRecord
-      tags:
-        - Applications
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain. Return 404 before the configured reveal event; this read never
-        triggers early disclosure. The application's candidate view exposes only identityHidden, not the reveal
-        point.
-      x-implementation-status: planned
-      x-erd-entities:
-        - IDENTITY_REVEAL_RECORDS
-      security:
-        - SessionCookie: []
-      responses:
-        '200':
-          description: Get the recorded identity reveal.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/IdentityRevealRecord'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
-  /v1/applications/{applicationId}/amarat:
-    parameters:
-      - $ref: '#/components/parameters/ApplicationId'
-    get:
-      summary: List awards earned by an authorized application
-      operationId: listApplicationAmaraAwards
-      tags:
-        - Applications
-      description: Owning candidate or company Hiring Manager only. Apply pipeline anonymity before identity
-        reveal. Omit candidate identity/contact/profile links until reveal; never include private interviewer
-        notes or other candidates' data in candidate responses. Awards are created by stage-pass logic and cannot
-        be self-issued by candidates.
-      x-implementation-status: planned
-      x-erd-entities:
-        - CANDIDATE_AMARAT
-      security:
-        - SessionCookie: []
-      parameters:
-        - $ref: '#/components/parameters/Limit'
-        - $ref: '#/components/parameters/Offset'
-      responses:
-        '200':
-          description: List awards earned by an authorized application.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AmaraAwardPage'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -5259,7 +4320,6 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
-
   # Pipeline execution, dashboards and decisions
   /v1/jobs/{id}/pipeline/dashboard:
     get:
@@ -5409,155 +4469,6 @@ paths:
         '409':
           $ref: '#/components/responses/Conflict'
 
-  /v1/pipelines/{pipelineId}/dashboard:
-    parameters:
-      - $ref: '#/components/parameters/PipelineId'
-    get:
-      summary: Get pipeline stage counts and offer totals
-      operationId: getPipelineDashboard
-      tags:
-        - Pipeline execution
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain. Counts follow the currently published version; return 409 if
-        none is published.
-      x-implementation-status: planned
-      x-erd-entities:
-        - PIPELINE_EXECUTIONS
-        - STAGE_EXECUTIONS
-        - OFFERS
-      security:
-        - SessionCookie: []
-      responses:
-        '200':
-          description: Get pipeline stage counts and offer totals.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PipelineDashboard'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
-  /v1/pipelines/{pipelineId}/executions:
-    parameters:
-      - $ref: '#/components/parameters/PipelineId'
-    get:
-      summary: List executions of a pipeline
-      operationId: listPipelineExecutions
-      tags:
-        - Pipeline execution
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain. Apply pipeline anonymity before identity reveal. Omit candidate
-        identity/contact/profile links until reveal; never include private interviewer notes or other candidates'
-        data in candidate responses.
-      x-implementation-status: planned
-      x-erd-entities:
-        - PIPELINE_EXECUTIONS
-      security:
-        - SessionCookie: []
-      parameters:
-        - $ref: '#/components/parameters/Limit'
-        - $ref: '#/components/parameters/Offset'
-        - name: versionId
-          in: query
-          required: false
-          description: Only executions on this pipeline version.
-          schema:
-            type: string
-            format: uuid
-        - name: status
-          in: query
-          required: false
-          description: Runtime status.
-          schema:
-            type: string
-            enum:
-              - active
-              - completed
-              - rejected
-              - withdrawn
-              - cancelled
-      responses:
-        '200':
-          description: List executions of a pipeline.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PipelineExecutionPage'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
-  /v1/pipelines/{pipelineId}/comparison:
-    parameters:
-      - $ref: '#/components/parameters/PipelineId'
-    get:
-      summary: Compare up to four applications in a pipeline
-      operationId: comparePipelineApplications
-      tags:
-        - Pipeline execution
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain. Apply pipeline anonymity before identity reveal. Omit candidate
-        identity/contact/profile links until reveal; never include private interviewer notes or other candidates'
-        data in candidate responses. All applications must belong to this pipeline and be visible to this company.
-        Input order determines output order; this bounded comparison is not paginated.
-      x-implementation-status: planned
-      x-erd-entities:
-        - PIPELINE_EXECUTIONS
-        - STAGE_EXECUTIONS
-      security:
-        - SessionCookie: []
-      parameters:
-        - name: applicationIds
-          in: query
-          required: true
-          description: Comma-separated application UUIDs to compare.
-          schema:
-            type: array
-            items:
-              type: string
-              format: uuid
-            minItems: 2
-            maxItems: 4
-            uniqueItems: true
-          style: form
-          explode: false
-      responses:
-        '200':
-          description: Compare up to four applications in a pipeline.
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/ApplicationScorecard'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
   /v1/applications/{applicationId}/evaluation-report:
     parameters:
       - name: applicationId
@@ -5657,183 +4568,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApplicationScorecard'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
-  /v1/pipeline-executions/{executionId}:
-    parameters:
-      - $ref: '#/components/parameters/ExecutionId'
-    get:
-      summary: Get a hiring-team pipeline execution
-      operationId: getPipelineExecution
-      tags:
-        - Pipeline execution
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain. Apply pipeline anonymity before identity reveal. Omit candidate
-        identity/contact/profile links until reveal; never include private interviewer notes or other candidates'
-        data in candidate responses.
-      x-implementation-status: planned
-      x-erd-entities:
-        - PIPELINE_EXECUTIONS
-      security:
-        - SessionCookie: []
-      responses:
-        '200':
-          description: Get a hiring-team pipeline execution.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PipelineExecution'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
-  /v1/pipeline-executions/{executionId}/stages:
-    parameters:
-      - $ref: '#/components/parameters/ExecutionId'
-    get:
-      summary: List the stages of an authorized execution
-      operationId: listExecutionStages
-      tags:
-        - Pipeline execution
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain. Apply pipeline anonymity before identity reveal. Omit candidate
-        identity/contact/profile links until reveal; never include private interviewer notes or other candidates'
-        data in candidate responses.
-      x-implementation-status: planned
-      x-erd-entities:
-        - STAGE_EXECUTIONS
-      security:
-        - SessionCookie: []
-      parameters:
-        - $ref: '#/components/parameters/Limit'
-        - $ref: '#/components/parameters/Offset'
-      responses:
-        '200':
-          description: List the stages of an authorized execution.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/StageExecutionPage'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
-  /v1/pipeline-stages/{stageId}/executions:
-    parameters:
-      - $ref: '#/components/parameters/StageId'
-    get:
-      summary: List and rank executions at a stage
-      operationId: listStageExecutions
-      tags:
-        - Pipeline execution
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain. Order by score descending, null scores last, then ID. Pending
-        grading is not a zero score.
-      x-implementation-status: planned
-      x-erd-entities:
-        - STAGE_EXECUTIONS
-      security:
-        - SessionCookie: []
-      parameters:
-        - $ref: '#/components/parameters/Limit'
-        - $ref: '#/components/parameters/Offset'
-        - name: status
-          in: query
-          required: false
-          description: Filter execution status.
-          schema:
-            type: string
-            enum:
-              - locked
-              - available
-              - in_progress
-              - pending_grading
-              - held
-              - passed
-              - rejected
-              - cancelled
-              - missed
-        - name: minimumScore
-          in: query
-          required: false
-          description: Minimum scored value.
-          schema:
-            type: integer
-            minimum: 0
-            maximum: 100
-        - name: maximumScore
-          in: query
-          required: false
-          description: Maximum scored value.
-          schema:
-            type: integer
-            minimum: 0
-            maximum: 100
-      responses:
-        '200':
-          description: List and rank executions at a stage.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/StageExecutionPage'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
-  /v1/stage-executions/{stageExecutionId}:
-    parameters:
-      - $ref: '#/components/parameters/StageExecutionId'
-    get:
-      summary: Get a stage execution for the hiring team
-      operationId: getStageExecution
-      tags:
-        - Pipeline execution
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain. Apply pipeline anonymity before identity reveal. Omit candidate
-        identity/contact/profile links until reveal; never include private interviewer notes or other candidates'
-        data in candidate responses.
-      x-implementation-status: planned
-      x-erd-entities:
-        - STAGE_EXECUTIONS
-      security:
-        - SessionCookie: []
-      responses:
-        '200':
-          description: Get a stage execution for the hiring team.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/StageExecution'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -5953,7 +4687,6 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
-
   # Company assessment deadlines
   /v1/assessment-instances:
     get:
@@ -6042,6 +4775,121 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /v1/applications/{applicationId}/pipeline-progress:
+    parameters:
+      - $ref: '#/components/parameters/ApplicationId'
+    get:
+      summary: Read the owning candidate's pipeline progress
+      operationId: getCandidatePipelineProgress
+      tags: [Pipelines]
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: The candidate's pinned version, stages, awarded Amarat, and connections.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [application_id, pipeline, stages, links]
+                properties:
+                  application_id: {type: string, format: uuid}
+                  pipeline:
+                    type: object
+                    required: [id, version, published_at]
+                    properties:
+                      id: {type: string, format: uuid}
+                      version: {type: integer}
+                      published_at: {type: [string, 'null'], format: date-time}
+                  stages:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name, type, status, is_current, amarat]
+                      properties:
+                        id: {type: string, format: uuid}
+                        name: {type: string}
+                        type: {type: string}
+                        status: {type: string}
+                        is_current: {type: boolean}
+                        completed_at: {type: string, format: date-time}
+                        passed: {type: boolean}
+                        amarat:
+                          type: array
+                          items: {type: object}
+                  links:
+                    type: array
+                    items:
+                      type: object
+                      required: [from_stage_id, to_stage_id]
+                      properties:
+                        from_stage_id: {type: string, format: uuid}
+                        to_stage_id: {type: string, format: uuid}
+        '400': {$ref: '#/components/responses/CandidateProgressError'}
+        '401': {$ref: '#/components/responses/CandidateProgressError'}
+        '404': {$ref: '#/components/responses/CandidateProgressError'}
+        '500': {$ref: '#/components/responses/CandidateProgressError'}
+
+  /v1/applications/{applicationId}/assessments:
+    parameters:
+      - $ref: '#/components/parameters/ApplicationId'
+    get:
+      operationId: listLegacyAssessmentProgress
+      summary: List legacy assessment progress for the owning candidate
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Legacy assessment progress records.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/LegacyAssessmentProgress'
+        '400': {$ref: '#/components/responses/CandidateProgressError'}
+        '401': {$ref: '#/components/responses/CandidateProgressError'}
+        '404': {$ref: '#/components/responses/CandidateProgressError'}
+        '500': {$ref: '#/components/responses/CandidateProgressError'}
+
+  /v1/applications/{applicationId}/assessments/{assessmentId}/progress:
+    parameters:
+      - $ref: '#/components/parameters/ApplicationId'
+      - name: assessmentId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    put:
+      operationId: saveLegacyAssessmentProgress
+      summary: Save progress for a resumable legacy assessment
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [saved_progress]
+              properties:
+                saved_progress: {type: object}
+      responses:
+        '200':
+          description: Updated progress.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegacyAssessmentProgress'
+        '400': {$ref: '#/components/responses/CandidateProgressError'}
+        '401': {$ref: '#/components/responses/CandidateProgressError'}
+        '404': {$ref: '#/components/responses/CandidateProgressError'}
+        '409': {$ref: '#/components/responses/CandidateProgressError'}
+        '500': {$ref: '#/components/responses/CandidateProgressError'}
+
   /v1/applications/{applicationId}/assessments/results:
     parameters:
       - $ref: '#/components/parameters/ApplicationId'
@@ -6065,39 +4913,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CandidateAssessmentResultPage'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
-  /v1/assessment-instances/{instanceId}:
-    parameters:
-      - $ref: '#/components/parameters/InstanceId'
-    get:
-      summary: Get assessment availability and timing
-      operationId: getAssessmentInstance
-      tags:
-        - Assessments
-      description: Authenticated candidate only; records must belong to that candidate. Derive identity from
-        the session. Reading metadata never starts the active timer.
-      x-implementation-status: planned
-      x-erd-entities:
-        - ASSESSMENT_INSTANCES
-      security:
-        - SessionCookie: []
-      responses:
-        '200':
-          description: Get assessment availability and timing.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AssessmentInstance'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -6335,42 +5150,6 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
-
-  /v1/assessment-attempts/{attemptId}/submissions:
-    parameters:
-      - $ref: '#/components/parameters/AttemptId'
-    get:
-      summary: Get saved answers for an assessment attempt
-      operationId: listSavedAssessmentAnswers
-      tags:
-        - Assessments
-      description: Authenticated candidate only; records must belong to that candidate. Derive identity from
-        the session. Return the full saved-answer set ordered by question position then ID; grading internals
-        are excluded.
-      x-implementation-status: planned
-      x-erd-entities:
-        - ASSESSMENT_SUBMISSIONS
-      security:
-        - SessionCookie: []
-      responses:
-        '200':
-          description: Get saved answers for an assessment attempt.
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/CandidateSubmission'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
 
   /v1/assessment-attempts/{attemptId}/submissions/{questionId}:
     parameters:
@@ -6933,41 +5712,6 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
-  /v1/assessment-instances/{instanceId}/result:
-    parameters:
-      - $ref: '#/components/parameters/InstanceId'
-    get:
-      summary: Get a disclosed assessment result
-      operationId: getDisclosedAssessmentResult
-      tags:
-        - Assessments
-      description: Authenticated candidate only; records must belong to that candidate. Derive identity from
-        the session. Return 404 while grading is incomplete or the result is undisclosed. Feedback must also
-        satisfy its release policy.
-      x-implementation-status: planned
-      x-erd-entities:
-        - ASSESSMENT_RESULTS
-      security:
-        - SessionCookie: []
-      responses:
-        '200':
-          description: Get a disclosed assessment result.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AssessmentResult'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
-
   # Human grading
   /v1/grading/submissions:
     get:
@@ -7000,91 +5744,6 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalServerError'
-
-  /v1/assessment-submissions/{submissionId}/grade:
-    parameters:
-      - $ref: '#/components/parameters/SubmissionId'
-    put:
-      summary: Record points for an assigned human-graded answer
-      operationId: gradeAssessmentSubmission
-      tags:
-        - Grading
-      description: Only the assigned eligible company or interviewer grader may grade a submitted answer. Bound
-        points by configured maximum. Repeating identical grades is idempotent. Once every required answer is
-        graded, compute aggregate score server-side as rounded 100 * earned / available points and evaluate the
-        configured advancement rule. Released/finalized grades cannot be overwritten through this operation.
-      x-implementation-status: planned
-      x-erd-entities:
-        - ASSESSMENT_SUBMISSIONS
-        - ASSESSMENT_RESULTS
-        - STAGE_EXECUTIONS
-      security:
-        - SessionCookie: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/SubmissionGradeRequest'
-            example:
-              earnedPoints: 8
-      responses:
-        '200':
-          description: Record points for an assigned human-graded answer.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/GradingSubmission'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '422':
-          $ref: '#/components/responses/UnprocessableContent'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
-  /v1/assessment-instances/{instanceId}/grading-result:
-    parameters:
-      - $ref: '#/components/parameters/InstanceId'
-    get:
-      summary: Review a completed assessment result before disclosure
-      operationId: getManagedAssessmentResult
-      tags:
-        - Grading
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain. Return 404 until scoring has produced a result. The Hiring Manager
-        can read its result ID and draft feedback to use the feedback/disclosure operations. Candidates and unassigned
-        interviewers cannot access this view.
-      x-implementation-status: planned
-      x-erd-entities:
-        - ASSESSMENT_RESULTS
-      security:
-        - SessionCookie: []
-      responses:
-        '200':
-          description: Review a completed assessment result before disclosure.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ManagedAssessmentResult'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
 
   # Live interviews and private scorecards
   /v1/applications/{applicationId}/interviews:
@@ -7305,52 +5964,6 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-    put:
-      summary: Replace an interview's assigned interviewers
-      operationId: replaceInterviewAssignments
-      tags:
-        - Interviews
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain. Atomically replace assignments while retaining existing scorecards
-        and waiver audit data. Reject cross-company interviewers and destructive changes to submitted scorecards.
-      x-implementation-status: planned
-      x-erd-entities:
-        - INTERVIEWER_ASSIGNMENTS
-      security:
-        - SessionCookie: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/InterviewAssignmentWrite'
-            example:
-              interviewerIds:
-                - 11111111-1111-4111-8111-111111111111
-                - 22222222-2222-4222-8222-222222222222
-      responses:
-        '200':
-          description: Replace an interview's assigned interviewers.
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/InterviewAssignment'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '422':
-          $ref: '#/components/responses/UnprocessableContent'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -7639,42 +6252,6 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
-  /v1/interviews/{interviewId}/feedback:
-    parameters:
-      - $ref: '#/components/parameters/InterviewId'
-    get:
-      summary: Get private interview scorecards and notes
-      operationId: listPrivateInterviewFeedback
-      tags:
-        - Interviews
-      description: Only the owning company Hiring Manager and interviewers assigned to this stage may read these
-        private notes and scorecards. Candidates are always forbidden. Return the complete assignment scorecard
-        set ordered by interviewer ID.
-      x-implementation-status: planned
-      x-erd-entities:
-        - INTERVIEW_FEEDBACK
-      security:
-        - SessionCookie: []
-      responses:
-        '200':
-          description: Get private interview scorecards and notes.
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/InterviewFeedback'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
   /v1/interviews/{interviewId}/feedback/me:
     parameters:
       - $ref: '#/components/parameters/InterviewId'
@@ -7842,206 +6419,7 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
-
   # Feedback approval and disclosure
-  /v1/stage-executions/{stageExecutionId}/feedback:
-    parameters:
-      - $ref: '#/components/parameters/StageExecutionId'
-    get:
-      summary: Get hiring-team stage feedback
-      operationId: getStageFeedbackDraft
-      tags:
-        - Feedback
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain.
-      x-implementation-status: planned
-      x-erd-entities:
-        - STAGE_EXECUTIONS
-      security:
-        - SessionCookie: []
-      responses:
-        '200':
-          description: Get hiring-team stage feedback.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/FeedbackView'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-    put:
-      summary: Write human stage feedback
-      operationId: replaceStageFeedback
-      tags:
-        - Feedback
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain. Replace the draft, mark it human-authored and clear approval.
-        Reject edits after release; new feedback must exclude test questions, keys, thresholds and other candidates'
-        information.
-      x-implementation-status: planned
-      x-erd-entities:
-        - STAGE_EXECUTIONS
-      security:
-        - SessionCookie: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/FeedbackWrite'
-            example:
-              feedback: Your implementation handles the core cases well. Add tests for empty input and explain
-                complexity tradeoffs.
-      responses:
-        '200':
-          description: Write human stage feedback.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/FeedbackView'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '422':
-          $ref: '#/components/responses/UnprocessableContent'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
-  /v1/stage-executions/{stageExecutionId}/feedback/release:
-    parameters:
-      - $ref: '#/components/parameters/StageExecutionId'
-    post:
-      summary: Approve and release stage feedback
-      operationId: approveAndReleaseStageFeedback
-      tags:
-        - Feedback
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain. Apply configured feedback mode and content checks. Record approval/release
-        time, label AI provenance, and notify the candidate. Releasing already released content returns the current
-        representation without duplicate notices. Private interview notes are never copied into feedback.
-      x-implementation-status: planned
-      x-erd-entities:
-        - STAGE_EXECUTIONS
-      security:
-        - SessionCookie: []
-      responses:
-        '200':
-          description: Approve and release stage feedback.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/FeedbackView'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
-  /v1/assessment-results/{resultId}/feedback:
-    parameters:
-      - $ref: '#/components/parameters/ResultId'
-    put:
-      summary: Write human feedback for an assessment result
-      operationId: writeAssessmentResultFeedback
-      tags:
-        - Feedback
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain. Only undisclosed results can be edited. Set human provenance
-        and clear earlier approval; never include questions, keys, thresholds or other candidates' data.
-      x-implementation-status: planned
-      x-erd-entities:
-        - ASSESSMENT_RESULTS
-      security:
-        - SessionCookie: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/FeedbackWrite'
-            example:
-              feedback: Your implementation handles the core cases well. Add tests for empty input and explain
-                complexity tradeoffs.
-      responses:
-        '200':
-          description: Write human feedback for an assessment result.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/FeedbackView'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '422':
-          $ref: '#/components/responses/UnprocessableContent'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
-  /v1/assessment-results/{resultId}/disclosure:
-    parameters:
-      - $ref: '#/components/parameters/ResultId'
-    post:
-      summary: Approve feedback and disclose a scored assessment result
-      operationId: discloseAssessmentResult
-      tags:
-        - Feedback
-      description: Owning-company Hiring Manager or authorized system administrator only; validate ownership
-        through the resource relationship chain. Require complete scoring and configured feedback approvals.
-        Atomically set disclosure/approval timestamps and isDisclosed, then notify the candidate. Repeated disclosure
-        returns the existing result without duplicate notices.
-      x-implementation-status: planned
-      x-erd-entities:
-        - ASSESSMENT_RESULTS
-      security:
-        - SessionCookie: []
-      responses:
-        '200':
-          description: Approve feedback and disclose a scored assessment result.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AssessmentResult'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
   /v1/pipeline-executions/{executionId}/rejection-feedback:
     parameters:
       - $ref: '#/components/parameters/ExecutionId'
@@ -8164,42 +6542,6 @@ paths:
           $ref: '#/components/responses/Conflict'
         '500':
           $ref: '#/components/responses/InternalServerError'
-
-  /v1/applications/{applicationId}/feedback:
-    parameters:
-      - $ref: '#/components/parameters/ApplicationId'
-    get:
-      summary: Get released rejection or final feedback
-      operationId: getReleasedApplicationFeedback
-      tags:
-        - Feedback
-      description: Authenticated candidate only; records must belong to that candidate. Derive identity from
-        the session. Return 404 until feedback is released. Hide all draft and approval metadata not intended
-        for candidates.
-      x-implementation-status: planned
-      x-erd-entities:
-        - APPLICATIONS
-        - PIPELINE_EXECUTIONS
-      security:
-        - SessionCookie: []
-      responses:
-        '200':
-          description: Get released rejection or final feedback.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/FeedbackView'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
 
   # Notifications
   /v1/notifications:
@@ -8575,7 +6917,6 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
-
   # System administration
   /v1/admin/company-registration-requests:
     get:
@@ -8927,6 +7268,56 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /v1/pipeline-versions/{versionId}/graph/validate:
+    parameters:
+      - name: versionId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      summary: Validate a pipeline graph without saving
+      operationId: validatePipelineGraphDraft
+      tags: [Pipelines]
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                stages: {type: array, items: {type: object}}
+                links: {type: array, items: {type: object}}
+      responses:
+        '200':
+          description: Graph validation results. An invalid graph can return field or connection issues.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [valid, issues]
+                properties:
+                  valid: {type: boolean}
+                  issues:
+                    type: [array, 'null']
+                    items:
+                      type: object
+                      required: [code, message, scope]
+                      properties:
+                        code: {type: string}
+                        message: {type: string}
+                        scope: {type: string}
+                        stageId: {type: string}
+                        field: {type: string}
+                        fromStageId: {type: string}
+                        toStageId: {type: string}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/InternalServerError'}
+
   /v1/pipeline-versions/{versionId}/graph:
     parameters:
     - $ref: '#/components/parameters/VersionId'
@@ -8943,12 +7334,10 @@ paths:
           $ref: '#/components/responses/NotFound'
     put:
       operationId: replacePipelineGraph
-      summary: Atomically replace an unpublished owned pipeline graph
+      summary: Save an unpublished pipeline graph draft
       security:
       - SessionCookie: []
-      description: Validates unique stage keys, modules/interviewers, schedules and an acyclic graph. Stage
-        IDs in input are client keys; the response maps nodes and links to persisted UUIDs. At most 100
-        stages and 1000 links. Published versions are locked.
+      description: Checks the draft structure and revision. Drafts can contain unfinished stage configuration. Use graph validation and publication to check schedules, modules, interviews, and cycles. Published versions are locked.
       requestBody:
         required: true
         content:
@@ -8959,20 +7348,20 @@ paths:
               - stages
               - links
               properties:
+                revision:
+                  type: integer
+                  minimum: 0
+                  description: Current graph revision. Omission is treated as zero.
                 stages:
                   type: array
                   items:
                     type: object
                     required:
                     - id
-                    - name
-                    - type
-                    - scheduledStartAt
-                    - scheduledEndAt
                     properties:
                       id:
                         type: string
-                        description: Client key on write; persisted UUID on read.
+                        description: Draft stage key. Published materialization can assign a new identifier.
                       name:
                         type: string
                       type:
@@ -8982,13 +7371,11 @@ paths:
                         - live_interview
                       scheduledStartAt:
                         type: string
-                        format: date-time
                       scheduledEndAt:
                         type: string
-                        format: date-time
                         description: Must be later than the opening time.
                       moduleIds:
-                        description: Required for an assessment stage. Each module must belong to the company.
+                        description: Required at publication for an assessment stage. Modules must be eligible for the company.
                         type: array
                         minItems: 1
                         uniqueItems: true
@@ -9092,11 +7479,12 @@ paths:
                         type: string
       responses:
         '200':
-          description: Saved graph with persisted stage IDs.
+          description: Saved draft envelope with its next revision and draft stage keys.
         '409':
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/UnprocessableContent'
+
   /v1/execution-languages:
     get:
       operationId: getExecutionLanguages
@@ -9112,6 +7500,7 @@ paths:
                 type: array
                 items:
                   type: string
+
   /v1/assessment-attempts/{attemptId}/run:
     parameters:
     - name: attemptId
@@ -9429,6 +7818,22 @@ components:
 
 
   responses:
+    CandidateProgressError:
+      description: Candidate progress request failed.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              request_id: {type: string}
+              error:
+                type: object
+                required: [code, message]
+                properties:
+                  code: {type: string}
+                  message: {type: string}
+
     StageThresholdOutcomes:
       description: Changed outcomes for waiting candidates.
       content:
@@ -9567,6 +7972,17 @@ components:
             $ref: '#/components/schemas/PostingErrorResponse'
 
   schemas:
+    LegacyAssessmentProgress:
+      type: object
+      required: [id, status, supports_interruption, can_resume, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        status: {type: string}
+        supports_interruption: {type: boolean}
+        can_resume: {type: boolean}
+        saved_progress: {type: object}
+        updated_at: {type: string, format: date-time}
+
     SupportingDocument:
       type: object
       additionalProperties: false

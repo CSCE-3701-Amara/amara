@@ -10,7 +10,7 @@ This Software Design Document (SDD) describes the proposed architecture of AMARA
 
 The design covers the five SRS epics—AUTH, CAND, JOB, INVW, and ANA—and the external services they use. The selected backend style is a **modular monolith with background workers**. The logical domain modules remain in one Go backend codebase; API and worker processes execute separate roles over shared module boundaries and persisted data. The browser client is a React/Next.js application.
 
-This document describes a target design, not evidence that every component has been implemented or deployed. Details that the SRS leaves open—such as the specific relational database, queue product, cloud provider, and vendors—remain deployment decisions and must not be inferred from the diagrams.
+The runtime overview describes the current repository. The original logical design figures remain as design records. See the [current scope](../srs/09-scope-feasibility.md) and [future directions](../future-directions.md) for delivery status.
 
 ### 1.3 Design objectives
 

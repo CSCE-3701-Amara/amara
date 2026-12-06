@@ -6,22 +6,23 @@ This directory contains the product requirements, software design, diagrams, and
 
 | If you need to… | Read… |
 |---|---|
-| Understand the product and its intended scope | [SRS introduction](srs/01-introduction.md) and [overall description](srs/02-overall-description.md) |
+| Understand the product and its current scope | [SRS introduction](srs/01-introduction.md) and [overall description](srs/02-overall-description.md) |
 | Find a user workflow or actor goal | [Consolidated use cases](srs/04-use-cases.md) |
 | Find a functional requirement | The matching epic file in [`srs/05-functional/`](srs/05-functional/) |
 | Find quality targets such as security, privacy, capacity, reliability, or accessibility | [SRS non-functional requirements](srs/06-nfr.md) |
 | Understand how the system is intended to be structured | [SDD system architecture](sdd/03-system-architecture.md) |
 | Find a specific epic's components | The matching page in [`sdd/04-component-diagram/`](sdd/04-component-diagram/) |
 | Find the design's editable diagrams or rendered figures | [`sdd/src/`](sdd/src/) and [`sdd/img/`](sdd/img/) |
-| Find items that are not specified or completed yet | [Milestone TBDs and open items](srs/TBD.md) |
+| Review product gaps and possible follow-up work | [Future directions](future-directions.md) |
+| Find open specifications and verification work | [Milestone TBDs and open items](srs/TBD.md) |
 | Check writing, ID, or diagram conventions | [`conventions/`](conventions/) |
 | Review test strategy and verification evidence expectations | [Testing plan](testing-plan.md) |
 | Understand the testing approach used and why it works | [Testing strategy and rationale](testing-strategy.md) |
 | Review merged AI and hiring workflow integration results | [December 2 integration verification](integration-verification-2026-12-02.md) |
 
-## SRS: what the system must do
+## Software Requirements Specification
 
-The Software Requirements Specification is the product's requirements baseline. It defines the system's goals, actors, constraints, workflows, functional behavior, and measurable quality requirements.
+The Software Requirements Specification is the product's requirements baseline. It records supported functional workflows and measurable quality targets.
 
 | File | Use it for |
 |---|---|
@@ -33,14 +34,14 @@ The Software Requirements Specification is the product's requirements baseline. 
 | [`srs/06-nfr.md`](srs/06-nfr.md) | Non-functional requirements and measurable quality targets. |
 | [`srs/07-global-considerations.md`](srs/07-global-considerations.md) | Global, cultural, social, environmental, economic, health, safety, and welfare considerations. |
 | [`srs/08-risk-fmea.md`](srs/08-risk-fmea.md) | Risk register and preliminary failure-mode analysis. |
-| [`srs/09-scope-feasibility.md`](srs/09-scope-feasibility.md) | Functional implementation scope through December 1, 2026, and its feasibility basis. Open items are tracked in [`srs/TBD.md`](srs/TBD.md). |
+| [`srs/09-scope-feasibility.md`](srs/09-scope-feasibility.md) | Current implementation scope, configuration dependencies, and verification evidence. |
 | [`srs/appendix-a-glossary.md`](srs/appendix-a-glossary.md) | Shared terminology and state/ownership definitions. |
 
 Functional requirements should be read with their related use cases and the owning epic's business rules. AUTH owns identity and access control; JOB owns posting configuration, submissions, initial screening, and admission; INVW owns post-admission progression, application statuses, offers, and hiring-workflow notifications; CAND owns the Candidate-facing experience and dynamic resume; ANA owns analytical outputs and reads source-epic data.
 
-## SDD: how the system is intended to be designed
+## Software Design Document
 
-The Software Design Document describes the proposed architecture and design choices that realize the SRS. It uses a modular monolith with worker processes; it is a target design, not evidence that each element has been implemented or deployed.
+The Software Design Document describes the modular monolith and worker processes. The component and flow diagrams record the original logical design. The current runtime is in the [architecture overview](sdd/03-system-architecture.md#runtime-view).
 
 | File or directory | Use it for |
 |---|---|

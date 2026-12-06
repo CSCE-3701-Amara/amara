@@ -1,5 +1,7 @@
 # Frontend audit and refactoring
 
+> Historical audit snapshot. See the [current scope](../docs/srs/09-scope-feasibility.md) and [December 2 verification](../docs/integration-verification-2026-12-02.md) for the later checkout.
+
 Audit date: 2026-11-08. The working tree already contained the preceding Figma implementation; that work is preserved. A source/config snapshot and 26 representative screenshots were copied to `/tmp/amara-refactor-baseline` before refactoring.
 
 ## Architecture inspected

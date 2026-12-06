@@ -1,5 +1,7 @@
 # R01/R02 follow-up: DAG pipelines and candidate execution
 
+> Historical audit snapshot. See the [current scope](../srs/09-scope-feasibility.md) and [December 2 verification](../integration-verification-2026-12-02.md) for the later checkout.
+
 R01 and R02 are resolved in the implementation. This report supplements the original [codebase audit](2026-11-09-codebase-audit.md); its other findings remain applicable. No database migration, deployment or commit was performed. Existing audit changes are retained.
 
 ## Confirmed issues and implemented changes

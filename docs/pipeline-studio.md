@@ -1,28 +1,21 @@
 # Pipeline Studio
 
-Pipeline Studio saves a directed acyclic graph as one transaction: stage definitions, module snapshots, positions, and connections. A failed save preserves the previous draft. Stage identifiers in the response replace the editor's temporary identifiers.
+Hiring Managers design a directed graph by adding assessment or live-interview stages, setting their configuration, and connecting them. Saving an unpublished draft preserves unfinished work. Validation reports issues before publication, including invalid schedules, missing configuration, and cycles.
 
 ## API
 
-All operations require a company session and ownership of the posting.
+The company session must own the posting.
 
-- `GET /v1/pipeline-versions/:versionId/graph`: stages and links. Existing linear pipelines are returned with their sequential connections.
-- `PUT /v1/pipeline-versions/:versionId/graph`: `{stages: Stage[], links: {fromStageId, toStageId}[]}`. Includes `x` and `y` on stages. Returns the saved graph with server IDs.
-- `POST /v1/pipeline-versions/:versionId/publish`: activates a saved, nonempty version.
-- `POST /v1/jobs/:id/pipeline/draft`: copies the latest published version, including module snapshots and connections. Returns an existing unpublished draft if one already exists.
+- `GET /v1/pipeline-versions/:versionId/graph` reads the graph. Existing linear pipelines are returned with sequential connections.
+- `PUT /v1/pipeline-versions/:versionId/graph` saves the draft envelope with `stages`, `links`, and `revision`. The response returns the draft with its new revision. Stage keys in the draft can remain client-generated.
+- `POST /v1/pipeline-versions/:versionId/graph/validate` returns graph issues without saving.
+- `POST /v1/pipeline-versions/:versionId/publish` validates and publishes a saved draft. Pass the reviewed draft revision to detect intervening saves.
+- `POST /v1/jobs/:id/pipeline/draft` opens an existing unpublished draft or copies the latest published version, including its module snapshots and connections.
 
-Saving rejects duplicate IDs, invalid references, cycles, duplicate connections, invalid stage configuration, and graphs exceeding 100 stages or 1,000 connections. Multi-stage graphs require explicit connections. Published and superseded versions are immutable. The ordered-stage API cannot overwrite a branching draft.
+Draft saves reject duplicate or missing stage IDs, invalid link references, duplicate or self-links, and graphs over 100 stages or 1,000 links. Publication materializes the validated graph into stage records and module snapshots. Published and superseded versions are read-only.
 
 ## Application behavior
 
-Newly admitted applications enter the currently published version through the existing execution worker. Every root stage starts independently; joins require all incoming stages to pass. Existing applications remain pinned to their original version, preserving progress and assessment evidence. Publication does not migrate active applications.
+Applications enter the version that is published at admission to the pipeline. Every root stage starts independently subject to its schedule. Joins require all incoming stages to pass. Existing applications stay pinned to their original version when a new version is published.
 
-## Editor workflow
-
-Create a pipeline, add assessment stages, select modules and schedules, and connect stages. Save a draft or publish the current graph. Failed requests retain edits and display the server error. Published graphs are read only; create an editable copy to revise them.
-
-Existing live-interview configuration is preserved. Publication does not migrate active applications.
-
-## Validation
-
-Domain tests cover malformed graphs and cycles. PostgreSQL integration tests use an isolated temporary schema and check round trips, ownership, publication locks, branching entry execution, copying, and preservation of application versions. Browser tests cover rejected saves, retained edits, reload, publication, and mobile layout.
+See the [integration verification](integration-verification-2026-12-02.md#verification-evidence) for the save, reload, publication, and version-pinning checks.

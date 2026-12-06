@@ -4,7 +4,7 @@ Owner: TBD | Status: Draft | Last updated: 2026-10-14 | Jira: TBD
 
 ### 1.1 Purpose
 
-This Software Requirements Specification (SRS) defines what the AMARA platform is intended to do, the constraints under which it operates, and the quality requirements against which it will be reviewed and tested. It is the shared requirements baseline for product stakeholders, designers, developers, testers, and project reviewers. The SRS describes required behavior; it does not prescribe implementation details that belong in the Software Design Document (SDD).
+This Software Requirements Specification (SRS) documents AMARA’s current functional scope, operating constraints, and quality targets. It is the shared requirements baseline for product stakeholders, designers, developers, testers, and project reviewers. The SRS describes required behavior; it does not prescribe implementation details that belong in the Software Design Document (SDD).
 
 ### 1.2 Product scope
 
@@ -18,7 +18,7 @@ The system is organized around five functional epics:
 | CAND — Candidates & Dynamic Resume | Candidate-facing discovery and application experiences, application views, verified skills, crests, and dynamic resumes. |
 | JOB — Jobs, Search & Integrations | Job-posting lifecycle and configuration, application submission, Must-have screening, and admission to the interview workflow. |
 | INVW — Pipeline & Interviews & Tests | Admitted-application progression, assessment and interview execution, scoring, feedback, application decisions, finalists, offers, and notifications. |
-| ANA — Candidate Analytics & Evaluation | Assessment telemetry and evaluation metrics, integrity and behavioral analysis, reports, and bias auditing. |
+| ANA — Candidate Analytics & Evaluation | Assessment telemetry and evaluation metrics, integrity review and evaluation PDFs. |
 
 Functional ownership boundaries are authoritative: for example, JOB admits applications to the pipeline, INVW owns status transitions after admission and their notifications, AUTH owns access control, and ANA reads source data without writing to other epics' records. The detailed boundaries are stated in the functional requirements and use cases.
 
